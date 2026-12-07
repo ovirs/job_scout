@@ -35,8 +35,7 @@ services:
 
   # The API and the frontend are published on localhost only: the app has no login
   # and stores Provider keys unencrypted, so it must not be reachable directly from a network.
-  # To reach it from other devices, put a reverse proxy that restricts access in front
-  # (see FRONTEND_ALLOWED_HOSTS).
+  # To reach it from other devices, put a reverse proxy that restricts access in front.
   api:
     <<: *backend
     ports:
@@ -46,11 +45,11 @@ services:
     <<: *backend
     command: ["python", "-m", "job_scout.worker"]
 
+  # Serves the built app with Caddy and proxies /api to the API.
   frontend:
     build: ./webapp/frontend
     environment:
       API_URL: http://api:8000
-      FRONTEND_ALLOWED_HOSTS: ${FRONTEND_ALLOWED_HOSTS:-}
     ports:
       - 127.0.0.1:${FRONTEND_PORT:-5173}:5173
     depends_on:

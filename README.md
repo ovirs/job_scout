@@ -14,11 +14,9 @@ docker compose up --build
 
 Then open <http://localhost:5173>. Compose starts Postgres, applies the migrations, and runs the API (<http://localhost:8000/docs>), the background worker and the frontend.
 
-Job Scout is a local, single-user app. It has no login, and it stores Provider keys unencrypted, so anyone who can reach it can use them. Compose publishes the API and the frontend on `127.0.0.1` only; do not expose them directly to a network or deploy the app as it is. To reach it from other devices, put it behind a reverse proxy that restricts who can reach it (see `FRONTEND_ALLOWED_HOSTS` below). The frontend container runs the Vite dev server, not a production build.
+Job Scout is a local, single-user app. It has no login, and it stores Provider keys unencrypted, so anyone who can reach it can use them. Compose publishes the API and the frontend on `127.0.0.1` only; do not expose them directly to a network or deploy the app as it is. To reach it from other devices, put it behind a reverse proxy that restricts who can reach it. The frontend container serves a production build of the app and passes `/api` on to the API, so a reverse proxy only needs to point at port 5173.
 
-All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT`, `FRONTEND_PORT` and `FRONTEND_ALLOWED_HOSTS`. Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL`.
-
-`FRONTEND_ALLOWED_HOSTS` is for running behind a reverse proxy that you control: a comma-separated list of hostnames (for example `job-scout.internal.example.com`) that the frontend accepts besides `localhost` and IP addresses. Vite otherwise answers any other `Host` with "Blocked request. This host is not allowed." Unset or empty keeps that default. It is not a way to expose the app publicly: the app still has no login, so the proxy must restrict who can reach it (for example to a few trusted devices on your LAN). The proxy must pass websockets through for hot reload to work.
+All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT` and `FRONTEND_PORT`. Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL`.
 
 On first run the app opens on a setup screen: add an API key for a Provider (Anthropic, OpenAI or Google) and the app checks it against the Provider before saving it, then pick the model (and effort, where the model has one) that every LLM step starts with. Keys live in the app's database, per owner and unencrypted ([ADR-0006](docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md)); replace or remove them on the Settings page, without a restart. A key, model or effort left in an old `.env` is ignored.
 
@@ -46,6 +44,7 @@ Type-check the frontend with `npm run typecheck` in `webapp/frontend`.
 
 ## Develop
 
+- **Frontend**: develop the frontend on your machine, with the backend in Compose. Run `docker compose up api worker` (this also starts the database and the migrations, and leaves the frontend container off so port 5173 is free), then `npm ci && npm run dev` in `webapp/frontend`, and open <http://localhost:5173>. The Vite dev server reloads on every change and proxies `/api` to the API on `localhost:8000`.
 - **API client**: the frontend's client in `webapp/frontend/src/api` is generated from the backend's OpenAPI schema. After changing the HTTP API, run `npm run generate-api` in `webapp/frontend` (it needs uv) and commit the result.
 - **Migrations**: after changing the models, create a migration with `DATABASE_URL=... uv run alembic revision --autogenerate -m "..."` in `webapp/backend` against a migrated database, review it, and apply it with `uv run python -m job_scout.migrations`.
 
