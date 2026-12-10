@@ -92,5 +92,9 @@ _Avoid_: Filter, Pre-filter, Deal Breaker (which is judged on the full posting)
 An automated ingestion mechanism to pull Job Postings from specific ATS platforms (like Greenhouse).
 
 **Watchlist**:
-The user-maintained set of companies whose Job Postings the Pipelines pull. A company not on the Watchlist is only reachable through manual entry.
+The set of companies whose Job Postings the Pipelines pull, added by the user or found by discovery. Only a company on a supported ATS can be on it. A company not on the Watchlist is only reachable through manual entry.
 _Avoid_: Company list, Sources, Subscriptions
+
+**Lead**:
+A job the app found but cannot pull itself: its title, company and link. The user opens it and, if it is worth it, pastes it in as a Manual Entry. A Lead is not a Job Posting.
+_Avoid_: Suggestion, Hint, Prospect
