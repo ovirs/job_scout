@@ -1,5 +1,7 @@
 # Job Scout Architecture and Spec
 
+> **Phase 2 continues on GitHub**: [Phase 2: automated discovery](https://github.com/ovirs/job_scout/issues/87) (2026-12-10). It redraws phase 2 around discovery instead of a hand-kept Watchlist. Open tickets 09 to 11 below were moved or superseded there.
+
 ## Destination
 
 Job Scout Web Application: System Architecture and Data Model.
@@ -29,9 +31,9 @@ This effort will specify how the app ingests Job Postings, evaluates them agains
 
 ## Not yet specified
 
-- When and how does the app move from local to always-on (home server or cloud), and what login does it need then?
 - How does the system facilitate updating the Career Profile continuously based on user context/feedback from new applications? Cover Letter drafts keep their origin (LLM or hand edit) and each lists the posting requirements the profile did not support; both are raw material for this.
 - Restoring deleted records: when the user starts an Application on a posting that has a deleted one, tell them and offer to restore it. Not in phase 1, which has no restore screen.
-- A source of Watchlist suggestions from LinkedIn job-alert emails: needs inbox access and email parsing, and yields company names the user confirms by supplying a board URL. Deferred until company discovery proves to be the bottleneck.
 
 ## Out of scope
+
+- Always-on hosting: done outside this map (home server, reachable only on the home network, no login needed). LinkedIn job-alert emails: moved to the phase 2 map's fog.
