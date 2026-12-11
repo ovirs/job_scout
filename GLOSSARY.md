@@ -95,6 +95,14 @@ An automated ingestion mechanism to pull Job Postings from specific ATS platform
 The set of companies whose Job Postings the Pipelines pull, added by the user or found by discovery. Only a company on a supported ATS can be on it. A company not on the Watchlist is only reachable through manual entry.
 _Avoid_: Company list, Sources, Subscriptions
 
+**Discovery**:
+The app finding companies and jobs it does not yet watch, by searching the web by role. It adds companies on a supported ATS to the Watchlist and turns its other finds into Leads.
+_Avoid_: Sourcing, Crawling, Scraping
+
+**Aggregator**:
+A company whose board carries jobs that are not its own: a job aggregator reposting other employers' jobs, or a staffing or recruiting agency placing candidates with its clients. A contractor hiring its own staff to work at client sites is not an Aggregator. Discovery keeps Aggregators off the Watchlist.
+_Avoid_: Job board, Reposter, Staffing firm (alone)
+
 **Lead**:
 A job the app found but cannot pull itself: its title, company and link. The user opens it and, if it is worth it, pastes it in as a Manual Entry. A Lead is not a Job Posting.
 _Avoid_: Suggestion, Hint, Prospect
