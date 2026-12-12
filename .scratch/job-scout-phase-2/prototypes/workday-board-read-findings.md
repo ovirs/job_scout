@@ -83,11 +83,27 @@ Each list row has:
   - Values run "Posted Today", "Posted 3 Days Ago", "Posted 30+ Days Ago".
   - The description call and the JSON-LD give an absolute date (`startDate`, `datePosted`).
 
-**The ticket's question is whether the list is enough for Screening, so descriptions are fetched only for screened-in postings.** For titles, yes. For location, no. The workable order is:
+**The ticket's question is whether the list is enough for Screening, so descriptions are fetched only for screened-in postings.** For titles, yes. For location, no.
 
-1. Screen titles from the list.
-2. Fetch the description (the job page's JSON-LD) only for postings whose title passed.
-3. Screen location and workplace type from the description.
+### Constraint for a Workday adapter: two passes, with the webapp deciding
+
+Screening runs in the webapp, and the ETL holds no user criteria ([ADR 0002](https://github.com/ovirs/job_scout/blob/main/docs/adr/0002-every-job-posting-is-stored-screening-only-gates-extraction.md)). Only the ETL fetches from outside ([Where does discovery run, and how does it add companies to the Watchlist?](https://github.com/ovirs/job_scout/issues/92)). So the ETL cannot screen titles itself to decide which descriptions to fetch. Chosen by the user on 2026-12-12:
+
+1. The ETL reads the Workday list and sends its rows to the webapp as postings without descriptions: title, plus location where the row has one.
+2. The webapp stores them and screens their titles, as for any posting.
+3. A later ETL task asks the webapp, through a new contract endpoint, which postings it wants descriptions for. It fetches those job pages (their JSON-LD) and sends the descriptions in.
+4. The webapp screens location and sends screened-in postings on to extraction.
+
+**Why:** this keeps the ETL free of criteria and the webapp free of outside fetches. A loosened Screening Rule needs no special handling: newly screened-in postings simply appear in the "wants descriptions" list.
+
+**Cost:** one more contract endpoint, and a "description pending" posting state that only Workday uses, since Greenhouse, Ashby and Lever return descriptions in the list.
+
+**Rejected:**
+
+- The ETL fetching every job page. A first read of 82 companies is about 30,000 pages, around 17 hours at the safe pace, and that much exposure to Cloudflare is exactly what locked this IP out.
+- The webapp fetching job pages. Only the ETL fetches from outside.
+
+**Never call** the `cxs` description endpoint, and stop a cluster on its first 429.
 
 ## Paging quirks an adapter must handle
 
