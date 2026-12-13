@@ -10,3 +10,4 @@ Airflow is heavier than polling a Watchlist of ATS boards needs; it was chosen d
 - The ETL authenticates to the API with a service credential, separate from user login.
 - The ETL owns no data store beyond Airflow's metadata database; anything worth keeping (including raw ATS payloads) is sent to the webapp.
 - All LLM calls live in the webapp, in a background worker; Airflow only ingests.
+- Discovery runs in the ETL too (phase 2): it reads the Searches from the API, runs them against the search provider and submits the raw result URLs. The webapp decides what each URL means (a Watchlist entry, a Lead or nothing), so URL patterns live in one place.
