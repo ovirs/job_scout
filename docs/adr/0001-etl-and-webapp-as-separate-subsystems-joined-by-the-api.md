@@ -11,3 +11,4 @@ Airflow is heavier than polling a Watchlist of ATS boards needs; it was chosen d
 - The ETL owns no data store beyond Airflow's metadata database; anything worth keeping (including raw ATS payloads) is sent to the webapp.
 - All LLM calls live in the webapp, in a background worker; Airflow only ingests.
 - Discovery runs in the ETL too (phase 2): it reads the Searches from the API, runs them against the search provider and submits the raw result URLs. The webapp decides what each URL means (a Watchlist entry, a Lead or nothing), so URL patterns live in one place.
+- The ETL's adapters alone decide which ATS are supported (phase 2): at the start of each run the ETL reports its adapter names to the API, and the webapp counts an ATS as supported only if it was in the last report. The webapp keeps the one list of known ATS and their URL patterns, with no supported flag of its own, so a supported ATS is never declared in two places.
