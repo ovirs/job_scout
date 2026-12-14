@@ -85,8 +85,24 @@ Where a passage the LLM quotes as evidence occurs in the Posting Text, ignoring 
 _Avoid_: Highlight, Citation, Quote location
 
 **Screening Rule**:
-A cheap user-defined criterion on a Job Posting's title or location that decides whether the posting is worth evaluating at all. A screened-out Job Posting is kept, not discarded.
+A cheap user-defined criterion that decides whether a Job Posting is worth evaluating at all: a Target Title with its Focuses, or an Acceptable Location. A posting screens in when its title matches a Target Title (and its description fits one of that title's Focuses, if it has any) and its location is an Acceptable Location. Discovery searches from the same Screening Rules, so the user states what they want once. A screened-out Job Posting is kept, not discarded.
 _Avoid_: Filter, Pre-filter, Deal Breaker (which is judged on the full posting)
+
+**Target Title**:
+A job title the user wants, written plainly as boards write it, such as Staff Software Engineer or Data Engineer. Discovery searches for each Target Title unless the user turns that off for it.
+_Avoid_: Role, Target role, Keyword
+
+**Focus**:
+What the work behind a Target Title must centre on for the user to want it, such as data-heavy or backend-heavy, in the user's own words and judged on the posting's description. A Target Title may have several; a posting fits if it fits any of them. A Target Title with no Focus is judged on its title alone.
+_Avoid_: Specialisation, Area, Deal Breaker (which disqualifies, in an Evaluation)
+
+**Acceptable Location**:
+A place or kind of remote work the user would take, such as remote within the US or on-site in the New York metro area. Each carries a few plain search words that discovery uses for it.
+_Avoid_: Location filter, Region
+
+**Search**:
+One Target Title paired with one Acceptable Location's search word, which discovery runs on every known ATS. The app makes Searches from the Screening Rules; the user never writes or edits one. A Watchlist entry that discovery added records the Search that found it.
+_Avoid_: Query (one Search on one ATS site), Saved search, Search criteria
 
 **Pipeline**:
 An automated ingestion mechanism to pull Job Postings from specific ATS platforms (like Greenhouse).
@@ -96,7 +112,7 @@ The set of companies whose Job Postings the Pipelines pull, added by the user or
 _Avoid_: Company list, Sources, Subscriptions
 
 **Discovery**:
-The app finding companies and jobs it does not yet watch, by searching the web by role. It adds companies on a supported ATS to the Watchlist, unless they are Aggregators or IT Services Firms, and turns its other finds into Leads.
+The app finding companies and jobs it does not yet watch, by running Searches on the web. It adds companies on a supported ATS to the Watchlist, unless they are Aggregators or IT Services Firms, and turns its other finds into Leads.
 _Avoid_: Sourcing, Crawling, Scraping
 
 **Aggregator**:
