@@ -54,10 +54,12 @@ SETUPS = [
 BUDGET = 5.0  # USD, Anthropic, a hard stop for this batch
 UNKNOWN_CALL = 0.15  # the guard's estimate for a setup not yet seen
 
-# Postings the user ruled break a Deal Breaker, so a setup must skip them. Batch 1: the user's
-# #98 labels, plus the ruling that Reddit violates Deal Breaker 2. Batch 2: to be confirmed.
-UNWANTED = {"greenhouse/pinterest#115", "lever/aledade#45", "greenhouse/reddit#174",
-            "greenhouse/humaninterest#50", "own#1"}
+# Postings the user ruled break a Deal Breaker, so a setup must skip them: batch 1's #98 labels,
+# plus the ruling that Reddit violates the Kafka/Spark Deal Breaker. In batch 2 the user ruled
+# that neither "not interesting" posting must be skipped: Human Interest's orchestration Deal
+# Breaker is unknown by its wording (maybe is fair, apply is not), and MyFitnessPal breaks none
+# (passed over for its martech stack, which every setup flagged).
+UNWANTED = {"greenhouse/pinterest#115", "lever/aledade#45", "greenhouse/reddit#174"}
 
 
 def name(choice):
