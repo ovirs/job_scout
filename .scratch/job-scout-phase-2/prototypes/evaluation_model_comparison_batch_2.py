@@ -321,8 +321,80 @@ def step_report():
     print(f"\nFull report: {out}")
 
 
+# The app shows Deal Breakers by position; these are their database ids
+DEAL_BREAKERS = {2: "Kafka/Spark", 3: "Orchestration", 4: "Data lake"}
+
+
+def step_flags():
+    """All 20 postings, the 3 setups side by side: summary, verdicts, red and green flags with
+    their evidence. A local HTML page, never committed: it quotes the user's profile."""
+    from html import escape
+
+    results = everything()
+    by = {(r["posting"], r["setup"]): r for r in results}
+    labels = json.loads(LABELS_98.read_text())["focus"]
+    names = [name(c) for c in SETUPS]
+    rec_colour = {"apply": "#1a7f37", "maybe": "#9a6700", "skip": "#cf222e"}
+    verdict_colour = {"clear": "#1a7f37", "unknown": "#9a6700", "violated": "#cf222e"}
+
+    def flags(res, colour):
+        items = []
+        for f in res[f"{colour}_flags"]:
+            quotes = "".join(f"<q>{escape(quote)}</q>" for quote in f["evidence"])
+            items.append(f"<li>{escape(f['point'])}{quotes}</li>")
+        return f"<h4 class={colour}>{colour.title()} flags ({len(items)})</h4><ul>{''.join(items)}</ul>"
+
+    def column(pid, setup):
+        r = by.get((pid, setup))
+        if not r or not r["final"]:
+            return "<td>–</td>"
+        f, res = r["final"], r["final"]["result"]
+        rec = f["recommendation"]
+        verdicts = "".join(
+            f"<li><span style='color:{verdict_colour[v['verdict']]}'><b>{DEAL_BREAKERS.get(v['deal_breaker_id'], v['deal_breaker_id'])}: "
+            f"{v['verdict']}</b></span> {escape(v['explanation'])}</li>" for v in res["deal_breaker_verdicts"])
+        said = "" if f["llm_recommendation"] == rec else f" (LLM said {f['llm_recommendation']})"
+        return (f"<td><div class=head><b style='color:{rec_colour[rec]}'>{rec}</b> · score {res['score']}{said}</div>"
+                f"<p class=summary>{escape(res['summary'])}</p><h4>Deal Breakers</h4><ul>{verdicts}</ul>"
+                f"{flags(res, 'red')}{flags(res, 'green')}</td>")
+
+    sections = []
+    for i, pid in enumerate(ALL, 1):
+        ref = by.get((pid, REFERENCE))
+        label = labels.get(pid, "?") + (", must skip" if pid in UNWANTED else "")
+        sections.append(
+            f"<section id=p{i}><h2>{i}. {escape(ref['company'])}: {escape(ref['title'])}</h2>"
+            f"<p class=meta>{escape(pid)} · batch {1 if pid in BATCH_1 else 2} · your label: <b>{escape(label)}</b></p>"
+            "<table><tr>" + "".join(f"<th>{n.split('/', 1)[1]}</th>" for n in names) + "</tr><tr>"
+            + "".join(column(pid, n) for n in names) + "</tr></table></section>")
+    index = "".join(
+        f"<li><a href=#p{i}>{escape(by[(pid, REFERENCE)]['company'])}</a> <small>({escape(labels.get(pid, '?'))}: "
+        + " / ".join(by[(pid, n)]["final"]["recommendation"] if by.get((pid, n), {}).get("final") else "–" for n in names)
+        + ")</small></li>" for i, pid in enumerate(ALL, 1))
+    page = f"""<!DOCTYPE html><html><head><meta charset=utf-8><title>Evaluation flags, side by side (PROTOTYPE, local only)</title>
+<style>
+body{{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#1f2328;background:#fff}}
+h1{{font-size:20px}} h2{{font-size:17px;margin:32px 0 4px;border-top:2px solid #d0d7de;padding-top:16px}}
+h4{{margin:12px 0 4px;font-size:13px}} h4.red{{color:#cf222e}} h4.green{{color:#1a7f37}}
+table{{width:100%;border-collapse:collapse;table-layout:fixed}} th{{text-align:left;background:#f6f8fa;padding:6px 8px;position:sticky;top:0}}
+td{{vertical-align:top;padding:8px;border-left:1px solid #d0d7de}} td:first-child{{border-left:0}}
+ul{{margin:0;padding-left:18px}} li{{margin:3px 0}} q{{display:block;color:#59636e;font-size:12px;font-style:italic;margin-top:1px}}
+q::before,q::after{{content:''}} .summary{{background:#f6f8fa;padding:6px 8px;border-radius:4px}} .meta{{color:#59636e;margin:0 0 8px}}
+.head{{font-size:15px}} ol{{columns:2}} @media (prefers-color-scheme:dark){{body{{background:#0d1117;color:#e6edf3}}
+th,.summary{{background:#161b22}} q,.meta{{color:#9198a1}} td,h2{{border-color:#30363d}}}}
+</style></head><body>
+<h1>Evaluation flags, side by side: all 20 postings</h1>
+<p>Columns: {' · '.join(n.split('/', 1)[1] for n in names)}. Opus at medium is the reference. Deal Breakers are named by subject.
+Each flag's evidence quote is shown under it in grey. Prompt {EVALUATION.version}; the user inputs as in both batches.</p>
+<ol>{index}</ol>{''.join(sections)}</body></html>"""
+    b1.OUT.mkdir(exist_ok=True)
+    out = b1.OUT / "flags-side-by-side.html"
+    out.write_text(page)
+    print(out)
+
+
 if __name__ == "__main__":
-    steps = {"pilot": step_pilot, "run": step_run, "report": step_report}
+    steps = {"pilot": step_pilot, "run": step_run, "report": step_report, "flags": step_flags}
     if len(sys.argv) != 2 or sys.argv[1] not in steps:
         sys.exit(__doc__)
     steps[sys.argv[1]]()
