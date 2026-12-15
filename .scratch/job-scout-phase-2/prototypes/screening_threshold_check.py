@@ -792,11 +792,107 @@ def step_report(labels_path):
     print(f"wrote {OUT / 'report.md'}", file=sys.stderr)
 
 
+# ---------------------------------------------------------------- step 5: full run on every cached board posting
+
+BUDGET_USD = 5.0
+PRICE = 0.10 / 1e6
+TH = {"title": 0.3, "location": 0.4, "focus": 0.1}
+
+
+def spent():
+    total = 0
+    for n in ("full_tl.json", "full_focus.json"):
+        if (OUT / n).exists():
+            total += sum(r.get("tokens", 0) for r in json.loads((OUT / n).read_text()).values())
+    return total * PRICE
+
+
+def run_budgeted(cache_name, items, make, threads=24):
+    key = load_key("google_api_key")
+    path = OUT / cache_name
+    cache = json.loads(path.read_text()) if path.exists() else {}
+    todo = [j for j in items if j["id"] not in cache or "error" in cache[j["id"]]]
+    base = spent()
+    print(f"{cache_name}: {len(todo)} to ask; spent so far ${base:.2f}", file=sys.stderr)
+    used = 0
+    stop = False
+
+    def ask(j):
+        if stop:
+            return j["id"], None
+        inp, qs = make(j)
+        return j["id"], decide(key, inp, qs)
+
+    with ThreadPoolExecutor(threads) as ex:
+        for i, (jid, res) in enumerate(ex.map(ask, todo)):
+            if res is None:
+                continue
+            cache[jid] = res
+            used += res.get("tokens", 0)
+            if base + used * PRICE >= BUDGET_USD and not stop:
+                stop = True
+                print(f"  BUDGET: ${base + used * PRICE:.2f} reached; stopping", file=sys.stderr)
+            if i % 1000 == 0:
+                path.write_text(json.dumps(cache))
+                print(f"  {i}/{len(todo)} · ${base + used * PRICE:.2f}", file=sys.stderr)
+    path.write_text(json.dumps(cache))
+    errs = sum(1 for v in cache.values() if "error" in v)
+    print(f"  done; {errs} errors; spent ${spent():.2f}", file=sys.stderr)
+    return not stop
+
+
+def is_data_eng(title):
+    return bool(re.search(r"\bdata (platform |infrastructure )?engineer", title, re.I))
+
+
+def step_full():
+    jobs = board_jobs()
+    print(f"{len(jobs)} postings on employer boards", file=sys.stderr)
+    qs = {"title_v3": Q_TITLE_V3, "title_v2": Q_TITLE_V2, "location": Q_LOCATION}
+    ok = run_budgeted("full_tl.json", jobs,
+                      lambda j: (json.dumps({"title": j["title"], "location": j["location"]}), qs))
+    if not ok:
+        return
+    tl = json.loads((OUT / "full_tl.json").read_text())
+    a = lambda j, q: tl[j["id"]]["answers"][q]["noul"]
+    passed = [j for j in jobs if "answers" in tl.get(j["id"], {}) and a(j, "location") >= TH["location"]
+              and max(a(j, "title_v3"), a(j, "title_v2")) >= TH["title"]]
+    need = [j for j in passed if not is_data_eng(j["title"])]
+    fq = {"focus": {"type": "noul", "instructions": f"Does the job in `description` fit this focus: {FOCUS_V2['user_words_excl']}?"}}
+    run_budgeted("full_focus.json", need, lambda j: (json.dumps({"title": j["title"], "description": j["text"]}), fq))
+
+
+def step_full_report():
+    jobs = {j["id"]: j for j in board_jobs()}
+    tl = json.loads((OUT / "full_tl.json").read_text())
+    fc = json.loads((OUT / "full_focus.json").read_text()) if (OUT / "full_focus.json").exists() else {}
+    a = lambda k, q: tl[k]["answers"][q]["noul"]
+    ok = [k for k in tl if "answers" in tl[k]]
+    print(f"postings scored: {len(ok)} of {len(jobs)}; boards: {len({k.split('#')[0] for k in ok})}")
+    loc = [k for k in ok if a(k, "location") >= TH["location"]]
+    print(f"location >= {TH['location']}: {len(loc)}")
+    for w in ("title_v3", "title_v2"):
+        t = [k for k in ok if a(k, w) >= TH["title"]]
+        both = [k for k in loc if a(k, w) >= TH["title"]]
+        de = [k for k in both if is_data_eng(jobs[k]["title"])]
+        swe = [k for k in both if not is_data_eng(jobs[k]["title"])]
+        f = [k for k in swe if "answers" in fc.get(k, {})]
+        for th in (0.1, 0.3):
+            fp = [k for k in f if fc[k]["answers"]["focus"]["noul"] >= th]
+            print(f"{w}: title {len(t)}; title+location {len(both)} (Data Engineer {len(de)}, others {len(swe)}, "
+                  f"Focus scored {len(f)}); Focus>={th}: {len(fp)} -> to evaluate {len(de) + len(fp)} "
+                  f"at {len({k.split('#')[0] for k in de + fp})} companies")
+    from collections import Counter
+    both = [k for k in loc if a(k, "title_v3") >= TH["title"] and not is_data_eng(jobs[k]["title"])]
+    print("top titles passing title_v3 + location:", Counter(jobs[k]["title"] for k in both).most_common(25))
+    print(f"spent ${spent():.2f}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["sample", "links", "score", "sheet", "report"])
+    ap.add_argument("step", choices=["sample", "links", "score", "sheet", "report", "full", "full_report"])
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--labels")
     a = ap.parse_args()
     {"sample": step_sample, "links": step_links, "score": lambda: step_score(a.only), "sheet": step_sheet,
-     "report": lambda: step_report(a.labels)}[a.step]()
+     "report": lambda: step_report(a.labels), "full": step_full, "full_report": step_full_report}[a.step]()
