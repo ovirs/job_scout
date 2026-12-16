@@ -10,6 +10,10 @@ PROTOTYPE record for [Screening model check: does gemini-decision-2 beat gemini-
 - **Small numbers, as before:** about 20 positives in the Focus set and 13 Aggregators give roughly ±15 points on a miss rate. A difference of one or two postings means nothing.
 - **Cost of the check:** $0.28 for 3,582 requests.
 
+## Verdict
+
+**The user chose gemini-decision-2** (2026-12-15), with starting thresholds title 0.5 on the general wording, location 0.4, Focus 0.2, Aggregator 0.4 and IT Services Firm 0.7.
+
 ## Answer in one table
 
 The "chosen" threshold is the one picked for gemini-decision-1 in the earlier checks. Pass counts read *yes passed / no passed*. For screening, recall comes first: whatever passes still goes to Evaluation.
