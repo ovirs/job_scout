@@ -128,5 +128,5 @@ A company that sells engineering or IT work to clients: an IT consultancy, a sof
 _Avoid_: Consultancy (alone), Agency, Body shop
 
 **Lead**:
-A job the app found but cannot pull itself: its title, company and link. The user opens it and, if it is worth it, pastes it in as a Manual Entry. A Lead is not a Job Posting.
+A job the app found on an unsupported ATS that it cannot pull itself: its company, link and, when available, title. The user can open it to add it as a Manual Entry, or dismiss it (or its company), and it expires if left unacted; a Lead is not a Job Posting.
 _Avoid_: Suggestion, Hint, Prospect
