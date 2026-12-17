@@ -6,5 +6,6 @@ The ETL sends every Job Posting on a watched board to the webapp, which stores a
 
 - The ETL holds no user criteria and filters nothing; the Screening Rules are webapp data, like the Watchlist.
 - Screening scores are stored on the Job Posting, so changing a threshold needs no new scoring calls.
+- Screening Rules are a versioned User Input, and each Screening Score records the version that produced it. Saving a change to the Screening Rules re-screens every open Pipeline posting.
 - A screened-out Job Posting is a normal row that never reaches the LLM. Anything that counts or lists Job Postings has to decide whether it means all of them or only the screened-in ones.
 - Manual entries skip screening and always go to extraction.

@@ -57,11 +57,11 @@ The user's own description of what they are looking for and how to weigh it: tar
 _Avoid_: Deal Breaker (which disqualifies), Search criteria, Screening Rule
 
 **User Input**:
-What the user writes and maintains for the LLM to work from: the Career Profile, Preferences, Writing Guide and Deal Breakers. Every saved change creates a new version, so each Evaluation and Cover Letter draft records exactly which versions produced it.
+What the user writes and maintains for the LLM to work from: the Career Profile, Preferences, Writing Guide, Deal Breakers and Screening Rules. Every saved change creates a new version, so each Evaluation, Cover Letter draft and Screening Score records exactly which versions produced it.
 _Avoid_: Settings, Config, Profile data
 
 **Settings**:
-How the user has set up the app to run, rather than what the LLM reads: which Providers they use and the default model for each LLM step. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
+How the user has set up the app to run, rather than what the LLM reads: which Providers they use, the default model for each LLM step, and the threshold each Screening Score must reach. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
 _Avoid_: User Input (which the LLM reads, and is versioned), Preferences (which is a User Input), Config
 
 **Provider**:
@@ -85,19 +85,23 @@ Where a passage the LLM quotes as evidence occurs in the Posting Text, ignoring 
 _Avoid_: Highlight, Citation, Quote location
 
 **Screening Rule**:
-A cheap user-defined criterion that decides whether a Job Posting is worth evaluating at all: a Target Title with its Focuses, or an Acceptable Location. A posting screens in when its title matches a Target Title (and its description fits one of that title's Focuses, if it has any) and its location is an Acceptable Location. Discovery searches from the same Screening Rules, so the user states what they want once. A screened-out Job Posting is kept, not discarded.
+A cheap user-defined criterion that decides whether a Job Posting is worth evaluating at all: a Target Title with its Focuses, or an Acceptable Location. A posting screens in when its title matches a Target Title (and its description fits one of that title's Focuses, if it has any) and its location is an Acceptable Location. Discovery searches from the same Screening Rules, so the user states what they want once. A screened-out Job Posting is kept, not discarded, and the user can send it on to Evaluation anyway.
 _Avoid_: Filter, Pre-filter, Deal Breaker (which is judged on the full posting)
+
+**Screening Score**:
+How likely, from 0 to 1, a Job Posting is to meet one Screening Rule, as judged by a cheap model. A posting meets the rule when its score reaches the threshold the user set for that kind of rule.
+_Avoid_: Decision, Match score, Score alone (the Evaluation's score orders the inbox)
 
 **Target Title**:
 A job title the user wants, written plainly as boards write it, such as Staff Software Engineer or Data Engineer. Discovery searches for each Target Title unless the user turns that off for it.
 _Avoid_: Role, Target role, Keyword
 
 **Focus**:
-What the work behind a Target Title must centre on for the user to want it, such as data-heavy or backend-heavy, in the user's own words and judged on the posting's description. A Target Title may have several; a posting fits if it fits any of them. A Target Title with no Focus is judged on its title alone.
+What the work behind a Target Title must centre on for the user to want it, and usually what it must not be, in the user's own words and judged on the posting's description: for example, backend work on APIs and data services, rather than a specialized subfield such as infrastructure or machine learning. A bare category such as data-heavy does not work as a Focus, since nearly every posting for a broad title fits it. A Target Title may have several; a posting fits if it fits any of them. A Target Title with no Focus is judged on its title alone.
 _Avoid_: Specialisation, Area, Deal Breaker (which disqualifies, in an Evaluation)
 
 **Acceptable Location**:
-A place or kind of remote work the user would take, such as remote within the US or on-site in the New York metro area. Each carries a few plain search words that discovery uses for it.
+A place and way of working the user would take, stated together, such as remote within the US or remote, hybrid or on-site in New York City. Each carries a few plain search words that discovery uses for it.
 _Avoid_: Location filter, Region
 
 **Search**:
