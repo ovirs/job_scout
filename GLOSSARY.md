@@ -9,7 +9,7 @@ The actual job description and details available on the market, whether scraped 
 _Avoid_: Job, Listing, Opportunity
 
 **Envelope**:
-The part of a Job Posting that every origin provides the same way: its source, company, title, location, workplace type, description, link, and when it was first seen, last seen and closed. The rest is what the LLM reads out of the description.
+The part of a Job Posting that every origin provides the same way: its source, company, title, location, workplace type, description, link, and when it was first seen, last seen and closed (and, for Pipeline postings, when the ATS published it). The rest is what the LLM reads out of the description.
 _Avoid_: Header, Metadata, Core fields
 
 **Manual Entry**:
