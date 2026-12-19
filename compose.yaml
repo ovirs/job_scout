@@ -1,4 +1,5 @@
 # The whole app, locally: `docker compose up --build`, then open http://localhost:5173.
+# Airflow, which runs the ETL, is on http://localhost:8080.
 # Every setting has a default; override any of them in the environment or a .env file.
 
 x-backend: &backend
@@ -10,6 +11,33 @@ x-backend: &backend
     ETL_SERVICE_TOKEN: ${ETL_SERVICE_TOKEN:-job-scout-etl-local}
   depends_on:
     migrate:
+      condition: service_completed_successfully
+
+# The ETL: Airflow, on its own metadata database. It reaches the app only through the API
+# (ADR 0001), and keeps no application state.
+x-airflow: &airflow
+  build: ./etl
+  environment:
+    # The ETL's own settings
+    JOB_SCOUT_API_URL: http://api:8000
+    ETL_SERVICE_TOKEN: ${ETL_SERVICE_TOKEN:-job-scout-etl-local}
+    API_RETRY_WAIT_SECONDS: ${API_RETRY_WAIT_SECONDS:-2}
+    # Airflow's
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-airflow}@airflow-db:5432/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # Where the scheduler's task runners report to the API server
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+    # Signs what the task runners present to the API server: the same in every component
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_SECRET:-job-scout-airflow-local-secret-change-it-in-env-for-anything-not-on-this-machine}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET:-job-scout-airflow-local-secret-change-it-in-env-for-anything-not-on-this-machine}
+    # The Airflow UI has no login, like the app: everyone who reaches it is an admin
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+  volumes:
+    # The task logs the scheduler writes, which the UI reads
+    - airflow-logs:/opt/airflow/logs
+  depends_on:
+    airflow-init:
       condition: service_completed_successfully
 
 services:
@@ -57,5 +85,47 @@ services:
     depends_on:
       - api
 
+  # Airflow's metadata database: Airflow's own, never the app's
+  airflow-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME:-airflow}
+    volumes:
+      - airflow-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # Migrates Airflow's metadata database, then exits; the other Airflow components wait for it.
+  airflow-init:
+    <<: *airflow
+    command: ["db", "migrate"]
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+
+  # Airflow's UI and API, published on localhost only, as the app is
+  airflow-api-server:
+    <<: *airflow
+    command: ["api-server", "--port", "8080"]
+    ports:
+      - 127.0.0.1:${AIRFLOW_PORT:-8080}:8080
+
+  # Schedules the DAGs, and runs their tasks
+  airflow-scheduler:
+    <<: *airflow
+    command: ["scheduler"]
+
+  # Parses the DAG files
+  airflow-dag-processor:
+    <<: *airflow
+    command: ["dag-processor"]
+
 volumes:
   db-data:
+  airflow-db-data:
+  airflow-logs:

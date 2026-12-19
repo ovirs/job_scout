@@ -2,7 +2,7 @@
 
 Job Scout collects the Job Postings you find, evaluates each against your Career Profile and Deal Breakers, and helps you apply. See [GLOSSARY.md](GLOSSARY.md) for its language and [docs/adr/](docs/adr/) for its decisions.
 
-The webapp lives in [webapp/](webapp/): a FastAPI backend with a Procrastinate background worker in [webapp/backend/](webapp/backend/), and a React single-page app in [webapp/frontend/](webapp/frontend/).
+The webapp lives in [webapp/](webapp/): a FastAPI backend with a Procrastinate background worker in [webapp/backend/](webapp/backend/), and a React single-page app in [webapp/frontend/](webapp/frontend/). The ETL lives in [etl/](etl/): the Airflow DAGs that pull Job Postings and feed them to the webapp through its HTTP API, and nothing else ([ADR-0001](docs/adr/0001-etl-and-webapp-as-separate-subsystems-joined-by-the-api.md)).
 
 ## Run the app
 
@@ -12,11 +12,11 @@ You need Docker with Compose.
 docker compose up --build
 ```
 
-Then open <http://localhost:5173>. Compose starts Postgres, applies the migrations, and runs the API (<http://localhost:8000/docs>), the background worker and the frontend.
+Then open <http://localhost:5173>. Compose starts Postgres, applies the migrations, and runs the API (<http://localhost:8000/docs>), the background worker and the frontend. It also starts the ETL: Airflow, with its own Postgres, on <http://localhost:8080> (see [The ETL](#the-etl)).
 
 Job Scout is a local, single-user app. It has no login, and it stores Provider keys unencrypted, so anyone who can reach it can use them. Compose publishes the API and the frontend on `127.0.0.1` only; do not expose them directly to a network or deploy the app as it is. To reach it from other devices, put it behind a reverse proxy that restricts who can reach it. The frontend container serves a production build of the app and passes `/api` on to the API, so a reverse proxy only needs to point at port 5173.
 
-All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT`, `FRONTEND_PORT` and `ETL_SERVICE_TOKEN`. Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL` and `ETL_SERVICE_TOKEN`.
+All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT`, `FRONTEND_PORT` and `ETL_SERVICE_TOKEN`, and the ETL's, listed under [The ETL](#the-etl). Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL` and `ETL_SERVICE_TOKEN`.
 
 On first run the app opens on a setup screen: add an API key for a Provider (Anthropic, OpenAI or Google) and the app checks it against the Provider before saving it, then pick the model (and effort, where the model has one) that every LLM step starts with. When the Provider is Anthropic and it offers Claude Sonnet 5.5, evaluating a Job Posting starts at the recommended `claude-sonnet-5-5` with effort `medium`, set explicitly so Anthropic never falls back to its own `high` (about 65% cheaper than Opus 5.5 at medium, without missing Deal Breakers); the model you pick covers the other steps, and Settings marks the recommendation. An Evaluation model you already chose is kept when you add an Anthropic key. Keys live in the app's database, per owner and unencrypted ([ADR-0006](docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md)); replace or remove them on the Settings page, without a restart. A key, model or effort left in an old `.env` is ignored.
 
@@ -47,7 +47,7 @@ Only a board on a **supported** ATS can be watched. The ETL reports the ATSs it 
 
 ### The ETL-facing API
 
-The ETL reaches the webapp only through the endpoints under `/api/etl/` (see <http://localhost:8000/docs>), and each refuses a request without the service credential, sent as `Authorization: Bearer <ETL_SERVICE_TOKEN>`. Set `ETL_SERVICE_TOKEN` to a long random value in `.env`; Compose passes the same value to the API and, once it runs there, to Airflow. With no credential configured the API refuses every ETL request. This credential is the ETL's only, separate from any user login. To try the Watchlist before the ETL runs, report its adapters by hand:
+The ETL reaches the webapp only through the endpoints under `/api/etl/` (see <http://localhost:8000/docs>), and each refuses a request without the service credential, sent as `Authorization: Bearer <ETL_SERVICE_TOKEN>`. Set `ETL_SERVICE_TOKEN` to a long random value in `.env`; Compose passes the same value to the API and to Airflow. With no credential configured the API refuses every ETL request. This credential is the ETL's only, separate from any user login. To try the Watchlist with ATSs the ETL has no adapter for yet, report adapters by hand (the ETL's next run replaces that report with its own):
 
 ```sh
 curl -X POST localhost:8000/api/etl/adapters -H "Authorization: Bearer job-scout-etl-local" \
@@ -75,6 +75,30 @@ To add an ATS, append a `KnownAts` to `KNOWN_ATS`: its `name` (the name the ETL'
 
 **Host scope:** the registry covers the US/global hosts only. EU Greenhouse (`job-boards.eu.greenhouse.io`) and EU Lever (`jobs.eu.lever.co`) boards are recognised only to say that they are not supported yet; they are neither searched nor pulled.
 
+## The ETL
+
+The ETL is a separate Python project in [etl/](etl/) that runs on [Apache Airflow](https://airflow.apache.org/) 3. It reaches the webapp only through the ETL-facing API, presenting the service credential, and never connects to the app's database. It owns no application state: Airflow's own Postgres holds only Airflow's metadata (DAG runs, task states), and anything worth keeping is sent to the webapp.
+
+Compose runs Airflow next to the app, on the `LocalExecutor`: `airflow-db` (Airflow's metadata database), `airflow-init` (migrates it, then exits), `airflow-api-server` (the Airflow UI and API, on <http://localhost:8080>, published on `127.0.0.1` only), `airflow-scheduler` (schedules the DAGs and runs their tasks) and `airflow-dag-processor` (parses the DAG files in `etl/dags/`). Like the app, the Airflow UI has no login: everyone who reaches it is an admin, so never expose it to a network.
+
+**DAG `daily`** runs every day at midnight UTC, and once as soon as Airflow first starts, so a fresh install reports its adapters straight away. It is not paused when created. Its tasks:
+
+1. `report_adapters`: reports the ATSs the ETL has adapters for to the webapp (`POST /api/etl/adapters`), which from then on supports exactly those. The ETL ships no adapter yet, so it reports none, and a pasted Watchlist URL says its ATS is not supported yet.
+
+Discovery and the board pulls will follow it. To run the DAG now, press **Trigger** on its page in the Airflow UI, or run `docker compose exec airflow-scheduler airflow dags trigger daily`. A failed task retries three times, a minute apart, and each call to the webapp is itself retried twice, after `API_RETRY_WAIT_SECONDS` and then twice that, when the webapp could not answer it (no connection, a timeout, 429 or 5xx). Every ETL-facing endpoint is idempotent, so a retried call never applies twice. A call the webapp refuses (a wrong credential, say) fails at once.
+
+The ETL's environment variables, each with a default in [compose.yaml](compose.yaml):
+
+- `ETL_SERVICE_TOKEN`: the service credential, the same one the API checks.
+- `API_RETRY_WAIT_SECONDS`: how long a failed call to the webapp waits before its first retry (default 2).
+- `AIRFLOW_PORT`: where the Airflow UI is published (default 8080).
+- `AIRFLOW_DB_USER`, `AIRFLOW_DB_PASSWORD`, `AIRFLOW_DB_NAME`: Airflow's metadata database.
+- `AIRFLOW_SECRET`: signs Airflow's sessions and the tokens its components present to each other. Set it to a long random value in `.env`.
+
+Inside its containers the ETL reads `JOB_SCOUT_API_URL` (where the webapp's API is; Compose sets `http://api:8000`), `ETL_SERVICE_TOKEN` and `API_RETRY_WAIT_SECONDS`; Airflow reads its own `AIRFLOW__*` variables, which `compose.yaml` sets.
+
+Each Airflow task only calls an entrypoint in `etl/src/job_scout_etl/tasks.py`, where the work is; the DAG files in `etl/dags/` say when, in what order and with what retries. The entrypoints hold no Airflow, so the tests run them directly. The adapters the ETL reports are listed in `etl/src/job_scout_etl/adapters.py`.
+
 ## Test
 
 The backend tests drive the HTTP API against a real Postgres, which they start in a throwaway container, so Docker must be running. Queued tasks run to completion inside the test. You need [uv](https://docs.astral.sh/uv/).
@@ -90,6 +114,17 @@ uv run lint-imports    # the backend's package order (also run by the tests)
 The browser tests drive the React app in headless Chromium, against the API and the fake LLM: a smoke test that sets up a Provider and a default model on an empty database, then pastes, confirms and saves a posting, a test of the Settings page, and tests of the Markdown editor on the Document pages. They need the frontend's packages (`npm ci` in `webapp/frontend`) and Chromium (`uv run playwright install chromium` in `webapp/backend`, once). Leave them out with `uv run pytest -m "not browser"`.
 
 Type-check the frontend with `npm run typecheck` in `webapp/frontend`.
+
+The ETL's tests run its task entrypoints against the real webapp, served in-process on a real Postgres in a throwaway container (so Docker must be running), with every service outside the webapp faked: a request to a host no test serves fails the test, so no test reaches the live internet, and none needs a running Airflow. A further test loads the DAGs into an Airflow `DagBag` and checks they import with no errors and have the expected tasks and dependencies.
+
+```sh
+cd etl
+uv run pytest          # tests
+uv run mypy .          # type checks
+uv run ruff check .    # lint
+```
+
+The ETL's development environment installs the webapp backend from `webapp/backend` for these tests only; the ETL itself never imports it. After changing the backend's dependencies, run `uv lock` in `etl` too.
 
 ## Develop
 
