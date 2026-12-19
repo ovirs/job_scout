@@ -16,7 +16,7 @@ Then open <http://localhost:5173>. Compose starts Postgres, applies the migratio
 
 Job Scout is a local, single-user app. It has no login, and it stores Provider keys unencrypted, so anyone who can reach it can use them. Compose publishes the API and the frontend on `127.0.0.1` only; do not expose them directly to a network or deploy the app as it is. To reach it from other devices, put it behind a reverse proxy that restricts who can reach it. The frontend container serves a production build of the app and passes `/api` on to the API, so a reverse proxy only needs to point at port 5173.
 
-All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT` and `FRONTEND_PORT`. Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL`.
+All configuration comes from environment variables, each with a default in [compose.yaml](compose.yaml): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT`, `FRONTEND_PORT` and `ETL_SERVICE_TOKEN`. Set them in your shell or in a `.env` file next to `compose.yaml`. The backend itself reads `DATABASE_URL` and `ETL_SERVICE_TOKEN`.
 
 On first run the app opens on a setup screen: add an API key for a Provider (Anthropic, OpenAI or Google) and the app checks it against the Provider before saving it, then pick the model (and effort, where the model has one) that every LLM step starts with. Keys live in the app's database, per owner and unencrypted ([ADR-0006](docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md)); replace or remove them on the Settings page, without a restart. A key, model or effort left in an old `.env` is ignored.
 
@@ -25,6 +25,40 @@ The background worker makes every LLM call, with the model each run was queued w
 - `LLM_RETRY_WAIT_SECONDS`: how long a failed LLM call waits before the queue tries it again (default 30). After three failed attempts the reason is shown and the user retries by hand. An Evaluation whose answer fails a check (a quote not in the posting, a missing verdict, a score out of range, too many flags) counts as failed too. A request the Provider rejects as invalid (an effort the model does not take, an unknown model, a bad key) fails at once, without a retry.
 
 Prompts live in `webapp/backend/src/job_scout/prompts/`, one file per step, each starting with a `version:` header that every LLM-produced record stores. Bump the version whenever you change a prompt's text.
+
+## Watchlist and the known ATSs
+
+The **Watchlist** page (under Scouting) lists the companies whose boards the Pipelines pull. Paste the URL of a company's careers board, or of any of its postings, to watch it: the app recognises the board, names the company from the board's slug (rename it on the page; the name then applies to all its Job Postings and later pulls keep it), and marks it unverified until its first successful pull. Removing a company keeps its stored Job Postings, and pasting it again brings it back.
+
+Only a board on a **supported** ATS can be watched. The ETL reports the ATSs it has Pipelines for at the start of every run, and an ATS is supported exactly while the latest report names it. Until the first report none is, and a paste says that the Pipelines have not reported their adapters yet.
+
+### The ETL-facing API
+
+The ETL reaches the webapp only through the endpoints under `/api/etl/` (see <http://localhost:8000/docs>), and each refuses a request without the service credential, sent as `Authorization: Bearer <ETL_SERVICE_TOKEN>`. Set `ETL_SERVICE_TOKEN` to a long random value in `.env`; Compose passes the same value to the API and, once it runs there, to Airflow. With no credential configured the API refuses every ETL request. This credential is the ETL's only, separate from any user login. To try the Watchlist before the ETL runs, report its adapters by hand:
+
+```sh
+curl -X POST localhost:8000/api/etl/adapters -H "Authorization: Bearer job-scout-etl-local" \
+  -H "Content-Type: application/json" -d '{"adapters": ["greenhouse", "ashby", "lever"]}'
+```
+
+### The known-ATS registry
+
+Every ATS the app recognises is declared once, in [`ats_registry/registry.py`](webapp/backend/src/job_scout/ats_registry/registry.py), with no "supported" flag. It knows 8 ATSs on 9 search hosts:
+
+| ATS | Search hosts | Board (`ats_board`) |
+| --- | --- | --- |
+| Greenhouse | `job-boards.greenhouse.io`, `boards.greenhouse.io` (and their `?for=` embed URLs) | the board token, lowercased |
+| Ashby | `jobs.ashbyhq.com` | the job board name |
+| Lever | `jobs.lever.co` | the site, lowercased |
+| Workday | `myworkdayjobs.com` | `{tenant}.{cluster}.myworkdayjobs.com/{site}`, without the locale |
+| iCIMS | `icims.com` | the subdomain, lowercased |
+| Workable | `apply.workable.com` | the account, lowercased |
+| Rippling | `ats.rippling.com` | the board slug |
+| SmartRecruiters | `jobs.smartrecruiters.com` | the company identifier |
+
+To add an ATS, append a `KnownAts` to `KNOWN_ATS`: its `name` (the name the ETL's adapter reports), the `label` users read, the `search_hosts` Discovery will search, and one `BoardUrl` per URL shape that names a board, a regular expression over `host/path?query` whose named groups format the board (and the slug the company name is tidied from). Add a case for each URL shape to `test_every_known_ats_parses_its_board_and_posting_urls` in `webapp/backend/tests/test_watchlist.py`. The ATS becomes supported once an ETL adapter for it reports the same `name`.
+
+**Host scope:** the registry covers the US/global hosts only. EU Greenhouse (`job-boards.eu.greenhouse.io`) and EU Lever (`jobs.eu.lever.co`) boards are recognised only to say that they are not supported yet; they are neither searched nor pulled.
 
 ## Test
 
@@ -50,23 +84,23 @@ Type-check the frontend with `npm run typecheck` in `webapp/frontend`.
 
 ## Backend layout
 
-The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `llm_runs`) has no `routes.py`:
+The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `llm_runs`, `ats_registry`) has no `routes.py`:
 
 - `routes.py`: the FastAPI routes. They parse the request, call the package and map its errors to HTTP. They hold no rules.
 - `schemas.py`: the Pydantic request and response models.
 - `models.py`: the package's SQLAlchemy tables.
 - `domain.py`: the package's rules and queries.
 
-Some packages have more modules: `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
+Some packages have more modules: `registry.py` (the declarative list of known ATSs), `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
 
 A package imports only from the packages below it. From the top:
 
-1. `posting_view`: how a Job Posting appears in lists and on its page
+1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract and the service credential it requires
 2. `notes`, `cover_letters`
 3. `clippings`, `applications`
 4. `triage`, `evaluations`
-5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`
-6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads
+5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull
+6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads; `ats_registry`: the known ATSs, which of them the ETL supports, and which board a URL names
 
 Packages on the same line don't import each other. Above them all is the wiring that starts the app: `app` (the API), `worker`, `runtime`, `tables`, and the LLM adapters and model listings in `llm/` (`llm/providers.py` picks them by Provider; each Provider's filtering rules for its listing are in `llm/<provider>_models.py`; OpenAI's and Gemini's schema dialects are in `llm/openai_schema.py` and `llm/gemini_schema.py`, and what each adapter and listing share about connecting in `llm/openai_client.py` and `llm/gemini_client.py`). Below them all is what every package may use: `db`, `config`, `prompts`, `llm.interface`, the task `queue`, `owners`, and what routes share (`routing`, `fields`).
 

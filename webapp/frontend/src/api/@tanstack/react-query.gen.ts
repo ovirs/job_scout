@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getDealBreakerSetVersion, getDocumentVersion, getJobPosting, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listModels, listOfferedModels, listProviders, type Options, refreshModels, removeProviderKey, reopenJobPosting, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDocument, saveProviderKey, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitClipping, unhideModel } from '../sdk.gen';
-import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, RefreshModelsData, RefreshModelsResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, UnhideModelData, UnhideModelError, UnhideModelResponse } from '../types.gen';
+import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getDealBreakerSetVersion, getDocumentVersion, getJobPosting, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listModels, listOfferedModels, listProviders, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDocument, saveProviderKey, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitClipping, unhideModel } from '../sdk.gen';
+import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, UnhideModelData, UnhideModelError, UnhideModelResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1056,3 +1056,124 @@ export const saveDefaultsMutation = (options?: Partial<Options<SaveDefaultsData>
     };
     return mutationOptions;
 };
+
+export const listWatchlistQueryKey = (options?: Options<ListWatchlistData>) => createQueryKey('listWatchlist', options);
+
+/**
+ * List Watchlist
+ *
+ * The watched companies, removed ones left out, by name.
+ */
+export const listWatchlistOptions = (options?: Options<ListWatchlistData>) => queryOptions<ListWatchlistResponse, DefaultError, ListWatchlistResponse, ReturnType<typeof listWatchlistQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listWatchlist({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listWatchlistQueryKey(options)
+});
+
+/**
+ * Add To Watchlist
+ *
+ * Watch the board a pasted URL names (the board's own, or one of its postings'). A
+ * removed, rejected or broken entry comes back. Refused, saying why, unless the URL is on
+ * a supported ATS: 409 when already watched, 422 otherwise.
+ */
+export const addToWatchlistMutation = (options?: Partial<Options<AddToWatchlistData>>): UseMutationOptions<AddToWatchlistResponse, AddToWatchlistError, Options<AddToWatchlistData>> => {
+    const mutationOptions: UseMutationOptions<AddToWatchlistResponse, AddToWatchlistError, Options<AddToWatchlistData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addToWatchlist({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove From Watchlist
+ *
+ * Stop watching the company. Its stored postings stay; pasting it again brings it back.
+ */
+export const removeFromWatchlistMutation = (options?: Partial<Options<RemoveFromWatchlistData>>): UseMutationOptions<RemoveFromWatchlistResponse, RemoveFromWatchlistError, Options<RemoveFromWatchlistData>> => {
+    const mutationOptions: UseMutationOptions<RemoveFromWatchlistResponse, RemoveFromWatchlistError, Options<RemoveFromWatchlistData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await removeFromWatchlist({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Rename Watchlist Entry
+ *
+ * Rename the company, for the entry and every Job Posting from its board.
+ */
+export const renameWatchlistEntryMutation = (options?: Partial<Options<RenameWatchlistEntryData>>): UseMutationOptions<RenameWatchlistEntryResponse, RenameWatchlistEntryError, Options<RenameWatchlistEntryData>> => {
+    const mutationOptions: UseMutationOptions<RenameWatchlistEntryResponse, RenameWatchlistEntryError, Options<RenameWatchlistEntryData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await renameWatchlistEntry({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Report Adapters
+ *
+ * Endpoint 7: the ETL reports the ATSs it has adapters for, at the start of each run.
+ * The report replaces the last one: those ATSs, and only those, are supported. Refused
+ * (422) when it names an ATS the registry does not know.
+ */
+export const reportAdaptersMutation = (options?: Partial<Options<ReportAdaptersData>>): UseMutationOptions<ReportAdaptersResponse, ReportAdaptersError, Options<ReportAdaptersData>> => {
+    const mutationOptions: UseMutationOptions<ReportAdaptersResponse, ReportAdaptersError, Options<ReportAdaptersData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reportAdapters({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const etlWatchlistQueryKey = (options?: Options<EtlWatchlistData>) => createQueryKey('etlWatchlist', options);
+
+/**
+ * Etl Watchlist
+ *
+ * Endpoint 1: the Watchlist entries to pull (neither removed nor broken), only those on
+ * `ats` when given.
+ */
+export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => queryOptions<EtlWatchlistResponse, EtlWatchlistError, EtlWatchlistResponse, ReturnType<typeof etlWatchlistQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await etlWatchlist({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: etlWatchlistQueryKey(options)
+});

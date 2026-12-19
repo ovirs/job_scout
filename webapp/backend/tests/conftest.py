@@ -35,6 +35,9 @@ TEMPLATE_DATABASE = "job_scout_template"
 
 # The Anthropic key the `client` fixture sets up, which the fake lister accepts
 TEST_KEY = "sk-ant-test-0000000000000000"
+
+# The service credential the ETL presents, which the `settings` fixture configures
+ETL_TOKEN = "etl-test-credential"
 FRONTEND = Path(__file__).parents[2] / "frontend"
 
 
@@ -58,7 +61,11 @@ def settings(postgres_server: PostgresContainer) -> Iterator[Settings]:
     admin_url = postgres_server.get_connection_url()
     with psycopg.connect(admin_url, autocommit=True) as conn:
         conn.execute(f"CREATE DATABASE {name} TEMPLATE {TEMPLATE_DATABASE}")
-    yield Settings(database_url=_database_url(postgres_server, name), llm_retry_wait_seconds=0)
+    yield Settings(
+        database_url=_database_url(postgres_server, name),
+        llm_retry_wait_seconds=0,
+        etl_service_token=ETL_TOKEN,
+    )
     with psycopg.connect(admin_url, autocommit=True) as conn:
         conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
 

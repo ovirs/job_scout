@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, RefreshModelsData, RefreshModelsResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses } from './types.gen';
+import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -521,4 +521,77 @@ export const saveDefaults = <ThrowOnError extends boolean = false>(options: Opti
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List Watchlist
+ *
+ * The watched companies, removed ones left out, by name.
+ */
+export const listWatchlist = <ThrowOnError extends boolean = false>(options?: Options<ListWatchlistData, ThrowOnError>): RequestResult<ListWatchlistResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListWatchlistResponses, unknown, ThrowOnError>({ url: '/api/watchlist', ...options });
+
+/**
+ * Add To Watchlist
+ *
+ * Watch the board a pasted URL names (the board's own, or one of its postings'). A
+ * removed, rejected or broken entry comes back. Refused, saying why, unless the URL is on
+ * a supported ATS: 409 when already watched, 422 otherwise.
+ */
+export const addToWatchlist = <ThrowOnError extends boolean = false>(options: Options<AddToWatchlistData, ThrowOnError>): RequestResult<AddToWatchlistResponses, AddToWatchlistErrors, ThrowOnError> => (options.client ?? client).post<AddToWatchlistResponses, AddToWatchlistErrors, ThrowOnError>({
+    url: '/api/watchlist',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove From Watchlist
+ *
+ * Stop watching the company. Its stored postings stay; pasting it again brings it back.
+ */
+export const removeFromWatchlist = <ThrowOnError extends boolean = false>(options: Options<RemoveFromWatchlistData, ThrowOnError>): RequestResult<RemoveFromWatchlistResponses, RemoveFromWatchlistErrors, ThrowOnError> => (options.client ?? client).delete<RemoveFromWatchlistResponses, RemoveFromWatchlistErrors, ThrowOnError>({ url: '/api/watchlist/{entry_id}', ...options });
+
+/**
+ * Rename Watchlist Entry
+ *
+ * Rename the company, for the entry and every Job Posting from its board.
+ */
+export const renameWatchlistEntry = <ThrowOnError extends boolean = false>(options: Options<RenameWatchlistEntryData, ThrowOnError>): RequestResult<RenameWatchlistEntryResponses, RenameWatchlistEntryErrors, ThrowOnError> => (options.client ?? client).patch<RenameWatchlistEntryResponses, RenameWatchlistEntryErrors, ThrowOnError>({
+    url: '/api/watchlist/{entry_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Report Adapters
+ *
+ * Endpoint 7: the ETL reports the ATSs it has adapters for, at the start of each run.
+ * The report replaces the last one: those ATSs, and only those, are supported. Refused
+ * (422) when it names an ATS the registry does not know.
+ */
+export const reportAdapters = <ThrowOnError extends boolean = false>(options: Options<ReportAdaptersData, ThrowOnError>): RequestResult<ReportAdaptersResponses, ReportAdaptersErrors, ThrowOnError> => (options.client ?? client).post<ReportAdaptersResponses, ReportAdaptersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/etl/adapters',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Etl Watchlist
+ *
+ * Endpoint 1: the Watchlist entries to pull (neither removed nor broken), only those on
+ * `ats` when given.
+ */
+export const etlWatchlist = <ThrowOnError extends boolean = false>(options?: Options<EtlWatchlistData, ThrowOnError>): RequestResult<EtlWatchlistResponses, EtlWatchlistErrors, ThrowOnError> => (options?.client ?? client).get<EtlWatchlistResponses, EtlWatchlistErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/etl/watchlist',
+    ...options
 });

@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.job_postings.extraction import ExtractedFields, WorkplaceType
@@ -107,3 +107,18 @@ def set_text(
 def _content_hash(title: str, location_text: str | None, description: str) -> str:
     text = json.dumps([title, location_text, description])
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+async def rename_board_company(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, company: str
+) -> None:
+    """Give every posting from one board, open or closed, the company name the user chose."""
+    await session.execute(
+        update(JobPosting)
+        .where(
+            JobPosting.owner_id == owner_id,
+            JobPosting.ats == ats,
+            JobPosting.ats_board == ats_board,
+        )
+        .values(company=company)
+    )

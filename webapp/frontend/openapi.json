@@ -2136,10 +2136,267 @@
           }
         }
       }
+    },
+    "/api/watchlist": {
+      "get": {
+        "summary": "List Watchlist",
+        "description": "The watched companies, removed ones left out, by name.",
+        "operationId": "list_watchlist",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchlistEntryRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Watchlist"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add To Watchlist",
+        "description": "Watch the board a pasted URL names (the board's own, or one of its postings'). A\nremoved, rejected or broken entry comes back. Refused, saying why, unless the URL is on\na supported ATS: 409 when already watched, 422 otherwise.",
+        "operationId": "add_to_watchlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watchlist/{entry_id}": {
+      "patch": {
+        "summary": "Rename Watchlist Entry",
+        "description": "Rename the company, for the entry and every Job Posting from its board.",
+        "operationId": "rename_watchlist_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove From Watchlist",
+        "description": "Stop watching the company. Its stored postings stay; pasting it again brings it back.",
+        "operationId": "remove_from_watchlist",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/etl/adapters": {
+      "post": {
+        "summary": "Report Adapters",
+        "description": "Endpoint 7: the ETL reports the ATSs it has adapters for, at the start of each run.\nThe report replaces the last one: those ATSs, and only those, are supported. Refused\n(422) when it names an ATS the registry does not know.",
+        "operationId": "report_adapters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdapterReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportedAts"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/etl/watchlist": {
+      "get": {
+        "summary": "Etl Watchlist",
+        "description": "Endpoint 1: the Watchlist entries to pull (neither removed nor broken), only those on\n`ats` when given.",
+        "operationId": "etl_watchlist",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ats"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EtlWatchlistEntry"
+                  },
+                  "title": "Response Etl Watchlist"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AdapterReport": {
+        "properties": {
+          "adapters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Adapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "adapters"
+        ],
+        "title": "AdapterReport"
+      },
       "ApplicationBriefRead": {
         "properties": {
           "id": {
@@ -3423,6 +3680,34 @@
         ],
         "title": "DocumentVersionRead"
       },
+      "EtlWatchlistEntry": {
+        "properties": {
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "ats_board": {
+            "type": "string",
+            "title": "Ats Board"
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ats",
+          "ats_board",
+          "verified",
+          "company_name"
+        ],
+        "title": "EtlWatchlistEntry"
+      },
       "EvaluationBriefRead": {
         "properties": {
           "score": {
@@ -4677,6 +4962,22 @@
           "cover_letter"
         ]
       },
+      "SupportedAts": {
+        "properties": {
+          "supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supported"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supported"
+        ],
+        "title": "SupportedAts"
+      },
       "Technology": {
         "properties": {
           "name": {
@@ -4824,6 +5125,110 @@
           "evidence"
         ],
         "title": "ViolatedDealBreakerRead"
+      },
+      "WatchlistAdd": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "WatchlistAdd"
+      },
+      "WatchlistEntryRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "ats_label": {
+            "type": "string",
+            "title": "Ats Label"
+          },
+          "ats_board": {
+            "type": "string",
+            "title": "Ats Board"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "user_renamed": {
+            "type": "boolean",
+            "title": "User Renamed"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "discovery"
+            ],
+            "title": "Origin"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Added At"
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rejected_by_discovery",
+              "broken"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ats",
+          "ats_label",
+          "ats_board",
+          "company_name",
+          "user_renamed",
+          "origin",
+          "added_at",
+          "verified",
+          "status"
+        ],
+        "title": "WatchlistEntryRead"
+      },
+      "WatchlistRename": {
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Company Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company_name"
+        ],
+        "title": "WatchlistRename"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "The ETL's service credential",
+        "scheme": "bearer"
       }
     }
   }

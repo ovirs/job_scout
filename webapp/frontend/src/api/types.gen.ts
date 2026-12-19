@@ -5,6 +5,16 @@ export type ClientOptions = {
 };
 
 /**
+ * AdapterReport
+ */
+export type AdapterReport = {
+    /**
+     * Adapters
+     */
+    adapters: Array<string>;
+};
+
+/**
  * ApplicationBriefRead
  *
  * What a posting shows of its live Application.
@@ -581,6 +591,28 @@ export type DocumentVersionRead = {
      * Created At
      */
     created_at: string;
+};
+
+/**
+ * EtlWatchlistEntry
+ */
+export type EtlWatchlistEntry = {
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+    /**
+     * Verified
+     */
+    verified: boolean;
+    /**
+     * Company Name
+     */
+    company_name: string;
 };
 
 /**
@@ -1175,6 +1207,16 @@ export type ShowSnapshotsSave = {
 export type Step = 'extraction' | 'evaluation' | 'cover_letter';
 
 /**
+ * SupportedAts
+ */
+export type SupportedAts = {
+    /**
+     * Supported
+     */
+    supported: Array<string>;
+};
+
+/**
  * Technology
  */
 export type Technology = {
@@ -1264,6 +1306,72 @@ export type ViolatedDealBreakerRead = {
      * Evidence
      */
     evidence: Array<string>;
+};
+
+/**
+ * WatchlistAdd
+ */
+export type WatchlistAdd = {
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
+ * WatchlistEntryRead
+ */
+export type WatchlistEntryRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Label
+     */
+    ats_label: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+    /**
+     * Company Name
+     */
+    company_name: string;
+    /**
+     * User Renamed
+     */
+    user_renamed: boolean;
+    /**
+     * Origin
+     */
+    origin: 'manual' | 'discovery';
+    /**
+     * Added At
+     */
+    added_at: string;
+    /**
+     * Verified
+     */
+    verified: boolean;
+    /**
+     * Status
+     */
+    status: 'active' | 'rejected_by_discovery' | 'broken';
+};
+
+/**
+ * WatchlistRename
+ */
+export type WatchlistRename = {
+    /**
+     * Company Name
+     */
+    company_name: string;
 };
 
 export type ListJobPostingsData = {
@@ -2723,3 +2831,163 @@ export type SaveDefaultsResponses = {
 };
 
 export type SaveDefaultsResponse = SaveDefaultsResponses[keyof SaveDefaultsResponses];
+
+export type ListWatchlistData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/watchlist';
+};
+
+export type ListWatchlistResponses = {
+    /**
+     * Response List Watchlist
+     *
+     * Successful Response
+     */
+    200: Array<WatchlistEntryRead>;
+};
+
+export type ListWatchlistResponse = ListWatchlistResponses[keyof ListWatchlistResponses];
+
+export type AddToWatchlistData = {
+    body: WatchlistAdd;
+    path?: never;
+    query?: never;
+    url: '/api/watchlist';
+};
+
+export type AddToWatchlistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddToWatchlistError = AddToWatchlistErrors[keyof AddToWatchlistErrors];
+
+export type AddToWatchlistResponses = {
+    /**
+     * Successful Response
+     */
+    201: WatchlistEntryRead;
+};
+
+export type AddToWatchlistResponse = AddToWatchlistResponses[keyof AddToWatchlistResponses];
+
+export type RemoveFromWatchlistData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: never;
+    url: '/api/watchlist/{entry_id}';
+};
+
+export type RemoveFromWatchlistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemoveFromWatchlistError = RemoveFromWatchlistErrors[keyof RemoveFromWatchlistErrors];
+
+export type RemoveFromWatchlistResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveFromWatchlistResponse = RemoveFromWatchlistResponses[keyof RemoveFromWatchlistResponses];
+
+export type RenameWatchlistEntryData = {
+    body: WatchlistRename;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: never;
+    url: '/api/watchlist/{entry_id}';
+};
+
+export type RenameWatchlistEntryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RenameWatchlistEntryError = RenameWatchlistEntryErrors[keyof RenameWatchlistEntryErrors];
+
+export type RenameWatchlistEntryResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatchlistEntryRead;
+};
+
+export type RenameWatchlistEntryResponse = RenameWatchlistEntryResponses[keyof RenameWatchlistEntryResponses];
+
+export type ReportAdaptersData = {
+    body: AdapterReport;
+    path?: never;
+    query?: never;
+    url: '/api/etl/adapters';
+};
+
+export type ReportAdaptersErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReportAdaptersError = ReportAdaptersErrors[keyof ReportAdaptersErrors];
+
+export type ReportAdaptersResponses = {
+    /**
+     * Successful Response
+     */
+    200: SupportedAts;
+};
+
+export type ReportAdaptersResponse = ReportAdaptersResponses[keyof ReportAdaptersResponses];
+
+export type EtlWatchlistData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Ats
+         */
+        ats?: string | null;
+    };
+    url: '/api/etl/watchlist';
+};
+
+export type EtlWatchlistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EtlWatchlistError = EtlWatchlistErrors[keyof EtlWatchlistErrors];
+
+export type EtlWatchlistResponses = {
+    /**
+     * Response Etl Watchlist
+     *
+     * Successful Response
+     */
+    200: Array<EtlWatchlistEntry>;
+};
+
+export type EtlWatchlistResponse = EtlWatchlistResponses[keyof EtlWatchlistResponses];
