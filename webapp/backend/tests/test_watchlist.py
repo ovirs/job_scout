@@ -126,6 +126,8 @@ async def test_a_pasted_posting_url_watches_its_board(api: httpx.AsyncClient) ->
         ("https://apply.workable.com/acme/j/A1B2C3D4E5/", "workable", "acme", "Acme"),
         ("https://ats.rippling.com/acme/jobs", "rippling", "acme", "Acme"),
         ("https://ats.rippling.com/en-us/acme/jobs", "rippling", "acme", "Acme"),
+        ("https://ats.rippling.com/hp/jobs", "rippling", "hp", "Hp"),
+        ("https://ats.rippling.com/en-US/hp/jobs", "rippling", "hp", "Hp"),
         (
             "https://ats.rippling.com/acme/jobs/2b3c4d5e-0000-1111-2222-333344445555",
             "rippling",

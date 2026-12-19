@@ -40,9 +40,12 @@ def _url(pattern: str, board: str = "{board}", company: str = "{board}") -> Boar
 _SLUG = r"(?P<board>[A-Za-z0-9][A-Za-z0-9_.-]*)"
 # Anything after the board's own path: a posting, an application form, a filter
 _REST = r"(?:/[^?]*)?(?:\?.*)?"
-# A locale in a path, such as `en-US`, which is never a board
+# A locale in a path, which is never a board: `en` or `en-US` on Workday; always with its
+# region, such as `en-US`, on Rippling, whose two-letter board slugs (`hp`) are real
 _LOCALE = r"[a-z]{2}(?:-[A-Za-z]{2})?"
 _NOT_A_LOCALE = r"(?!" + _LOCALE + r"(?:/|$))"
+_REGIONAL_LOCALE = r"[a-z]{2}-[A-Za-z]{2}"
+_NOT_A_REGIONAL_LOCALE = r"(?!" + _REGIONAL_LOCALE + r"(?:/|$))"
 # A host label
 _LABEL = r"[a-z0-9][a-z0-9-]*"
 
@@ -114,7 +117,14 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
         label="Rippling",
         search_hosts=("ats.rippling.com",),
         board_urls=(
-            _url(r"ats\.rippling\.com/(?:" + _LOCALE + r"/)?" + _NOT_A_LOCALE + _SLUG + _REST),
+            _url(
+                r"ats\.rippling\.com/(?:"
+                + _REGIONAL_LOCALE
+                + r"/)?"
+                + _NOT_A_REGIONAL_LOCALE
+                + _SLUG
+                + _REST
+            ),
         ),
     ),
     KnownAts(
