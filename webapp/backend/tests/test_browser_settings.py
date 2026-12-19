@@ -71,4 +71,4 @@ async def test_a_steps_default_is_changed_and_a_default_that_cannot_be_used_is_f
             " hidden. Runs of this step fail until you choose another."
         )
         defaults = (await client.get("/api/settings/defaults")).json()
-        assert [default["choice"]["effort"] for default in defaults] == [None, "max", None]
+        assert [default["choice"]["effort"] for default in defaults] == [None, "max", None, None]

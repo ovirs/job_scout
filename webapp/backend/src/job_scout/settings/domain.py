@@ -52,6 +52,7 @@ STEP_NAMES: dict[Step, str] = {
     "extraction": "Reading a Clipping",
     "evaluation": "Evaluating a Job Posting",
     "cover_letter": "Writing a Cover Letter",
+    "location_search_words": "Writing a location's search words",
 }
 
 # How long a Provider's listing of models is cached before it is fetched again

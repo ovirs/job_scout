@@ -1766,6 +1766,168 @@
         }
       }
     },
+    "/api/screening-rules": {
+      "get": {
+        "summary": "Get Current Screening Rules",
+        "description": "The current Screening Rules, or null while the user has saved none.",
+        "operationId": "get_current_screening_rules",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ScreeningRulesRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Current Screening Rules"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening-rules/versions": {
+      "post": {
+        "summary": "Save Screening Rules",
+        "description": "Save the whole set as a new version. A Target Title or Acceptable Location keeps its\nid when given it, and one left out is removed; an id not in the current set is refused.\nThe LLM writes the search words of each location that is new or reworded and given none,\nin the background, with its step's default model; they are stored as a new version.",
+        "operationId": "save_screening_rules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningRulesSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening-rules/versions/{version_id}": {
+      "get": {
+        "summary": "Get Screening Rules Version",
+        "operationId": "get_screening_rules_version",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening-rules/locations/{acceptable_location_id}/search-words": {
+      "post": {
+        "summary": "Write Search Words Again",
+        "description": "Have the LLM write a location's search words again, once its last run failed, with\nthe model choice given, or else the step's default. Refused while a run for it is under\nway, unless that one is stuck, and once it has search words: the user edits those.",
+        "operationId": "write_search_words_again",
+        "parameters": [
+          {
+            "name": "acceptable_location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Acceptable Location Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LlmRunStart"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/setup": {
       "get": {
         "summary": "Get Setup",
@@ -2381,6 +2543,100 @@
   },
   "components": {
     "schemas": {
+      "AcceptableLocationRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "search_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Words"
+          },
+          "search_words_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchWordsRunRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "location",
+          "search_words",
+          "search_words_run"
+        ],
+        "title": "AcceptableLocationRead"
+      },
+      "AcceptableLocationSave": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Location",
+            "examples": [
+              "remote in US"
+            ]
+          },
+          "search_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Words",
+            "examples": [
+              [
+                "remote",
+                "United States"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "location"
+        ],
+        "title": "AcceptableLocationSave"
+      },
       "AdapterReport": {
         "properties": {
           "adapters": {
@@ -3622,6 +3878,16 @@
                 "type": "null"
               }
             ]
+          },
+          "location_search_words": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoiceBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4202,6 +4468,62 @@
           "nice_to_have_technologies"
         ],
         "title": "ExtractedFields"
+      },
+      "FocusRead": {
+        "properties": {
+          "centres_on": {
+            "type": "string",
+            "title": "Centres On"
+          },
+          "is_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Not"
+          }
+        },
+        "type": "object",
+        "required": [
+          "centres_on",
+          "is_not"
+        ],
+        "title": "FocusRead"
+      },
+      "FocusSave": {
+        "properties": {
+          "centres_on": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Centres On",
+            "examples": [
+              "backend work on APIs and data services"
+            ]
+          },
+          "is_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Not",
+            "examples": [
+              "a specialized subfield such as infrastructure"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "centres_on"
+        ],
+        "title": "FocusSave"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4896,6 +5218,101 @@
         ],
         "title": "SalaryRange"
       },
+      "ScreeningRulesRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "target_titles": {
+            "items": {
+              "$ref": "#/components/schemas/TargetTitleRead"
+            },
+            "type": "array",
+            "title": "Target Titles"
+          },
+          "acceptable_locations": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptableLocationRead"
+            },
+            "type": "array",
+            "title": "Acceptable Locations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "created_at",
+          "target_titles",
+          "acceptable_locations"
+        ],
+        "title": "ScreeningRulesRead",
+        "description": "One version of the Screening Rules; each location shows its latest search-words run."
+      },
+      "ScreeningRulesSave": {
+        "properties": {
+          "target_titles": {
+            "items": {
+              "$ref": "#/components/schemas/TargetTitleSave"
+            },
+            "type": "array",
+            "title": "Target Titles",
+            "default": []
+          },
+          "acceptable_locations": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptableLocationSave"
+            },
+            "type": "array",
+            "title": "Acceptable Locations",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "ScreeningRulesSave",
+        "description": "The whole set, as the new version holds it: a Target Title or Acceptable Location\nleft out is removed."
+      },
+      "SearchWordsRunRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmRunFailureRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "failure"
+        ],
+        "title": "SearchWordsRunRead",
+        "description": "The latest run writing a location's search words: under way, done, or failed and why."
+      },
       "SentCoverLetterRead": {
         "properties": {
           "applied_at": {
@@ -4959,7 +5376,8 @@
         "enum": [
           "extraction",
           "evaluation",
-          "cover_letter"
+          "cover_letter",
+          "location_search_words"
         ]
       },
       "SupportedAts": {
@@ -4977,6 +5395,78 @@
           "supported"
         ],
         "title": "SupportedAts"
+      },
+      "TargetTitleRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "search": {
+            "type": "boolean",
+            "title": "Search"
+          },
+          "focuses": {
+            "items": {
+              "$ref": "#/components/schemas/FocusRead"
+            },
+            "type": "array",
+            "title": "Focuses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "search",
+          "focuses"
+        ],
+        "title": "TargetTitleRead"
+      },
+      "TargetTitleSave": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title",
+            "examples": [
+              "Staff Software Engineer"
+            ]
+          },
+          "search": {
+            "type": "boolean",
+            "title": "Search",
+            "default": true
+          },
+          "focuses": {
+            "items": {
+              "$ref": "#/components/schemas/FocusSave"
+            },
+            "type": "array",
+            "title": "Focuses",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "TargetTitleSave"
       },
       "Technology": {
         "properties": {

@@ -437,7 +437,16 @@ function DefaultsSetup() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (valid) save.mutate({ body: { extraction: valid, evaluation: valid, cover_letter: valid } })
+    if (valid) {
+      save.mutate({
+        body: {
+          extraction: valid,
+          evaluation: valid,
+          cover_letter: valid,
+          location_search_words: valid,
+        },
+      })
+    }
   }
 
   return (
@@ -445,7 +454,8 @@ function DefaultsSetup() {
       <h2>Choose a default model</h2>
       <p>
         The model, and its effort where it has one, that reads, evaluates and writes. You can
-        choose another for each step later in Settings.
+        choose another for each step later in Settings: a cheaper one for writing search words,
+        say.
       </p>
       {offered.isPending && <Loading />}
       {offered.isError && <p role="alert">Could not load the models.</p>}

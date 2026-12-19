@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses } from './types.gen';
+import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -405,6 +405,51 @@ export const editDealBreaker = <ThrowOnError extends boolean = false>(options: O
  * Get Deal Breaker Set Version
  */
 export const getDealBreakerSetVersion = <ThrowOnError extends boolean = false>(options: Options<GetDealBreakerSetVersionData, ThrowOnError>): RequestResult<GetDealBreakerSetVersionResponses, GetDealBreakerSetVersionErrors, ThrowOnError> => (options.client ?? client).get<GetDealBreakerSetVersionResponses, GetDealBreakerSetVersionErrors, ThrowOnError>({ url: '/api/deal-breakers/versions/{version_id}', ...options });
+
+/**
+ * Get Current Screening Rules
+ *
+ * The current Screening Rules, or null while the user has saved none.
+ */
+export const getCurrentScreeningRules = <ThrowOnError extends boolean = false>(options?: Options<GetCurrentScreeningRulesData, ThrowOnError>): RequestResult<GetCurrentScreeningRulesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetCurrentScreeningRulesResponses, unknown, ThrowOnError>({ url: '/api/screening-rules', ...options });
+
+/**
+ * Save Screening Rules
+ *
+ * Save the whole set as a new version. A Target Title or Acceptable Location keeps its
+ * id when given it, and one left out is removed; an id not in the current set is refused.
+ * The LLM writes the search words of each location that is new or reworded and given none,
+ * in the background, with its step's default model; they are stored as a new version.
+ */
+export const saveScreeningRules = <ThrowOnError extends boolean = false>(options: Options<SaveScreeningRulesData, ThrowOnError>): RequestResult<SaveScreeningRulesResponses, SaveScreeningRulesErrors, ThrowOnError> => (options.client ?? client).post<SaveScreeningRulesResponses, SaveScreeningRulesErrors, ThrowOnError>({
+    url: '/api/screening-rules/versions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Screening Rules Version
+ */
+export const getScreeningRulesVersion = <ThrowOnError extends boolean = false>(options: Options<GetScreeningRulesVersionData, ThrowOnError>): RequestResult<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError> => (options.client ?? client).get<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError>({ url: '/api/screening-rules/versions/{version_id}', ...options });
+
+/**
+ * Write Search Words Again
+ *
+ * Have the LLM write a location's search words again, once its last run failed, with
+ * the model choice given, or else the step's default. Refused while a run for it is under
+ * way, unless that one is stuck, and once it has search words: the user edits those.
+ */
+export const writeSearchWordsAgain = <ThrowOnError extends boolean = false>(options: Options<WriteSearchWordsAgainData, ThrowOnError>): RequestResult<WriteSearchWordsAgainResponses, WriteSearchWordsAgainErrors, ThrowOnError> => (options.client ?? client).post<WriteSearchWordsAgainResponses, WriteSearchWordsAgainErrors, ThrowOnError>({
+    url: '/api/screening-rules/locations/{acceptable_location_id}/search-words',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get Setup

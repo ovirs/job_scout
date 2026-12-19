@@ -16,7 +16,14 @@ from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
 from job_scout.llm.interface import Failure, ModelChoice, Outcome
-from job_scout.prompts import COVER_LETTER, EVALUATION, MANUAL_ENTRY_EXTRACTION, Prompt
+from job_scout.prompts import (
+    COVER_LETTER,
+    EVALUATION,
+    LOCATION_SEARCH_WORDS,
+    MANUAL_ENTRY_EXTRACTION,
+    Prompt,
+)
+from job_scout.screening_rules.search_words import LocationSearchWords
 
 MAX_TOKENS = 8192
 
@@ -63,6 +70,12 @@ class AnthropicLlm:
             {"type": "text", "text": prompt.request},
         ]
         return await self._complete(prompt=COVER_LETTER, content=content, schema=CoverLetterResult)
+
+    async def write_location_search_words(self, location: str) -> Outcome[LocationSearchWords]:
+        # The location as the user wrote it, and nothing else
+        return await self._complete(
+            prompt=LOCATION_SEARCH_WORDS, content=location, schema=LocationSearchWords
+        )
 
     async def _complete[T: BaseModel](
         self, *, prompt: Prompt, content: Content, schema: type[T]

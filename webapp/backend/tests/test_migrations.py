@@ -128,3 +128,21 @@ async def test_drafts_stored_before_their_provider_and_effort_take_their_generat
         (None, None),  # by hand
         ("anthropic", "high"),
     ]
+
+
+async def test_an_app_set_up_before_the_search_words_step_takes_its_reading_default_for_it(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    reading = {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "low"}
+    saved = await client.put("/api/settings/defaults", json={"extraction": reading})
+    assert saved.status_code == 204
+
+    migrations.downgrade(settings.database_url, "0019")
+    migrations.upgrade(settings.database_url)
+
+    assert (await client.get("/api/setup")).json() == {"has_provider": True, "has_defaults": True}
+    defaults = {
+        entry["step"]: entry for entry in (await client.get("/api/settings/defaults")).json()
+    }
+    assert defaults["location_search_words"]["choice"] == reading
+    assert defaults["location_search_words"]["problem"] is None

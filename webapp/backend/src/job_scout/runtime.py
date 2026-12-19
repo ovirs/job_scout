@@ -13,9 +13,10 @@ from job_scout.config import Settings
 from job_scout.cover_letters.tasks import GENERATION
 from job_scout.evaluations.tasks import EVALUATION
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.screening_rules.tasks import SEARCH_WORDS
 
 # Every task that calls the LLM, registered on the queue
-LLM_TASKS: list[llm_runs.AnyTask] = [EXTRACTION, EVALUATION, GENERATION]
+LLM_TASKS: list[llm_runs.AnyTask] = [EXTRACTION, EVALUATION, GENERATION, SEARCH_WORDS]
 
 
 @dataclass(frozen=True)

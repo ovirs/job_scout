@@ -10,6 +10,7 @@ from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationResult
 from job_scout.llm import gemini_schema
+from job_scout.screening_rules.search_words import LocationSearchWords
 
 
 class Technology(BaseModel):
@@ -62,7 +63,7 @@ def test_the_cover_letter_schema_converts_as_it_is() -> None:
     }
 
 
-@pytest.mark.parametrize("schema", [ManualEntryExtraction, EvaluationResult])
+@pytest.mark.parametrize("schema", [ManualEntryExtraction, EvaluationResult, LocationSearchWords])
 def test_every_step_schema_converts_with_no_reference_left(schema: type[BaseModel]) -> None:
     converted = repr(gemini_schema.convert(schema))
 

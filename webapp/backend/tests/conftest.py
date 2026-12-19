@@ -117,7 +117,12 @@ async def set_up_defaults(client: httpx.AsyncClient) -> None:
     choice = {"provider": "anthropic", "model": DEFAULT_CHOICE.model, "effort": None}
     response = await client.put(
         "/api/settings/defaults",
-        json={"extraction": choice, "evaluation": choice, "cover_letter": choice},
+        json={
+            "extraction": choice,
+            "evaluation": choice,
+            "cover_letter": choice,
+            "location_search_words": choice,
+        },
     )
     response.raise_for_status()
 

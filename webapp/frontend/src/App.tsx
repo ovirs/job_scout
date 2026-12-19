@@ -8,6 +8,7 @@ import { DealBreakersPage } from './DealBreakersPage'
 import { DOCUMENTS, type DocumentKind, DocumentPage } from './DocumentPage'
 import { JobPostingPage } from './JobPostingPage'
 import { PostingLists } from './PostingLists'
+import { ScreeningRulesPage } from './ScreeningRulesPage'
 import { SettingsPage, SetupScreen } from './SettingsPage'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
@@ -47,6 +48,12 @@ const GROUPS: { label: string; pages: NavPage[] }[] = [
       documentPage('career-profile', '☰'),
       documentPage('preferences', '♡'),
       { hash: '#/deal-breakers', label: 'Deal Breakers', glyph: '⊘', page: <DealBreakersPage /> },
+      {
+        hash: '#/screening-rules',
+        label: 'Screening Rules',
+        glyph: '▽',
+        page: <ScreeningRulesPage />,
+      },
     ],
   },
   { label: 'Writing', pages: [documentPage('writing-guide', '✎')] },
