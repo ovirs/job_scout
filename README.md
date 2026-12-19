@@ -35,6 +35,10 @@ The Screening Rules page, under **About you**, is where you state once what you 
 
 The rules are a User Input, versioned as one set: every save, and every set of search words written, is a new version, so a Screening Score can record the version that produced it.
 
+## Searches
+
+The app makes **Searches** from the Screening Rules: one for each Target Title with "Search for this" on, paired with each search word of every Acceptable Location (a word two locations share, in any case, makes one Search). Discovery runs each Search on every known ATS search host. You never write or edit a Search: every new version of the rules, saved or holding newly written search words, adds Searches for new pairings and soft-deletes those it no longer makes, so whatever a Search found keeps pointing at it; a pairing that comes back brings back the same Search. The **Searches** page (under Scouting) lists them grouped by Target Title, each with its last run and how it went: never run, or failed with the error the ETL reported.
+
 ## Watchlist and the known ATSs
 
 The **Watchlist** page (under Scouting) lists the companies whose boards the Pipelines pull. Paste the URL of a company's careers board, or of any of its postings, to watch it: the app recognises the board, names the company from the board's slug (rename it on the page; the name then applies to all its Job Postings and later pulls keep it), and marks it unverified until its first successful pull. Removing a company keeps its stored Job Postings, and pasting it again brings it back.
@@ -49,6 +53,8 @@ The ETL reaches the webapp only through the endpoints under `/api/etl/` (see <ht
 curl -X POST localhost:8000/api/etl/adapters -H "Authorization: Bearer job-scout-etl-local" \
   -H "Content-Type: application/json" -d '{"adapters": ["greenhouse", "ashby", "lever"]}'
 ```
+
+Discovery reads the active Searches, with every known ATS search host, from `GET /api/etl/searches`, and reports a failed run with `POST /api/etl/searches/failures` (`{"search_id": 1, "error": "..."}`), which the Searches page shows.
 
 ### The known-ATS registry
 
@@ -107,9 +113,9 @@ A package imports only from the packages below it. From the top:
 1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract and the service credential it requires
 2. `notes`, `cover_letters`
 3. `clippings`, `applications`
-4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, and the LLM run that writes each location's search words
+4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, the LLM run that writes each location's search words, and the Searches each version makes
 5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull
-6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads; `ats_registry`: the known ATSs, which of them the ETL supports, and which board a URL names
+6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads; `ats_registry`: the known ATSs, which of them the ETL supports, and which board a URL names; `searches`: the Searches the Screening Rules make, and how each last ran
 
 Packages on the same line don't import each other. Above them all is the wiring that starts the app: `app` (the API), `worker`, `runtime`, `tables`, and the LLM adapters and model listings in `llm/` (`llm/providers.py` picks them by Provider; each Provider's filtering rules for its listing are in `llm/<provider>_models.py`; OpenAI's and Gemini's schema dialects are in `llm/openai_schema.py` and `llm/gemini_schema.py`, and what each adapter and listing share about connecting in `llm/openai_client.py` and `llm/gemini_client.py`). Below them all is what every package may use: `db`, `config`, `prompts`, `llm.interface`, the task `queue`, `owners`, and what routes share (`routing`, `fields`).
 

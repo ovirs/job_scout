@@ -144,3 +144,6 @@ REGIONAL_HOSTS: dict[str, str] = {
 }
 
 BY_NAME: dict[str, KnownAts] = {ats.name: ats for ats in KNOWN_ATS}
+
+# Every host Discovery searches, in the registry's order
+SEARCH_HOSTS: tuple[str, ...] = tuple(host for ats in KNOWN_ATS for host in ats.search_hosts)

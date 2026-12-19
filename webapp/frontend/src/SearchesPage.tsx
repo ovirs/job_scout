@@ -1,0 +1,62 @@
+import { useQuery } from '@tanstack/react-query'
+import { listSearchesOptions } from './api/@tanstack/react-query.gen'
+import type { SearchGroupRead, SearchRead } from './api/types.gen'
+import { age } from './age'
+import { Badge } from './Badge'
+import { Loading } from './Waiting'
+
+/** The Searches Discovery runs, made from the Screening Rules, with how each last ran. */
+export function SearchesPage() {
+  const groups = useQuery(listSearchesOptions())
+
+  return (
+    <section>
+      <h2>Searches</h2>
+      <p>
+        Discovery runs one Search for each Target Title you search for, paired with each search
+        word of your Acceptable Locations, on every known ATS. They are made from your{' '}
+        <a href="#/screening-rules">Screening Rules</a>: change those to change them.
+      </p>
+      {groups.isPending && <Loading />}
+      {groups.isError && <p role="alert">Could not load the Searches.</p>}
+      {groups.isSuccess && groups.data.length === 0 && (
+        <p>
+          No Searches yet. Add a Target Title with "Search for this" on, and an Acceptable
+          Location with search words, to your Screening Rules.
+        </p>
+      )}
+      {groups.isSuccess &&
+        groups.data.map((group) => <SearchGroup key={group.target_title} group={group} />)}
+    </section>
+  )
+}
+
+function SearchGroup({ group }: { group: SearchGroupRead }) {
+  return (
+    <section aria-label={group.target_title}>
+      <h3>{group.target_title}</h3>
+      <ul className="panel rows">
+        {group.searches.map((search) => (
+          <SearchItem key={search.id} search={search} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function SearchItem({ search }: { search: SearchRead }) {
+  return (
+    <li aria-label={search.location_word}>
+      <strong>{search.location_word}</strong>{' '}
+      <span className="badges">
+        {search.last_run_status === null && <Badge>Never run</Badge>}
+        {search.last_run_status === 'ok' && <Badge tone="good">OK</Badge>}
+        {search.last_run_status === 'failed' && <Badge tone="bad">Failed</Badge>}
+      </span>
+      {search.last_run_at !== null && <div className="hint">Last run {age(search.last_run_at)}</div>}
+      {search.last_run_status === 'failed' && search.last_run_error !== null && (
+        <p className="hint">{search.last_run_error}</p>
+      )}
+    </li>
+  )
+}

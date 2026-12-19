@@ -9,6 +9,7 @@ import { DOCUMENTS, type DocumentKind, DocumentPage } from './DocumentPage'
 import { JobPostingPage } from './JobPostingPage'
 import { PostingLists } from './PostingLists'
 import { ScreeningRulesPage } from './ScreeningRulesPage'
+import { SearchesPage } from './SearchesPage'
 import { SettingsPage, SetupScreen } from './SettingsPage'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
@@ -36,11 +37,18 @@ const WATCHLIST: NavPage = {
   page: <WatchlistPage />,
 }
 
+const SEARCHES: NavPage = {
+  hash: '#/searches',
+  label: 'Searches',
+  glyph: '⌕',
+  page: <SearchesPage />,
+}
+
 /** The main navigation, grouped by what the pages are about. */
 const GROUPS: { label: string; pages: NavPage[] }[] = [
   {
     label: 'Scouting',
-    pages: [JOB_POSTINGS, APPLICATIONS, WATCHLIST],
+    pages: [JOB_POSTINGS, APPLICATIONS, WATCHLIST, SEARCHES],
   },
   {
     label: 'About you',

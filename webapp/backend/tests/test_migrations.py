@@ -1,5 +1,7 @@
 """Data migrations keep what the user sees of the data already stored."""
 
+from typing import Any
+
 import httpx
 import psycopg
 import pytest
@@ -7,6 +9,7 @@ from clipping_helpers import save_manual_entry
 from test_applications import move
 from test_cover_letter_drafts import delete_draft, generated_application, save_draft
 from test_cover_letters import RunTasks, cover_letter
+from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, title
 
 from job_scout import migrations
 from job_scout.config import Settings
@@ -146,3 +149,33 @@ async def test_an_app_set_up_before_the_search_words_step_takes_its_reading_defa
     }
     assert defaults["location_search_words"]["choice"] == reading
     assert defaults["location_search_words"]["problem"] is None
+
+
+async def test_screening_rules_saved_before_there_were_searches_make_their_searches(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    # Only the current version makes them: not an earlier one's titles
+    await saved(client, [title("Old Title")], [location(REMOTE_US, search_words=["remote"])])
+    current = await saved(
+        client,
+        [title(STAFF), title("Data Engineer"), title("Platform Engineer", search=False)],
+        [
+            location(REMOTE_US, search_words=["remote", "United States"]),
+            location(NYC, search_words=["Remote", "New York"]),
+        ],
+    )
+    assert current["number"] == 2
+    before = await client.get("/api/searches")
+    assert before.json()  # some Searches to compare
+
+    migrations.downgrade(settings.database_url, "0020")
+    migrations.upgrade(settings.database_url)
+
+    after = await client.get("/api/searches")
+    assert without_ids(after.json()) == without_ids(before.json())
+
+
+def without_ids(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {**group, "searches": [{**s, "id": None} for s in group["searches"]]} for group in groups
+    ]

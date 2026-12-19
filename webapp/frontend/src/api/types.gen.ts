@@ -634,6 +634,40 @@ export type DocumentVersionRead = {
 };
 
 /**
+ * EtlSearch
+ */
+export type EtlSearch = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Target Title
+     */
+    target_title: string;
+    /**
+     * Location Word
+     */
+    location_word: string;
+};
+
+/**
+ * EtlSearches
+ *
+ * What Discovery runs: each active Search on each search host.
+ */
+export type EtlSearches = {
+    /**
+     * Searches
+     */
+    searches: Array<EtlSearch>;
+    /**
+     * Search Hosts
+     */
+    search_hosts: Array<string>;
+};
+
+/**
  * EtlWatchlistEntry
  */
 export type EtlWatchlistEntry = {
@@ -1275,6 +1309,62 @@ export type ScreeningRulesSave = {
      * Acceptable Locations
      */
     acceptable_locations?: Array<AcceptableLocationSave>;
+};
+
+/**
+ * SearchFailure
+ */
+export type SearchFailure = {
+    /**
+     * Search Id
+     */
+    search_id: number;
+    /**
+     * Error
+     */
+    error: string;
+};
+
+/**
+ * SearchGroupRead
+ *
+ * A Target Title's Searches: one per Acceptable Location search word.
+ */
+export type SearchGroupRead = {
+    /**
+     * Target Title
+     */
+    target_title: string;
+    /**
+     * Searches
+     */
+    searches: Array<SearchRead>;
+};
+
+/**
+ * SearchRead
+ */
+export type SearchRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Location Word
+     */
+    location_word: string;
+    /**
+     * Last Run At
+     */
+    last_run_at: string | null;
+    /**
+     * Last Run Status
+     */
+    last_run_status: 'ok' | 'failed' | null;
+    /**
+     * Last Run Error
+     */
+    last_run_error: string | null;
 };
 
 /**
@@ -3211,6 +3301,24 @@ export type RenameWatchlistEntryResponses = {
 
 export type RenameWatchlistEntryResponse = RenameWatchlistEntryResponses[keyof RenameWatchlistEntryResponses];
 
+export type ListSearchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/searches';
+};
+
+export type ListSearchesResponses = {
+    /**
+     * Response List Searches
+     *
+     * Successful Response
+     */
+    200: Array<SearchGroupRead>;
+};
+
+export type ListSearchesResponse = ListSearchesResponses[keyof ListSearchesResponses];
+
 export type ReportAdaptersData = {
     body: AdapterReport;
     path?: never;
@@ -3267,3 +3375,44 @@ export type EtlWatchlistResponses = {
 };
 
 export type EtlWatchlistResponse = EtlWatchlistResponses[keyof EtlWatchlistResponses];
+
+export type EtlSearchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/etl/searches';
+};
+
+export type EtlSearchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: EtlSearches;
+};
+
+export type EtlSearchesResponse = EtlSearchesResponses[keyof EtlSearchesResponses];
+
+export type ReportSearchFailureData = {
+    body: SearchFailure;
+    path?: never;
+    query?: never;
+    url: '/api/etl/searches/failures';
+};
+
+export type ReportSearchFailureErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReportSearchFailureError = ReportSearchFailureErrors[keyof ReportSearchFailureErrors];
+
+export type ReportSearchFailureResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReportSearchFailureResponse = ReportSearchFailureResponses[keyof ReportSearchFailureResponses];
