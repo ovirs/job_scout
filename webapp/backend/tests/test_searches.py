@@ -184,7 +184,7 @@ async def test_the_etl_is_handed_every_known_ats_search_host(
     hosts = response.json()["search_hosts"]
     assert hosts == [host for ats in KNOWN_ATS for host in ats.search_hosts]
     assert len(hosts) == 9
-    assert "job-boards.greenhouse.io" in hosts and "myworkdayjobs.com" in hosts
+    assert {"job-boards.greenhouse.io", "myworkdayjobs.com"} <= set(hosts)
 
 
 async def test_a_failed_run_is_shown_on_the_searches_screen_with_its_error(
