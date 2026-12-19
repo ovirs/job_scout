@@ -1,10 +1,13 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
-returning the app to the setup screen, hiding a model, and each step's default model."""
+returning the app to the setup screen, hiding a model, each step's default model, and the
+recommended Evaluation default kept through setup."""
 
 import httpx
 import pytest
 from conftest import TEST_KEY, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, expect
+
+from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
 
 pytestmark = pytest.mark.browser
 
@@ -72,3 +75,33 @@ async def test_a_steps_default_is_changed_and_a_default_that_cannot_be_used_is_f
         )
         defaults = (await client.get("/api/settings/defaults")).json()
         assert [default["choice"]["effort"] for default in defaults] == [None, "max", None, None]
+
+
+async def test_setup_keeps_the_recommended_evaluation_default_and_settings_shows_it(
+    page: Page, api_url: str, fake_lister: FakeModelLister
+) -> None:
+    fake_lister.listings["anthropic"] = [OPUS, SONNET_5_5]
+
+    await page.goto("/#/settings")
+    await page.get_by_label("Anthropic API key").fill(TEST_KEY)
+    await page.get_by_role("button", name="Save key").click()
+    chosen = page.get_by_role("list", name="Already chosen").get_by_role(
+        "listitem", name="Evaluating a Job Posting"
+    )
+    await expect(chosen).to_contain_text("Claude Sonnet 5.5 claude-sonnet-5-5, effort medium")
+    await expect(chosen).to_contain_text("Recommended")
+    await page.get_by_role("button", name="Use for the other steps").click()
+
+    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
+        "listitem", name="Evaluating a Job Posting"
+    )
+    await expect(evaluation).to_contain_text("claude-sonnet-5-5, effort medium")
+    await expect(evaluation).to_contain_text("Recommended")
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        defaults = (await client.get("/api/settings/defaults")).json()
+    assert [(default["choice"]["model"], default["choice"]["effort"]) for default in defaults] == [
+        ("claude-opus-5-5", None),
+        ("claude-sonnet-5-5", "medium"),
+        ("claude-opus-5-5", None),
+        ("claude-opus-5-5", None),
+    ]

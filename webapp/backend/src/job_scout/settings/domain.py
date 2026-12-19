@@ -13,6 +13,10 @@ that is offered, with an effort level it takes.
 A step's default is checked when it is saved, and again whenever a run takes it: it is
 kept when it can no longer be used (its key removed, its model hidden or no longer
 listed), so Settings can show why, and a run that takes it fails at once.
+
+Some steps have a recommended model choice. Saving the key of its Provider makes it the
+step's default when the step has none yet and the Provider offers it; a default the owner
+already chose is kept. Settings shows the recommendation while it is offered.
 """
 
 import uuid
@@ -53,6 +57,13 @@ STEP_NAMES: dict[Step, str] = {
     "evaluation": "Evaluating a Job Posting",
     "cover_letter": "Writing a Cover Letter",
     "location_search_words": "Writing a location's search words",
+}
+
+# The model choice recommended for a step, where one is. Evaluation runs on Claude Sonnet
+# 5.5 at medium effort: about 65% cheaper than Opus 5.5 at medium without missing Deal
+# Breakers. Its effort is explicit, so Anthropic never falls back to its own default, high.
+RECOMMENDED: dict[Step, ModelChoice] = {
+    "evaluation": ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort="medium"),
 }
 
 # How long a Provider's listing of models is cached before it is fetched again
@@ -136,8 +147,9 @@ async def save_key(
     api_key: str,
 ) -> ProviderKey:
     """Save the owner's key for the Provider, replacing any earlier one, committed, once
-    the Provider lists its models with it. Raises `NotAvailable` for a Provider with no
-    adapter, and `Refused`, saving nothing, when the Provider refuses the key."""
+    the Provider lists its models with it. A step with no default yet takes its
+    recommended choice when that is now offered. Raises `NotAvailable` for a Provider with
+    no adapter, and `Refused`, saving nothing, when the Provider refuses the key."""
     if provider not in lister.available:
         raise NotAvailable(f"{PROVIDER_NAMES[provider]} is not available yet")
     listing = await lister.list_models(provider, api_key)
@@ -151,8 +163,30 @@ async def save_key(
     key.saved_at = datetime.now(UTC)
     stored = (await _listings(session, owner_id=owner_id)).get(provider)
     _store_listing(session, stored, owner_id=owner_id, provider=provider, listing=listing)
+    await _seed_recommended(session, lister, owner_id=owner_id)
     await session.commit()
     return key
+
+
+async def _seed_recommended(
+    session: AsyncSession, lister: ModelLister, *, owner_id: uuid.UUID
+) -> None:
+    """Make each step's recommended choice its default, where the step has none and the
+    choice is offered; uncommitted."""
+    cached = await _models(session, lister, owner_id=owner_id, fetch="never")
+    stored = await _stored_defaults(session, owner_id=owner_id)
+    for step in STEPS:
+        choice = _recommended(cached, step)
+        if choice is not None and step not in stored:
+            session.add(
+                StepDefault(
+                    owner_id=owner_id,
+                    step=step,
+                    provider=choice.provider,
+                    model_id=choice.model,
+                    effort=choice.effort,
+                )
+            )
 
 
 async def remove_key(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> None:
@@ -233,11 +267,13 @@ async def usable(
 
 @dataclass(frozen=True)
 class Default:
-    """A step's default model choice, and why a run cannot take it now, if it cannot."""
+    """A step's default model choice, why a run cannot take it now, if it cannot, and the
+    choice recommended for the step, while it is offered."""
 
     step: Step
     choice: ModelChoice | None  # None until one is chosen
     problem: str | None
+    recommended: ModelChoice | None
 
 
 async def defaults(
@@ -257,6 +293,7 @@ async def defaults(
                 problem="No default model is chosen for this step"
                 if choice is None
                 else _problem(cached, choice),
+                recommended=_recommended(cached, step),
             )
         )
     return found
@@ -359,6 +396,14 @@ def _problem(cached: Models, choice: ModelChoice) -> str | None:
     if choice.effort is not None and choice.effort not in model.efforts:
         return f"{choice.model} does not take the effort {choice.effort}"
     return None
+
+
+def _recommended(cached: Models, step: Step) -> ModelChoice | None:
+    """The choice recommended for the step, if there is one and a run could use it."""
+    choice = RECOMMENDED.get(step)
+    if choice is None or _problem(cached, choice) is not None:
+        return None
+    return choice
 
 
 async def _stored_defaults(

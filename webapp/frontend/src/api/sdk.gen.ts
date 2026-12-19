@@ -480,7 +480,8 @@ export const removeProviderKey = <ThrowOnError extends boolean = false>(options:
  * Save the owner's key for the Provider, replacing any earlier one; it takes effect on
  * the next LLM call. Checked first by listing the Provider's models with it: a refused
  * key is not saved, and the Provider's reason is returned. Refused for a Provider that
- * is not available yet.
+ * is not available yet. A step with no default yet takes its recommended choice when the
+ * Provider offers it: Evaluation, Claude Sonnet 5.5 at medium effort.
  */
 export const saveProviderKey = <ThrowOnError extends boolean = false>(options: Options<SaveProviderKeyData, ThrowOnError>): RequestResult<SaveProviderKeyResponses, SaveProviderKeyErrors, ThrowOnError> => (options.client ?? client).put<SaveProviderKeyResponses, SaveProviderKeyErrors, ThrowOnError>({
     url: '/api/settings/providers/{provider}/key',
@@ -549,7 +550,8 @@ export const hideModel = <ThrowOnError extends boolean = false>(options: Options
  *
  * Each step's default model choice, which its runs take when queued, and why a run
  * cannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or
- * no longer listed. Read from the cached listing.
+ * no longer listed; and the choice recommended for the step, while it is offered. Read
+ * from the cached listing.
  */
 export const listDefaults = <ThrowOnError extends boolean = false>(options?: Options<ListDefaultsData, ThrowOnError>): RequestResult<ListDefaultsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListDefaultsResponses, unknown, ThrowOnError>({ url: '/api/settings/defaults', ...options });
 

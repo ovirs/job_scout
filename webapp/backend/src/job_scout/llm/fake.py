@@ -154,6 +154,15 @@ OPUS = ListedModel(
     efforts=("low", "medium", "high", "xhigh", "max"),
 )
 
+# The model Evaluation is recommended to default to, once a listing offers it
+SONNET_5_5 = ListedModel(
+    provider="anthropic",
+    id="claude-sonnet-5-5",
+    display_name="Claude Sonnet 5.5",
+    snapshot=False,
+    efforts=("low", "medium", "high", "xhigh", "max"),
+)
+
 
 class FakeModelLister:
     """Lists each Provider's models in `listings` for any key, as already filtered, and

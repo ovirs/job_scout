@@ -568,7 +568,8 @@ export type DealBreakerVerdictRead = {
 /**
  * DefaultRead
  *
- * A step's default model choice, and why a run cannot take it now, if it cannot.
+ * A step's default model choice, why a run cannot take it now, if it cannot, and the
+ * choice recommended for the step.
  */
 export type DefaultRead = {
     step: Step;
@@ -581,6 +582,7 @@ export type DefaultRead = {
      * Problem
      */
     problem: string | null;
+    recommended: ModelChoiceBody | null;
 };
 
 /**

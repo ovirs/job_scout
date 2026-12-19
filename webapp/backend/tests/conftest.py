@@ -173,11 +173,11 @@ def make_stuck(settings: Settings) -> Callable[[str, int], None]:
 
 
 @pytest.fixture
-async def api_url(settings: Settings) -> AsyncIterator[str]:
+async def api_url(settings: Settings, fake_lister: FakeModelLister) -> AsyncIterator[str]:
     port = _free_port()
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(settings, model_lister=FakeModelLister()),
+            create_app(settings, model_lister=fake_lister),
             host="127.0.0.1",
             port=port,
             log_level="warning",
