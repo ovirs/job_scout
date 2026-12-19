@@ -129,6 +129,11 @@ async def test_an_adapter_report_naming_an_unknown_ats_is_refused_and_changes_no
 
     assert refused.status_code == 422
     assert "taleo" in refused.json()["detail"]
-    assert (await report_adapters(client_without_provider, "greenhouse")).json() == {
-        "supported": ["greenhouse"]
-    }
+    still_supported = await client_without_provider.post(
+        "/api/watchlist", json={"url": "https://job-boards.greenhouse.io/acme"}
+    )
+    not_supported = await client_without_provider.post(
+        "/api/watchlist", json={"url": "https://jobs.lever.co/acme"}
+    )
+    assert still_supported.status_code == 201
+    assert not_supported.status_code == 422

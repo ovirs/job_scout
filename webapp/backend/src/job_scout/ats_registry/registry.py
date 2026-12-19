@@ -40,6 +40,11 @@ def _url(pattern: str, board: str = "{board}", company: str = "{board}") -> Boar
 _SLUG = r"(?P<board>[A-Za-z0-9][A-Za-z0-9_.-]*)"
 # Anything after the board's own path: a posting, an application form, a filter
 _REST = r"(?:/[^?]*)?(?:\?.*)?"
+# A locale in a path, such as `en-US`, which is never a board
+_LOCALE = r"[a-z]{2}(?:-[A-Za-z]{2})?"
+_NOT_A_LOCALE = r"(?!" + _LOCALE + r"(?:/|$))"
+# A host label
+_LABEL = r"[a-z0-9][a-z0-9-]*"
 
 
 KNOWN_ATS: tuple[KnownAts, ...] = (
@@ -78,8 +83,13 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
             # `{tenant}.{cluster}.myworkdayjobs.com/[{locale}/]{site}`: the board is the
             # host and the site, without the locale, the site's case kept
             _url(
-                r"(?P<host>(?P<tenant>[a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com)"
-                r"/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?(?P<site>(?!job/|wday/)[A-Za-z0-9_-]+)" + _REST,
+                r"(?P<host>(?P<tenant>" + _LABEL + r")\.wd\d+\.myworkdayjobs\.com)"
+                r"/(?:"
+                + _LOCALE
+                + r"/)?"
+                + _NOT_A_LOCALE
+                + r"(?P<site>(?!(?:job|wday)(?:/|$))[A-Za-z0-9_-]+)"
+                + _REST,
                 board="{host}/{site}",
                 company="{tenant}",
             ),
@@ -89,27 +99,29 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
         name="icims",
         label="iCIMS",
         search_hosts=("icims.com",),
-        board_urls=(_url(r"(?P<board>(?!www\.)[a-z0-9-]+)\.icims\.com(?:/[^?]*)?(?:\?.*)?"),),
+        board_urls=(_url(r"(?P<board>" + _LABEL + r")\.icims\.com" + _REST),),
         lowercase_board=True,
     ),
     KnownAts(
         name="workable",
         label="Workable",
         search_hosts=("apply.workable.com",),
-        board_urls=(_url(r"apply\.workable\.com/(?!j/)" + _SLUG + _REST),),
+        board_urls=(_url(r"apply\.workable\.com/(?!j(?:/|$))" + _SLUG + _REST),),
         lowercase_board=True,
     ),
     KnownAts(
         name="rippling",
         label="Rippling",
         search_hosts=("ats.rippling.com",),
-        board_urls=(_url(r"ats\.rippling\.com/(?:[a-z]{2}-[A-Z]{2}/)?" + _SLUG + _REST),),
+        board_urls=(
+            _url(r"ats\.rippling\.com/(?:" + _LOCALE + r"/)?" + _NOT_A_LOCALE + _SLUG + _REST),
+        ),
     ),
     KnownAts(
         name="smartrecruiters",
         label="SmartRecruiters",
         search_hosts=("jobs.smartrecruiters.com",),
-        board_urls=(_url(r"jobs\.smartrecruiters\.com/(?!oneclick-ui/)" + _SLUG + _REST),),
+        board_urls=(_url(r"jobs\.smartrecruiters\.com/(?!oneclick-ui(?:/|$))" + _SLUG + _REST),),
     ),
 )
 

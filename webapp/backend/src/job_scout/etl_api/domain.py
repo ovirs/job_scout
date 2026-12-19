@@ -12,4 +12,6 @@ def authorised(configured: SecretStr | None, presented: str | None) -> bool:
     if configured is None or presented is None:
         return False
     expected = configured.get_secret_value().encode()
+    if not expected:
+        return False  # an empty credential is no credential
     return secrets.compare_digest(presented.encode(), expected)
