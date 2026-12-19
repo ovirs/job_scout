@@ -91,3 +91,13 @@ async def test_every_call_presents_the_service_credential(etl: Etl) -> None:
     assert [request.headers["Authorization"] for request in etl.webapp.requests] == [
         f"Bearer {etl.settings.etl_service_token.get_secret_value()}"
     ]
+
+
+async def test_an_error_answer_retrying_cannot_fix_is_not_retried(etl: Etl) -> None:
+    etl.webapp.fail_next(501)
+
+    with pytest.raises(WebappRefused) as refused:
+        await tasks.report_adapters(etl.settings, transport=etl.transport)
+
+    assert refused.value.status_code == 501
+    assert len(etl.webapp.requests) == 1

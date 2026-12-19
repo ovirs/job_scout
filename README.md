@@ -85,7 +85,7 @@ Compose runs Airflow next to the app, on the `LocalExecutor`: `airflow-db` (Airf
 
 1. `report_adapters`: reports the ATSs the ETL has adapters for to the webapp (`POST /api/etl/adapters`), which from then on supports exactly those. The ETL ships no adapter yet, so it reports none, and a pasted Watchlist URL says its ATS is not supported yet.
 
-Discovery and the board pulls will follow it. To run the DAG now, press **Trigger** on its page in the Airflow UI, or run `docker compose exec airflow-scheduler airflow dags trigger daily`. A failed task retries three times, a minute apart, and each call to the webapp is itself retried twice, after `API_RETRY_WAIT_SECONDS` and then twice that, when the webapp could not answer it (no connection, a timeout, 429 or 5xx). Every ETL-facing endpoint is idempotent, so a retried call never applies twice. A call the webapp refuses (a wrong credential, say) fails at once.
+Discovery and the board pulls will follow it. To run the DAG now, press **Trigger** on its page in the Airflow UI, or run `docker compose exec airflow-scheduler airflow dags trigger daily`. A failed task retries three times, a minute apart, and each call to the webapp is itself retried twice, after `API_RETRY_WAIT_SECONDS` and then twice that, when the webapp could not answer it (no connection, a timeout, or a 429, 500, 502, 503 or 504). Every ETL-facing endpoint is idempotent, so a retried call never applies twice. Any other error answer, such as a refused credential, fails at once.
 
 The ETL's environment variables, each with a default in [compose.yaml](compose.yaml):
 

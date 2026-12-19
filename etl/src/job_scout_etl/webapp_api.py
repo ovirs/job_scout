@@ -2,9 +2,10 @@
 data (ADR 0001).
 
 Every call presents the service credential, and every call is retried when the webapp could
-not answer it: a dropped connection, a timeout, a 429 or a 5xx. The webapp makes each
-ETL-facing endpoint idempotent, so retrying is safe even when the first attempt was applied
-and only its answer was lost. A call the webapp refused (any other 4xx) is not retried.
+not answer it: a dropped connection, a timeout, or a 429, 500, 502, 503 or 504. The webapp
+makes each ETL-facing endpoint idempotent, so retrying is safe even when the first attempt
+was applied and only its answer was lost. Any other error answer (a refusal, such as a 401
+or a 422, or a 5xx that retrying cannot fix, such as a 501) is not retried.
 """
 
 import asyncio

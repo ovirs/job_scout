@@ -6,12 +6,16 @@ One Postgres container per session. The webapp's migrations run once into a temp
 database; every test gets a fresh database cloned from it. Docker must be running.
 """
 
+import atexit
 import os
+import shutil
 import tempfile
 
 # Airflow reads its configuration when first imported: give the DagBag check a throwaway
 # home, so no test reads or writes the machine's own Airflow
-os.environ["AIRFLOW_HOME"] = tempfile.mkdtemp(prefix="airflow-home-")
+_airflow_home = tempfile.mkdtemp(prefix="airflow-home-")
+atexit.register(shutil.rmtree, _airflow_home, ignore_errors=True)
+os.environ["AIRFLOW_HOME"] = _airflow_home
 
 import uuid  # noqa: E402
 from collections.abc import AsyncIterator, Callable, Iterator  # noqa: E402
@@ -67,9 +71,13 @@ class OutsideServices(httpx2.AsyncBaseTransport):
         return handler(request)
 
 
-# How a call to the webapp fails: answered with this status code without reaching the app,
-# or this error raised after the app handled the request, as when its answer is lost
+# How a call to the webapp fails: answered with this status code without reaching the app;
+# a connection error raised before reaching it; or any other transport error raised after
+# the app handled the request, as when its answer is lost
 Failure = int | httpx2.TransportError
+
+# Errors that happen before a request reaches the webapp
+_UNCONNECTED = (httpx2.ConnectError, httpx2.ConnectTimeout)
 
 
 class Webapp(httpx2.AsyncBaseTransport):
@@ -90,6 +98,8 @@ class Webapp(httpx2.AsyncBaseTransport):
         failure = self._failures.pop(0) if self._failures else None
         if isinstance(failure, int):
             return httpx2.Response(failure, json={"detail": "Failed by the test"})
+        if isinstance(failure, _UNCONNECTED):
+            raise failure
         response = await self._app.handle_async_request(request)
         if failure is not None:
             await response.aread()
