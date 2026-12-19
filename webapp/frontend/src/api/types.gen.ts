@@ -5,6 +5,43 @@ export type ClientOptions = {
 };
 
 /**
+ * AcceptableLocationRead
+ */
+export type AcceptableLocationRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Location
+     */
+    location: string;
+    /**
+     * Search Words
+     */
+    search_words: Array<string> | null;
+    search_words_run: SearchWordsRunRead | null;
+};
+
+/**
+ * AcceptableLocationSave
+ */
+export type AcceptableLocationSave = {
+    /**
+     * Id
+     */
+    id?: number | null;
+    /**
+     * Location
+     */
+    location: string;
+    /**
+     * Search Words
+     */
+    search_words?: Array<string> | null;
+};
+
+/**
  * AdapterReport
  */
 export type AdapterReport = {
@@ -555,6 +592,7 @@ export type DefaultsSave = {
     extraction?: ModelChoiceBody | null;
     evaluation?: ModelChoiceBody | null;
     cover_letter?: ModelChoiceBody | null;
+    location_search_words?: ModelChoiceBody | null;
 };
 
 /**
@@ -810,6 +848,34 @@ export type ExtractedFields = {
      * Nice To Have Technologies
      */
     nice_to_have_technologies: Array<Technology>;
+};
+
+/**
+ * FocusRead
+ */
+export type FocusRead = {
+    /**
+     * Centres On
+     */
+    centres_on: string;
+    /**
+     * Is Not
+     */
+    is_not: string | null;
+};
+
+/**
+ * FocusSave
+ */
+export type FocusSave = {
+    /**
+     * Centres On
+     */
+    centres_on: string;
+    /**
+     * Is Not
+     */
+    is_not?: string | null;
 };
 
 /**
@@ -1165,6 +1231,64 @@ export type SalaryRange = {
 };
 
 /**
+ * ScreeningRulesRead
+ *
+ * One version of the Screening Rules; each location shows its latest search-words run.
+ */
+export type ScreeningRulesRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Number
+     */
+    number: number;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Target Titles
+     */
+    target_titles: Array<TargetTitleRead>;
+    /**
+     * Acceptable Locations
+     */
+    acceptable_locations: Array<AcceptableLocationRead>;
+};
+
+/**
+ * ScreeningRulesSave
+ *
+ * The whole set, as the new version holds it: a Target Title or Acceptable Location
+ * left out is removed.
+ */
+export type ScreeningRulesSave = {
+    /**
+     * Target Titles
+     */
+    target_titles?: Array<TargetTitleSave>;
+    /**
+     * Acceptable Locations
+     */
+    acceptable_locations?: Array<AcceptableLocationSave>;
+};
+
+/**
+ * SearchWordsRunRead
+ *
+ * The latest run writing a location's search words: under way, done, or failed and why.
+ */
+export type SearchWordsRunRead = {
+    /**
+     * Status
+     */
+    status: 'queued' | 'running' | 'done' | 'failed';
+    failure: LlmRunFailureRead | null;
+};
+
+/**
  * SentCoverLetterRead
  *
  * The Cover Letter sent on the latest move to Applied.
@@ -1204,7 +1328,7 @@ export type ShowSnapshotsSave = {
     show_snapshots: boolean;
 };
 
-export type Step = 'extraction' | 'evaluation' | 'cover_letter';
+export type Step = 'extraction' | 'evaluation' | 'cover_letter' | 'location_search_words';
 
 /**
  * SupportedAts
@@ -1214,6 +1338,50 @@ export type SupportedAts = {
      * Supported
      */
     supported: Array<string>;
+};
+
+/**
+ * TargetTitleRead
+ */
+export type TargetTitleRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Search
+     */
+    search: boolean;
+    /**
+     * Focuses
+     */
+    focuses: Array<FocusRead>;
+};
+
+/**
+ * TargetTitleSave
+ */
+export type TargetTitleSave = {
+    /**
+     * Id
+     */
+    id?: number | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Search
+     */
+    search?: boolean;
+    /**
+     * Focuses
+     */
+    focuses?: Array<FocusSave>;
 };
 
 /**
@@ -2551,6 +2719,112 @@ export type GetDealBreakerSetVersionResponses = {
 };
 
 export type GetDealBreakerSetVersionResponse = GetDealBreakerSetVersionResponses[keyof GetDealBreakerSetVersionResponses];
+
+export type GetCurrentScreeningRulesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/screening-rules';
+};
+
+export type GetCurrentScreeningRulesResponses = {
+    /**
+     * Response Get Current Screening Rules
+     *
+     * Successful Response
+     */
+    200: ScreeningRulesRead | null;
+};
+
+export type GetCurrentScreeningRulesResponse = GetCurrentScreeningRulesResponses[keyof GetCurrentScreeningRulesResponses];
+
+export type SaveScreeningRulesData = {
+    body: ScreeningRulesSave;
+    path?: never;
+    query?: never;
+    url: '/api/screening-rules/versions';
+};
+
+export type SaveScreeningRulesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveScreeningRulesError = SaveScreeningRulesErrors[keyof SaveScreeningRulesErrors];
+
+export type SaveScreeningRulesResponses = {
+    /**
+     * Successful Response
+     */
+    201: ScreeningRulesRead;
+};
+
+export type SaveScreeningRulesResponse = SaveScreeningRulesResponses[keyof SaveScreeningRulesResponses];
+
+export type GetScreeningRulesVersionData = {
+    body?: never;
+    path: {
+        /**
+         * Version Id
+         */
+        version_id: number;
+    };
+    query?: never;
+    url: '/api/screening-rules/versions/{version_id}';
+};
+
+export type GetScreeningRulesVersionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetScreeningRulesVersionError = GetScreeningRulesVersionErrors[keyof GetScreeningRulesVersionErrors];
+
+export type GetScreeningRulesVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: ScreeningRulesRead;
+};
+
+export type GetScreeningRulesVersionResponse = GetScreeningRulesVersionResponses[keyof GetScreeningRulesVersionResponses];
+
+export type WriteSearchWordsAgainData = {
+    /**
+     * Body
+     */
+    body?: LlmRunStart | null;
+    path: {
+        /**
+         * Acceptable Location Id
+         */
+        acceptable_location_id: number;
+    };
+    query?: never;
+    url: '/api/screening-rules/locations/{acceptable_location_id}/search-words';
+};
+
+export type WriteSearchWordsAgainErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type WriteSearchWordsAgainError = WriteSearchWordsAgainErrors[keyof WriteSearchWordsAgainErrors];
+
+export type WriteSearchWordsAgainResponses = {
+    /**
+     * Successful Response
+     */
+    201: ScreeningRulesRead;
+};
+
+export type WriteSearchWordsAgainResponse = WriteSearchWordsAgainResponses[keyof WriteSearchWordsAgainResponses];
 
 export type GetSetupData = {
     body?: never;

@@ -31,3 +31,4 @@ def tagged(tag: str, text: str) -> str:
 MANUAL_ENTRY_EXTRACTION = load("manual-entry-extraction")
 EVALUATION = load("evaluation")
 COVER_LETTER = load("cover-letter")
+LOCATION_SEARCH_WORDS = load("location-search-words")

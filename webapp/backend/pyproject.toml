@@ -82,7 +82,7 @@ layers = [
     "posting_view | etl_api",
     "notes | cover_letters",
     "clippings | applications",
-    "triage | evaluations",
+    "triage | evaluations | screening_rules",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
     "posting_text | llm_runs | watchlist",
     "user_inputs | job_postings | settings | ats_registry",

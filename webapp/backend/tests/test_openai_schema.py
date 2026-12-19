@@ -11,6 +11,7 @@ from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationResult
 from job_scout.llm import openai_schema
+from job_scout.screening_rules.search_words import LocationSearchWords
 
 
 class Technology(BaseModel):
@@ -51,7 +52,9 @@ def test_every_object_is_closed_and_references_are_kept() -> None:
     }
 
 
-@pytest.mark.parametrize("schema", [ManualEntryExtraction, EvaluationResult, CoverLetterResult])
+@pytest.mark.parametrize(
+    "schema", [ManualEntryExtraction, EvaluationResult, CoverLetterResult, LocationSearchWords]
+)
 def test_every_step_schema_converts(schema: type[BaseModel]) -> None:
     converted = openai_schema.convert(schema)
 

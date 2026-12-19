@@ -67,5 +67,5 @@ async def test_set_up_then_paste_confirm_and_save_a_manual_entry(
         clipping = (await client.get("/api/clippings/1")).json()
     assert [(p["title"], p["company"]) for p in stored] == [("Staff Data Engineer", "Acme")]
     high = {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high"}
-    assert [default["choice"] for default in defaults] == [high, high, high]
+    assert [default["choice"] for default in defaults] == [high, high, high, high]
     assert clipping["model_choice"] == {**high, "effort": "low"}

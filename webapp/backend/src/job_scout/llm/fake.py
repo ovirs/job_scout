@@ -16,7 +16,14 @@ from job_scout.llm.interface import (
     Provider,
 )
 from job_scout.llm.providers import ADAPTERS
-from job_scout.prompts import COVER_LETTER, EVALUATION, MANUAL_ENTRY_EXTRACTION, Prompt
+from job_scout.prompts import (
+    COVER_LETTER,
+    EVALUATION,
+    LOCATION_SEARCH_WORDS,
+    MANUAL_ENTRY_EXTRACTION,
+    Prompt,
+)
+from job_scout.screening_rules.search_words import LocationSearchWords
 
 
 class FakeStep[I, T]:
@@ -87,6 +94,9 @@ A_LETTER = CoverLetterResult(
     unsupported_requirements=[],
 )
 
+# Search words for a remote location
+REMOTE = LocationSearchWords(search_words=["remote"])
+
 
 class FakeLlm:
     """The steps' canned answers, whatever the model choice and key.
@@ -106,6 +116,9 @@ class FakeLlm:
         )
         self.cover_letter = FakeStep[CoverLetterPrompt, CoverLetterResult](
             default=A_LETTER, prompt=COVER_LETTER
+        )
+        self.location_search_words = FakeStep[str, LocationSearchWords](
+            default=REMOTE, prompt=LOCATION_SEARCH_WORDS
         )
 
     def connect(self, choice: ModelChoice, api_key: str, owner_id: uuid.UUID) -> "FakeConnection":
@@ -128,6 +141,9 @@ class FakeConnection:
 
     async def write_cover_letter(self, prompt: CoverLetterPrompt) -> Outcome[CoverLetterResult]:
         return await self._llm.cover_letter(self._choice, prompt)
+
+    async def write_location_search_words(self, location: str) -> Outcome[LocationSearchWords]:
+        return await self._llm.location_search_words(self._choice, location)
 
 
 OPUS = ListedModel(

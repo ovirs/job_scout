@@ -18,6 +18,7 @@ from job_scout.llm.providers import ProviderModelLister
 from job_scout.notes.routes import router as notes
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import open_runtime
+from job_scout.screening_rules.routes import router as screening_rules
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
 from job_scout.watchlist.routes import router as watchlist
@@ -32,6 +33,7 @@ ROUTERS = [
     cover_letters,
     clippings,
     user_inputs,
+    screening_rules,
     settings_routes,
     watchlist,
     etl_api,  # what the ETL calls, with its service credential

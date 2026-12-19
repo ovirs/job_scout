@@ -20,11 +20,20 @@ All configuration comes from environment variables, each with a default in [comp
 
 On first run the app opens on a setup screen: add an API key for a Provider (Anthropic, OpenAI or Google) and the app checks it against the Provider before saving it, then pick the model (and effort, where the model has one) that every LLM step starts with. Keys live in the app's database, per owner and unencrypted ([ADR-0006](docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md)); replace or remove them on the Settings page, without a restart. A key, model or effort left in an old `.env` is ignored.
 
-The background worker makes every LLM call, with the model each run was queued with. A run you start (pasting a Clipping, retrying one, running an Evaluation again, generating or revising a Cover Letter) takes the model and effort picked beside its button, which starts at its step's default from Settings (reading a Clipping, evaluating a Job Posting, writing a Cover Letter), or, for a retry, at what the failed run used. A run that starts on its own (the Evaluation queued when you confirm a Clipping or start an Application) takes its step's default; if that can no longer be used (its key removed, its model hidden or no longer listed) it fails at once, pointing to Settings, and Settings warns about it. Each Evaluation and Cover Letter draft shows the Provider, model and effort it was made with. The only LLM setting in the environment is:
+The background worker makes every LLM call, with the model each run was queued with. A run you start (pasting a Clipping, retrying one, running an Evaluation again, generating or revising a Cover Letter) takes the model and effort picked beside its button, which starts at its step's default from Settings (reading a Clipping, evaluating a Job Posting, writing a Cover Letter, writing a location's search words), or, for a retry, at what the failed run used. A run that starts on its own (the Evaluation queued when you confirm a Clipping or start an Application, or the search words written for an Acceptable Location you save) takes its step's default; if that can no longer be used (its key removed, its model hidden or no longer listed) it fails at once, pointing to Settings, and Settings warns about it. Each Evaluation and Cover Letter draft shows the Provider, model and effort it was made with. The only LLM setting in the environment is:
 
 - `LLM_RETRY_WAIT_SECONDS`: how long a failed LLM call waits before the queue tries it again (default 30). After three failed attempts the reason is shown and the user retries by hand. An Evaluation whose answer fails a check (a quote not in the posting, a missing verdict, a score out of range, too many flags) counts as failed too. A request the Provider rejects as invalid (an effort the model does not take, an unknown model, a bad key) fails at once, without a retry.
 
 Prompts live in `webapp/backend/src/job_scout/prompts/`, one file per step, each starting with a `version:` header that every LLM-produced record stores. Bump the version whenever you change a prompt's text.
+
+## Screening Rules
+
+The Screening Rules page, under **About you**, is where you state once what you want, for Discovery to search for and for Screening to check every pulled Job Posting against:
+
+- **Target Titles**: plain job titles as boards write them, such as `Staff Software Engineer`, each with a "Search for this" switch (on by default; turned off, the title is still screened for but not searched). A broad title can have **Focuses**: what the work must centre on and, optionally but worth writing, what it must not be.
+- **Acceptable Locations**: the way of working and the place together, such as `remote in US` or `remote, hybrid or on-site in New York City`. When you save a new or reworded location, the worker has an LLM write up to two plain search words for it, with the default model of its own step in Settings; they show next to the location, and you can edit them. If writing them fails, the location says why, and you can try again or type them yourself.
+
+The rules are a User Input, versioned as one set: every save, and every set of search words written, is a new version, so a Screening Score can record the version that produced it.
 
 ## Watchlist and the known ATSs
 
@@ -91,14 +100,14 @@ The backend in `webapp/backend/src/job_scout/` has one package per domain concep
 - `models.py`: the package's SQLAlchemy tables.
 - `domain.py`: the package's rules and queries.
 
-Some packages have more modules: `registry.py` (the declarative list of known ATSs), `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
+Some packages have more modules: `registry.py` (the declarative list of known ATSs), `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` and `search_words.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
 
 A package imports only from the packages below it. From the top:
 
 1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract and the service credential it requires
 2. `notes`, `cover_letters`
 3. `clippings`, `applications`
-4. `triage`, `evaluations`
+4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, and the LLM run that writes each location's search words
 5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull
 6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads; `ats_registry`: the known ATSs, which of them the ETL supports, and which board a URL names
 

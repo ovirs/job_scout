@@ -147,12 +147,14 @@ class DefaultsSave(BaseModel):
     extraction: ModelChoiceBody | None = None
     evaluation: ModelChoiceBody | None = None
     cover_letter: ModelChoiceBody | None = None
+    location_search_words: ModelChoiceBody | None = None
 
     def choices(self) -> dict[Step, ModelChoice]:
         given: dict[Step, ModelChoiceBody | None] = {
             "extraction": self.extraction,
             "evaluation": self.evaluation,
             "cover_letter": self.cover_letter,
+            "location_search_words": self.location_search_words,
         }
         return {step: body.choice() for step, body in given.items() if body is not None}
 

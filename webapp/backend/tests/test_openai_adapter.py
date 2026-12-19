@@ -123,10 +123,12 @@ async def test_each_step_has_its_own_cache_key() -> None:
 
     await connected(openai).evaluate(EvaluationPrompt(user_inputs="Inputs", posting="Posting"))
     await connected(openai).extract_manual_entry("Pasted text")
+    await connected(openai).write_location_search_words("remote in US")
 
     assert [request["prompt_cache_key"] for request in openai.requests] == [
         f"{OWNER}:evaluation",
         f"{OWNER}:extraction",
+        f"{OWNER}:location_search_words",
     ]
 
 

@@ -22,7 +22,14 @@ from job_scout.llm import gemini_schema
 from job_scout.llm.gemini_client import TRANSPORT_ERRORS, http_options
 from job_scout.llm.gemini_models import EFFORTS
 from job_scout.llm.interface import Failure, ModelChoice, Outcome
-from job_scout.prompts import COVER_LETTER, EVALUATION, MANUAL_ENTRY_EXTRACTION, Prompt
+from job_scout.prompts import (
+    COVER_LETTER,
+    EVALUATION,
+    LOCATION_SEARCH_WORDS,
+    MANUAL_ENTRY_EXTRACTION,
+    Prompt,
+)
+from job_scout.screening_rules.search_words import LocationSearchWords
 
 # The client errors a retry may fix, reported as `error` for the queue to retry: the
 # request timed out, or the rate limit was hit. Any other client error is a request Google
@@ -70,6 +77,12 @@ class GeminiLlm:
         # The Career Profile and Writing Guide, which change rarely, come before the request
         return await self._complete(
             prompt=COVER_LETTER, parts=prompt.blocks, schema=CoverLetterResult
+        )
+
+    async def write_location_search_words(self, location: str) -> Outcome[LocationSearchWords]:
+        # The location as the user wrote it, and nothing else
+        return await self._complete(
+            prompt=LOCATION_SEARCH_WORDS, parts=[location], schema=LocationSearchWords
         )
 
     async def _complete[T: BaseModel](

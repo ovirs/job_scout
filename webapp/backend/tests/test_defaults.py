@@ -36,7 +36,11 @@ async def test_one_choice_saved_for_every_step_is_each_steps_default(
     client = client_with_provider_only
 
     saved = await save_defaults(
-        client, extraction=OPUS_HIGH, evaluation=OPUS_HIGH, cover_letter=OPUS_HIGH
+        client,
+        extraction=OPUS_HIGH,
+        evaluation=OPUS_HIGH,
+        cover_letter=OPUS_HIGH,
+        location_search_words=OPUS_HIGH,
     )
 
     assert saved.status_code == 204
@@ -45,6 +49,7 @@ async def test_one_choice_saved_for_every_step_is_each_steps_default(
         "extraction": OPUS_HIGH,
         "evaluation": OPUS_HIGH,
         "cover_letter": OPUS_HIGH,
+        "location_search_words": OPUS_HIGH,
     }
     assert {entry["problem"] for entry in listed.values()} == {None}
 
@@ -60,6 +65,7 @@ async def test_saving_one_steps_default_leaves_the_others(
         "extraction": OPUS,
         "evaluation": OPUS_HIGH,
         "cover_letter": OPUS,
+        "location_search_words": OPUS,
     }
 
 
@@ -72,7 +78,7 @@ async def test_the_app_is_set_up_once_every_step_has_a_default(
     await save_defaults(client, extraction=OPUS, evaluation=OPUS)
     with_two = (await client.get("/api/setup")).json()
 
-    await save_defaults(client, cover_letter=OPUS)
+    await save_defaults(client, cover_letter=OPUS, location_search_words=OPUS)
 
     assert before == {"has_provider": True, "has_defaults": False}
     assert {entry["choice"] for entry in listed_before.values()} == {None}
@@ -163,16 +169,21 @@ async def test_each_steps_runs_call_that_steps_default(
         extraction={**OPUS, "effort": "low"},
         evaluation={**OPUS, "effort": "high"},
         cover_letter={**OPUS, "effort": "max"},
+        location_search_words={**OPUS, "effort": "medium"},
     )
 
     application = await started_application(client, fake_llm, run_queued_tasks)
     await generate(client, application["id"])
+    await client.post(
+        "/api/screening-rules/versions", json={"acceptable_locations": [{"location": "remote"}]}
+    )
     await run_queued_tasks()
 
     assert fake_llm.connections == [
         (a_choice("low"), TEST_KEY),  # reading the Clipping
         (a_choice("high"), TEST_KEY),  # the Evaluation queued on confirming it
         (a_choice("max"), TEST_KEY),  # the Cover Letter
+        (a_choice("medium"), TEST_KEY),  # the location's search words
     ]
     assert (await cover_letter(client, application["id"]))["draft"]["model"] == "claude-opus-5-5"
 
