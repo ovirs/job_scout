@@ -79,7 +79,7 @@ function toSave(draft: Draft): ScreeningRulesSave {
       search_words:
         entry.search_words === null
           ? null
-          : entry.search_words.map((word) => word.trim()).filter((word) => word !== ''),
+          : entry.search_words.map((word) => (word ?? '').trim()).filter((word) => word !== ''),
     })),
   }
 }
@@ -152,7 +152,10 @@ export function ScreeningRulesPage() {
           <button
             type="button"
             disabled={draft === null || save.isPending}
-            onClick={() => setDraft(null)}
+            onClick={() => {
+              save.reset()
+              setDraft(null)
+            }}
           >
             Discard changes
           </button>
@@ -424,7 +427,7 @@ function SearchWords({
             <input
               value={words[index] ?? ''}
               onChange={(event) => {
-                const next = [...words]
+                const next = Array.from({ length: MAX_SEARCH_WORDS }, (_, i) => words[i] ?? '')
                 next[index] = event.target.value
                 setWords(next)
               }}

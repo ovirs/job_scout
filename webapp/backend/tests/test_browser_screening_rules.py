@@ -9,6 +9,7 @@ from conftest import set_up_defaults, set_up_provider
 from playwright.async_api import Page, expect
 
 from job_scout.llm.fake import FakeLlm
+from job_scout.llm.interface import Failure
 from job_scout.screening_rules.search_words import LocationSearchWords
 
 pytestmark = pytest.mark.browser
@@ -59,3 +60,32 @@ async def test_screening_rules_are_saved_and_a_locations_search_words_written_th
     await expect(page.get_by_text("Version 3,")).to_be_visible()
     await expect(location).to_contain_text("Search words: remote · USA")
     await expect(page.get_by_label("It is not")).to_have_value("infrastructure or machine learning")
+
+
+async def test_after_a_failed_generation_the_user_types_only_the_second_search_word(
+    page: Page,
+    api_url: str,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        saved = await client.post(
+            "/api/screening-rules/versions",
+            json={"acceptable_locations": [{"location": "remote in US"}]},
+        )
+        assert saved.status_code == 201
+    fake_llm.location_search_words.respond_with(Failure("rejected", "The model is gone"))
+    await run_queued_tasks()
+
+    await page.goto("/#/screening-rules")
+    location = page.get_by_role("listitem", name="remote in US")
+    await expect(location.get_by_role("alert")).to_have_text(
+        "Could not write the search words: The model is gone"
+    )
+    await location.get_by_role("button", name="Type them yourself").click()
+    await location.get_by_label("Search word 2").fill("USA")
+    await page.get_by_role("button", name="Save").click()
+
+    await expect(location).to_contain_text("Search words: USA")

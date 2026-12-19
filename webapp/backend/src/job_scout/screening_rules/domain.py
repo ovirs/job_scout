@@ -233,9 +233,12 @@ async def latest_runs(
     session: AsyncSession, location_ids: Iterable[int]
 ) -> dict[int, LocationSearchWordsRun]:
     """The latest run writing each location's search words, by its id."""
+    ids = list(location_ids)
+    if not ids:
+        return {}
     found = await session.scalars(
         select(LocationSearchWordsRun)
-        .where(LocationSearchWordsRun.acceptable_location_id.in_(list(location_ids)))
+        .where(LocationSearchWordsRun.acceptable_location_id.in_(ids))
         .order_by(LocationSearchWordsRun.acceptable_location_id, LocationSearchWordsRun.id.desc())
         .ext(distinct_on(LocationSearchWordsRun.acceptable_location_id))
     )
