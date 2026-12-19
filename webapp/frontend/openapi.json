@@ -1973,7 +1973,7 @@
     "/api/settings/providers/{provider}/key": {
       "put": {
         "summary": "Save Provider Key",
-        "description": "Save the owner's key for the Provider, replacing any earlier one; it takes effect on\nthe next LLM call. Checked first by listing the Provider's models with it: a refused\nkey is not saved, and the Provider's reason is returned. Refused for a Provider that\nis not available yet.",
+        "description": "Save the owner's key for the Provider, replacing any earlier one; it takes effect on\nthe next LLM call. Checked first by listing the Provider's models with it: a refused\nkey is not saved, and the Provider's reason is returned. Refused for a Provider that\nis not available yet. A step with no default yet takes its recommended choice when the\nProvider offers it: Evaluation, Claude Sonnet 5.5 at medium effort.",
         "operationId": "save_provider_key",
         "parameters": [
           {
@@ -2249,7 +2249,7 @@
     "/api/settings/defaults": {
       "get": {
         "summary": "List Defaults",
-        "description": "Each step's default model choice, which its runs take when queued, and why a run\ncannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or\nno longer listed. Read from the cached listing.",
+        "description": "Each step's default model choice, which its runs take when queued, and why a run\ncannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or\nno longer listed; and the choice recommended for the step, while it is offered. Read\nfrom the cached listing.",
         "operationId": "list_defaults",
         "responses": {
           "200": {
@@ -3835,6 +3835,16 @@
               }
             ],
             "title": "Problem"
+          },
+          "recommended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoiceBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3842,10 +3852,11 @@
           "step",
           "name",
           "choice",
-          "problem"
+          "problem",
+          "recommended"
         ],
         "title": "DefaultRead",
-        "description": "A step's default model choice, and why a run cannot take it now, if it cannot."
+        "description": "A step's default model choice, why a run cannot take it now, if it cannot, and the\nchoice recommended for the step."
       },
       "DefaultsSave": {
         "properties": {

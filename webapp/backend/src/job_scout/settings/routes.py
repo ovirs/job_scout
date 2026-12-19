@@ -47,7 +47,8 @@ async def save_provider_key(
     """Save the owner's key for the Provider, replacing any earlier one; it takes effect on
     the next LLM call. Checked first by listing the Provider's models with it: a refused
     key is not saved, and the Provider's reason is returned. Refused for a Provider that
-    is not available yet."""
+    is not available yet. A step with no default yet takes its recommended choice when the
+    Provider offers it: Evaluation, Claude Sonnet 5.5 at medium effort."""
     with _refusals():
         key = await settings.save_key(
             session, lister, owner_id=owner, provider=provider, api_key=body.api_key
@@ -110,7 +111,8 @@ async def unhide_model(provider: Provider, model_id: str, session: Session, owne
 async def list_defaults(session: Session, lister: Lister, owner: Owner) -> list[DefaultRead]:
     """Each step's default model choice, which its runs take when queued, and why a run
     cannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or
-    no longer listed. Read from the cached listing."""
+    no longer listed; and the choice recommended for the step, while it is offered. Read
+    from the cached listing."""
     found = await settings.defaults(session, lister, owner_id=owner)
     return [DefaultRead.of(default) for default in found]
 

@@ -160,12 +160,15 @@ class DefaultsSave(BaseModel):
 
 
 class DefaultRead(BaseModel):
-    """A step's default model choice, and why a run cannot take it now, if it cannot."""
+    """A step's default model choice, why a run cannot take it now, if it cannot, and the
+    choice recommended for the step."""
 
     step: Step
     name: str
     choice: ModelChoiceBody | None  # null until one is chosen
     problem: str | None
+    # null when the step has no recommendation, or the owner is not offered it
+    recommended: ModelChoiceBody | None
 
     @classmethod
     def of(cls, default: settings.Default) -> "DefaultRead":
@@ -174,4 +177,7 @@ class DefaultRead(BaseModel):
             name=settings.STEP_NAMES[default.step],
             choice=None if default.choice is None else ModelChoiceBody.of(default.choice),
             problem=default.problem,
+            recommended=None
+            if default.recommended is None
+            else ModelChoiceBody.of(default.recommended),
         )

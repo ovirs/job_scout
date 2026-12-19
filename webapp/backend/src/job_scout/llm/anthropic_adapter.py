@@ -2,13 +2,15 @@
 model choice and its owner's key. The listing of Anthropic's models is next to it, in
 `anthropic_models`.
 
-Not covered by automated tests; prompt quality is judged by reading results.
+Tested against canned HTTP answers for what it asks for; prompt quality is judged by
+reading results.
 """
 
 import uuid
 from typing import Any, cast
 
 import anthropic
+import httpx2
 from anthropic.types import OutputConfigParam, TextBlockParam
 from pydantic import BaseModel, ValidationError
 
@@ -42,10 +44,19 @@ REJECTED = (
 
 
 class AnthropicLlm:
-    def __init__(self, choice: ModelChoice, api_key: str, owner_id: uuid.UUID) -> None:
-        """`owner_id` is unused: Anthropic's cache needs no key."""
+    def __init__(
+        self,
+        choice: ModelChoice,
+        api_key: str,
+        owner_id: uuid.UUID,
+        *,
+        http: httpx2.AsyncClient | None = None,
+    ) -> None:
+        """`owner_id` is unused: Anthropic's cache needs no key. `http` replaces the SDK's
+        own HTTP client, as in tests."""
         self._choice = choice
         self._api_key = api_key
+        self._http = http
 
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         # For a manual entry the user block is the pasted text and nothing else
@@ -90,7 +101,9 @@ class AnthropicLlm:
             output_config["effort"] = cast(Any, self._choice.effort)
         try:
             # A client per call, closed after it: the worker connects afresh on every attempt
-            async with anthropic.AsyncAnthropic(api_key=self._api_key) as client:
+            async with anthropic.AsyncAnthropic(
+                api_key=self._api_key, http_client=self._http
+            ) as client:
                 response = await client.messages.create(
                     model=self._choice.model,
                     max_tokens=MAX_TOKENS,

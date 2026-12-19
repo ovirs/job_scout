@@ -5,19 +5,27 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+import pytest
 from clipping_helpers import ENVELOPE, PASTED_TEXT, submit_and_extract
-from conftest import TEST_KEY
+from conftest import TEST_KEY, set_up_provider
 from test_applications import started_application
 from test_cover_letters import cover_letter, generate
 from test_evaluations import write_career_profile
 
-from job_scout.llm.fake import FakeLlm
-from job_scout.llm.interface import ModelChoice
+from job_scout.llm.fake import OPUS as OPUS_LISTED
+from job_scout.llm.fake import SONNET_5_5, FakeLlm, FakeModelLister
+from job_scout.llm.interface import ListedModel, ModelChoice
 
 RunTasks = Callable[[], Awaitable[None]]
 
 OPUS = {"provider": "anthropic", "model": "claude-opus-5-5", "effort": None}
 OPUS_HIGH = {**OPUS, "effort": "high"}
+SONNET_MEDIUM = {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium"}
+
+GPT = ListedModel(
+    provider="openai", id="gpt-5", display_name="GPT-5", snapshot=False, efforts=("low", "high")
+)
+GPT_LOW = {"provider": "openai", "model": "gpt-5", "effort": "low"}
 
 
 async def save_defaults(client: httpx.AsyncClient, **choices: dict[str, Any]) -> httpx.Response:
@@ -212,3 +220,89 @@ async def test_a_run_that_starts_on_its_own_with_an_unusable_default_fails_at_on
     assert posting["evaluation_failure"] == {"kind": "missing_input", "reason": reason}
     await run_queued_tasks()
     assert len(fake_llm.connections) == 1  # only the first Clipping's extraction
+
+
+@pytest.fixture
+def lists_sonnet_5_5(fake_lister: FakeModelLister) -> FakeModelLister:
+    """The fake lister, with Anthropic offering Claude Sonnet 5.5 beside Claude Opus 5.5."""
+    fake_lister.listings["anthropic"] = [OPUS_LISTED, SONNET_5_5]
+    return fake_lister
+
+
+@pytest.mark.usefixtures("lists_sonnet_5_5")
+async def test_setting_up_anthropic_makes_sonnet_5_5_at_medium_the_recommended_evaluation_default(
+    client_without_provider: httpx.AsyncClient,
+) -> None:
+    client = client_without_provider
+
+    await set_up_provider(client)
+
+    listed = await defaults(client)
+    assert listed["evaluation"]["choice"] == SONNET_MEDIUM
+    assert listed["evaluation"]["recommended"] == SONNET_MEDIUM
+    assert listed["evaluation"]["problem"] is None
+    other_steps = [entry for step, entry in listed.items() if step != "evaluation"]
+    assert [(entry["choice"], entry["recommended"]) for entry in other_steps] == [(None, None)] * 3
+    # The other steps still need a default before the app is set up
+    assert (await client.get("/api/setup")).json() == {"has_provider": True, "has_defaults": False}
+
+
+@pytest.mark.usefixtures("lists_sonnet_5_5")
+async def test_an_evaluation_model_already_chosen_is_kept_when_anthropic_is_set_up(
+    client_without_provider: httpx.AsyncClient, fake_lister: FakeModelLister
+) -> None:
+    client = client_without_provider
+    fake_lister.listings["openai"] = [GPT]
+    await client.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai-0000000000"})
+    await save_defaults(
+        client,
+        extraction=GPT_LOW,
+        evaluation=GPT_LOW,
+        cover_letter=GPT_LOW,
+        location_search_words=GPT_LOW,
+    )
+
+    await set_up_provider(client)
+    after_adding = await defaults(client)
+    await save_defaults(client, evaluation=OPUS_HIGH)
+    await set_up_provider(client)  # the key replaced
+
+    assert after_adding["evaluation"]["choice"] == GPT_LOW
+    assert after_adding["evaluation"]["recommended"] == SONNET_MEDIUM
+    assert (await defaults(client))["evaluation"]["choice"] == OPUS_HIGH
+
+
+async def test_nothing_is_recommended_while_sonnet_5_5_is_not_offered(
+    client_with_provider_only: httpx.AsyncClient, fake_lister: FakeModelLister
+) -> None:
+    client = client_with_provider_only
+    without_it = await defaults(client)
+    fake_lister.listings["anthropic"] = [OPUS_LISTED, SONNET_5_5]
+    await client.post("/api/settings/models/refresh")
+    await client.put("/api/settings/hidden-models/anthropic/claude-sonnet-5-5")
+
+    hidden = await defaults(client)
+
+    assert without_it["evaluation"]["choice"] is None  # nothing seeded without it
+    assert {entry["recommended"] for entry in without_it.values()} == {None}
+    assert {entry["recommended"] for entry in hidden.values()} == {None}
+
+
+@pytest.mark.usefixtures("lists_sonnet_5_5")
+async def test_an_evaluation_on_the_recommended_default_calls_sonnet_5_5_at_medium_explicitly(
+    client_without_provider: httpx.AsyncClient, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    client = client_without_provider
+    await set_up_provider(client)
+    await save_defaults(client, extraction=OPUS, cover_letter=OPUS, location_search_words=OPUS)
+    await write_career_profile(client)
+    clipping = await submit_and_extract(client, run_queued_tasks)
+
+    confirmed = await client.post(f"/api/clippings/{clipping['id']}/confirm", json=ENVELOPE)
+    await run_queued_tasks()
+
+    assert confirmed.status_code == 201
+    assert fake_llm.connections == [
+        (a_choice(None), TEST_KEY),  # reading the Clipping
+        (ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort="medium"), TEST_KEY),
+    ]
