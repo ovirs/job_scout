@@ -1,4 +1,5 @@
 # Skills are symlinked from outside the repo
+.agents/skills
 .claude/skills
 .github/skills
 
