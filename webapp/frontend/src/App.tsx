@@ -10,6 +10,7 @@ import { JobPostingPage } from './JobPostingPage'
 import { PostingLists } from './PostingLists'
 import { SettingsPage, SetupScreen } from './SettingsPage'
 import { Loading } from './Waiting'
+import { WatchlistPage } from './WatchlistPage'
 
 type NavPage = { hash: string; label: string; glyph: string; page: ReactNode }
 
@@ -27,11 +28,18 @@ const APPLICATIONS: NavPage = {
   page: <ApplicationsPage />,
 }
 
+const WATCHLIST: NavPage = {
+  hash: '#/watchlist',
+  label: 'Watchlist',
+  glyph: '◉',
+  page: <WatchlistPage />,
+}
+
 /** The main navigation, grouped by what the pages are about. */
 const GROUPS: { label: string; pages: NavPage[] }[] = [
   {
     label: 'Scouting',
-    pages: [JOB_POSTINGS, APPLICATIONS],
+    pages: [JOB_POSTINGS, APPLICATIONS, WATCHLIST],
   },
   {
     label: 'About you',

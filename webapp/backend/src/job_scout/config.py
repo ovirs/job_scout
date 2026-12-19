@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 
@@ -15,6 +16,10 @@ class Settings(BaseSettings):
 
     # How long a failed LLM call waits on the queue before its next attempt
     llm_retry_wait_seconds: int = 30
+
+    # The credential the ETL presents on every ETL-facing endpoint, shared with Airflow.
+    # Unset, those endpoints refuse every request.
+    etl_service_token: SecretStr | None = None
 
     @property
     def sqlalchemy_url(self) -> str:

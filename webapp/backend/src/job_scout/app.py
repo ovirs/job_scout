@@ -10,6 +10,7 @@ from job_scout.applications.routes import router as applications
 from job_scout.clippings.routes import router as clippings
 from job_scout.config import Settings
 from job_scout.cover_letters.routes import router as cover_letters
+from job_scout.etl_api.routes import router as etl_api
 from job_scout.evaluations.routes import router as evaluations
 from job_scout.job_postings.routes import router as job_postings
 from job_scout.llm.interface import ModelLister
@@ -19,6 +20,7 @@ from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import open_runtime
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
+from job_scout.watchlist.routes import router as watchlist
 
 # Each package's routes, in the order the OpenAPI schema lists them
 ROUTERS = [
@@ -31,6 +33,8 @@ ROUTERS = [
     clippings,
     user_inputs,
     settings_routes,
+    watchlist,
+    etl_api,  # what the ETL calls, with its service credential
 ]
 
 
@@ -48,6 +52,7 @@ def create_app(
             app.state.sessions = runtime.sessions
             app.state.task_queue = runtime.task_queue
             app.state.model_lister = model_lister or ProviderModelLister()
+            app.state.etl_service_token = settings.etl_service_token
             yield
 
     app = FastAPI(
