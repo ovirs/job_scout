@@ -2440,6 +2440,29 @@
         }
       }
     },
+    "/api/searches": {
+      "get": {
+        "summary": "List Searches",
+        "description": "The Searches the Screening Rules make now, grouped by Target Title in the rules'\norder, each with how its last run went.",
+        "operationId": "list_searches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchGroupRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Searches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/etl/adapters": {
       "post": {
         "summary": "Report Adapters",
@@ -2538,6 +2561,67 @@
             }
           }
         }
+      }
+    },
+    "/api/etl/searches": {
+      "get": {
+        "summary": "Etl Searches",
+        "description": "Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery\nruns each Search on.",
+        "operationId": "etl_searches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtlSearches"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/etl/searches/failures": {
+      "post": {
+        "summary": "Report Search Failure",
+        "description": "Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last\nrun. Recorded for a Search the Screening Rules have since dropped too. 404 for no such\nSearch.",
+        "operationId": "report_search_failure",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchFailure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     }
   },
@@ -3957,6 +4041,54 @@
         ],
         "title": "DocumentVersionRead"
       },
+      "EtlSearch": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "target_title": {
+            "type": "string",
+            "title": "Target Title"
+          },
+          "location_word": {
+            "type": "string",
+            "title": "Location Word"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_title",
+          "location_word"
+        ],
+        "title": "EtlSearch"
+      },
+      "EtlSearches": {
+        "properties": {
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/EtlSearch"
+            },
+            "type": "array",
+            "title": "Searches"
+          },
+          "search_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Search Hosts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "searches",
+          "search_hosts"
+        ],
+        "title": "EtlSearches",
+        "description": "What Discovery runs: each active Search on each search host."
+      },
       "EtlWatchlistEntry": {
         "properties": {
           "ats": {
@@ -5292,6 +5424,109 @@
         "type": "object",
         "title": "ScreeningRulesSave",
         "description": "The whole set, as the new version holds it: a Target Title or Acceptable Location\nleft out is removed."
+      },
+      "SearchFailure": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "error": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Error",
+            "examples": [
+              "Serper answered 429 Too Many Requests"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "error"
+        ],
+        "title": "SearchFailure"
+      },
+      "SearchGroupRead": {
+        "properties": {
+          "target_title": {
+            "type": "string",
+            "title": "Target Title"
+          },
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/SearchRead"
+            },
+            "type": "array",
+            "title": "Searches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_title",
+          "searches"
+        ],
+        "title": "SearchGroupRead",
+        "description": "A Target Title's Searches: one per Acceptable Location search word."
+      },
+      "SearchRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "location_word": {
+            "type": "string",
+            "title": "Location Word"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_run_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Status"
+          },
+          "last_run_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "location_word",
+          "last_run_at",
+          "last_run_status",
+          "last_run_error"
+        ],
+        "title": "SearchRead"
       },
       "SearchWordsRunRead": {
         "properties": {

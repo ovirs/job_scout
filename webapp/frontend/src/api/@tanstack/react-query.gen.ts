@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDocumentVersion, getJobPosting, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listModels, listOfferedModels, listProviders, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDocument, saveProviderKey, saveScreeningRules, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitClipping, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
-import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
+import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlSearches, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDocumentVersion, getJobPosting, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listModels, listOfferedModels, listProviders, listSearches, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDocument, saveProviderKey, saveScreeningRules, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitClipping, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
+import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlSearchesData, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchesData, ListSearchesResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1219,6 +1219,27 @@ export const renameWatchlistEntryMutation = (options?: Partial<Options<RenameWat
     return mutationOptions;
 };
 
+export const listSearchesQueryKey = (options?: Options<ListSearchesData>) => createQueryKey('listSearches', options);
+
+/**
+ * List Searches
+ *
+ * The Searches the Screening Rules make now, grouped by Target Title in the rules'
+ * order, each with how its last run went.
+ */
+export const listSearchesOptions = (options?: Options<ListSearchesData>) => queryOptions<ListSearchesResponse, DefaultError, ListSearchesResponse, ReturnType<typeof listSearchesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSearches({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSearchesQueryKey(options)
+});
+
 /**
  * Report Adapters
  *
@@ -1260,3 +1281,45 @@ export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => quer
     },
     queryKey: etlWatchlistQueryKey(options)
 });
+
+export const etlSearchesQueryKey = (options?: Options<EtlSearchesData>) => createQueryKey('etlSearches', options);
+
+/**
+ * Etl Searches
+ *
+ * Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery
+ * runs each Search on.
+ */
+export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryOptions<EtlSearchesResponse, DefaultError, EtlSearchesResponse, ReturnType<typeof etlSearchesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await etlSearches({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: etlSearchesQueryKey(options)
+});
+
+/**
+ * Report Search Failure
+ *
+ * Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last
+ * run. Recorded for a Search the Screening Rules have since dropped too. 404 for no such
+ * Search.
+ */
+export const reportSearchFailureMutation = (options?: Partial<Options<ReportSearchFailureData>>): UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> => {
+    const mutationOptions: UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reportSearchFailure({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};

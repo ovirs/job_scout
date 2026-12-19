@@ -25,6 +25,8 @@ async def etl_watchlist(client: httpx.AsyncClient, **params: str) -> httpx.Respo
 ETL_CALLS = [
     ("POST", "/api/etl/adapters", {"adapters": ["greenhouse"]}),
     ("GET", "/api/etl/watchlist", None),
+    ("GET", "/api/etl/searches", None),
+    ("POST", "/api/etl/searches/failures", {"search_id": 1, "error": "Timed out"}),
 ]
 
 

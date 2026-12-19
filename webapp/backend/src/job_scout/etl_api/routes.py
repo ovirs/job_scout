@@ -8,9 +8,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from job_scout.ats_registry import domain as ats_registry
+from job_scout.ats_registry.registry import SEARCH_HOSTS
 from job_scout.etl_api import domain as etl_api
-from job_scout.etl_api.schemas import AdapterReport, EtlWatchlistEntry, SupportedAts
+from job_scout.etl_api.schemas import (
+    AdapterReport,
+    EtlSearch,
+    EtlSearches,
+    EtlWatchlistEntry,
+    SearchFailure,
+    SupportedAts,
+)
 from job_scout.routing import Owner, Session
+from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
 
 _bearer = HTTPBearer(auto_error=False, description="The ETL's service credential")
@@ -53,3 +62,27 @@ async def etl_watchlist(
     `ats` when given."""
     entries = await watchlist.to_pull(session, owner_id=owner, ats=ats)
     return [EtlWatchlistEntry.of(entry) for entry in entries]
+
+
+@router.get("/searches")
+async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
+    """Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery
+    runs each Search on."""
+    active = await searches.active(session, owner_id=owner)
+    return EtlSearches(
+        searches=[EtlSearch.of(search) for search in active], search_hosts=list(SEARCH_HOSTS)
+    )
+
+
+@router.post("/searches/failures", status_code=204)
+async def report_search_failure(body: SearchFailure, session: Session, owner: Owner) -> None:
+    """Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last
+    run. Recorded for a Search the Screening Rules have since dropped too. 404 for no such
+    Search."""
+    try:
+        await searches.record_failure(
+            session, owner_id=owner, search_id=body.search_id, error=body.error
+        )
+    except searches.NoSuchSearch:
+        raise HTTPException(status_code=404, detail="No such Search") from None
+    await session.commit()

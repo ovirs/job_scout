@@ -12,10 +12,13 @@ them: an LLM run (see `llm_runs`) queued by the save, which stores its words as 
 version once done. Its words are dropped if, meanwhile, the location was reworded or
 removed, or the user gave it words. If it fails, the user can type the words in, or queue
 it again.
+
+Every new version, saved or holding new search words, makes the Searches: each Target
+Title searched for, paired with each search word (see `searches`).
 """
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,6 +38,7 @@ from job_scout.screening_rules.models import (
     ScreeningRulesVersion,
     TargetTitle,
 )
+from job_scout.searches import domain as searches
 
 
 class NotInRules(Exception):
@@ -165,7 +169,7 @@ async def save(
         ],
         acceptable_locations=location_entries,
     )
-    session.add(version)
+    await _add_version(session, version)
     session.add_all(runs)
     return Saved(version=version, runs=runs)
 
@@ -273,7 +277,8 @@ async def store_search_words(
     current = await current_version(session, owner_id=run.owner_id)
     assert current is not None  # it holds the location, as just checked
     run.search_words = list(words)
-    session.add(
+    await _add_version(
+        session,
         ScreeningRulesVersion(
             owner_id=run.owner_id,
             number=current.number + 1,
@@ -298,9 +303,24 @@ async def store_search_words(
                 )
                 for entry in current.acceptable_locations
             ],
-        )
+        ),
     )
     return None
+
+
+async def _add_version(session: AsyncSession, version: ScreeningRulesVersion) -> None:
+    """Add a new version, and make the Searches it makes."""
+    session.add(version)
+    await searches.sync(session, owner_id=version.owner_id, pairings=_pairings(version))
+
+
+def _pairings(version: ScreeningRulesVersion) -> Iterator[tuple[str, str]]:
+    """Each Target Title searched for, paired with each search word, in the rules' order."""
+    for title in version.target_titles:
+        if title.search:
+            for location in version.acceptable_locations:
+                for word in location.search_words or []:
+                    yield title.title, word
 
 
 def _title_entry(
