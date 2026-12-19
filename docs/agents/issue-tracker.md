@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Tickets and wayfinding items for this repo live as GitHub issues (use the `gh` CLI for all operations). Feature specs live as markdown files under `.scratch/<slug>/spec.md`, optionally paired with a thin parent/tracking GitHub issue so implementation tickets can attach as sub-issues.
 
 ## Conventions
 
@@ -28,7 +28,8 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+- **Tickets** (`/to-tickets`, bug reports, etc.): create GitHub issues.
+- **Specs** (`/to-spec`): write the spec to `.scratch/<slug>/spec.md`. Optionally open a thin parent/tracking GitHub issue (without `ready-for-agent`) pointing to the spec file so `/to-tickets` can attach implementation tickets as GitHub sub-issues.
 
 ## When a skill says "fetch the relevant ticket"
 
@@ -47,4 +48,4 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## History
 
-Until phase 1 was specified, issues and specs lived as local markdown under `.scratch/`. The finished `job-scout-architecture` effort (its map and resolved tickets 01 to 08) and the phase 1 spec at `.scratch/job-scout-phase-1/spec.md` stay there as records and are not migrated. Phase 1 tickets, and everything after, are GitHub issues. Each ticket links to the spec file for context.
+Until phase 1 was specified, issues and specs lived as local markdown under `.scratch/`. The finished `job-scout-architecture` effort (its map and resolved tickets 01 to 08) stays there as a record and is not migrated. Feature specs continue to live under `.scratch/<slug>/spec.md` (including phase 1, `llm-providers`, and phase 2) for discoverability and git history. Implementation tickets (phase 1 onward) and wayfinding maps/tickets (phase 2 onward) are GitHub issues; each ticket links to its spec file (and parent tracking issue, if one exists) for context.
