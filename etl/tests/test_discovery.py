@@ -635,3 +635,34 @@ async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_an
     }
     assert key not in caplog.text
     assert "[key]" in caplog.text
+
+
+@pytest.mark.parametrize("provider", ["serper", "brave"])
+async def test_an_answer_that_cannot_be_decoded_fails_only_its_search(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote", "New York")
+    fake = serper if provider == "serper" else brave
+    fake.answer_next(
+        query("remote", "job-boards.greenhouse.io"),
+        # Said to be gzipped, but not
+        httpx2.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx2.ByteStream(b"{}")),
+    )
+    fake.finds(query("New York", "job-boards.greenhouse.io"), greenhouse(1))
+
+    discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+
+    runs = await last_runs(user)
+    label = provider.capitalize()
+    assert runs["remote"] == (
+        "failed",
+        f"{label}'s answer could not be read: DecodingError (on job-boards.greenhouse.io)",
+    )
+    assert runs["New York"] == ("ok", None)
+    assert await boards(user) == ["acme"]
+    assert discovered == tasks.Discovered(searches=2, failed=1)

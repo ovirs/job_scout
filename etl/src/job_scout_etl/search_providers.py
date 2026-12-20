@@ -119,8 +119,9 @@ class Brave:
     """Brave's web search API: up to 3 pages of 20 results, each kept as its URL alone, as
     Brave's terms ask. A page may hold fewer than 20 with more to follow, so paging stops
     only when Brave says no more follow (or, when it does not say, at a short page). Brave
-    limits requests per second, so each request waits until `request_interval_seconds`
-    after the last one ended, retries included."""
+    limits requests per second, so each page's request waits until
+    `request_interval_seconds` after the previous page's request ended, retries included.
+    A retry of one page waits its own backoff (`search_retry_wait_seconds`) instead."""
 
     name = "brave"
     URL = "https://api.search.brave.com/res/v1/web/search"
@@ -228,6 +229,11 @@ async def _ask(
         )
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error
+    except httpx2.RequestError as error:  # an answer that could not be read, such as one
+        # whose body is not encoded as its headers say: not retried
+        raise SearchFailed(
+            f"{provider}'s answer could not be read: {type(error).__name__}"
+        ) from error
     if not response.is_success:
         detail = _without_key(response.text, key).strip()[:_DETAIL_LENGTH]
         raise SearchFailed(f"{provider} answered {response.status_code}: {detail}")
