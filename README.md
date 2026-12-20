@@ -81,6 +81,8 @@ The ETL is a separate Python project in [etl/](etl/) that runs on [Apache Airflo
 
 Compose runs Airflow next to the app, on the `LocalExecutor`: `airflow-db` (Airflow's metadata database), `airflow-init` (migrates it, then exits), `airflow-api-server` (the Airflow UI and API, on <http://localhost:8080>, published on `127.0.0.1` only), `airflow-scheduler` (schedules the DAGs and runs their tasks) and `airflow-dag-processor` (parses the DAG files in `etl/dags/`). Like the app, the Airflow UI has no login: everyone who reaches it is an admin, so never expose it to a network.
 
+Every app, frontend and Airflow container runs as an unprivileged user (UID 10001), not root. Airflow writes its task logs to the `airflow-logs` volume, which takes its owner from the image only when it is first created. A volume made before the containers stopped running as root still belongs to root, and Airflow can no longer write to it, so remove it once: run `docker compose down`, then `docker volume rm job_scout_airflow-logs` (the prefix is the Compose project name, by default the checkout's directory name). It holds only task logs.
+
 **DAG `daily`** runs every day at midnight UTC, and once as soon as Airflow first starts, so a fresh install reports its adapters straight away. It is not paused when created. Its tasks:
 
 1. `report_adapters`: reports the ATSs the ETL has adapters for to the webapp (`POST /api/etl/adapters`), which from then on supports exactly those. The ETL ships no adapter yet, so it reports none, and a pasted Watchlist URL says its ATS is not supported yet.
