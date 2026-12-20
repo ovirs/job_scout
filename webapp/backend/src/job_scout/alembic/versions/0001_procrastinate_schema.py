@@ -2,8 +2,10 @@
 
 The schema of Procrastinate 3.10.0, vendored so a fresh database always gets
 the same tables whatever Procrastinate version is installed. Upgrading
-Procrastinate means a new revision applying its SQL migrations newer than
-03.04.00 (procrastinate/sql/migrations).
+Procrastinate means a new revision applying its SQL migrations
+(procrastinate/sql/migrations) newer than the last one an earlier revision
+applied: 03.04.00 is the last in this schema, and 0023 applies those up to
+03.12.00_51 for Procrastinate 3.12.0.
 
 Revision ID: 0001
 Revises:
