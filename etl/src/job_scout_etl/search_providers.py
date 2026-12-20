@@ -6,8 +6,9 @@ freshness filter. It keeps a result's title only where its terms allow storing i
 results carry their title, Brave's are URLs only. Neither keeps a snippet.
 
 Every request is retried when the provider could not answer it (see `retries`); any other
-error answer, or one still unanswered after the last attempt, fails the query as
-`SearchFailed`.
+error answer, one still unanswered after the last attempt, or one of a shape the provider
+does not document, fails the query as `SearchFailed`. A failure's message never holds the
+provider's key, even when the provider's answer repeats it.
 """
 
 import asyncio
@@ -30,6 +31,9 @@ _TIMEOUT = httpx2.Timeout(30.0, connect=10.0)
 
 # How much of a provider's error answer a failure quotes
 _DETAIL_LENGTH = 300
+
+# What a failure's message shows in place of the provider's key
+_KEY_SHOWN_AS = "[key]"
 
 
 @dataclass(frozen=True)
@@ -87,11 +91,12 @@ class Serper:
                 # Serper now and then answers a first page with nothing; asked again, it
                 # answers it properly
                 organic = await self._page(q, page)
-            results.extend(
-                SearchResult(url=item["link"], title=(item.get("title") or "").strip() or None)
-                for item in organic
-                if isinstance(item.get("link"), str)
-            )
+            for item in organic:
+                url = _url(item, "link", "Serper")
+                if url is not None:
+                    title = item.get("title")
+                    title = (title.strip() or None) if isinstance(title, str) else None
+                    results.append(SearchResult(url=url, title=title))
             if len(organic) < self.PAGE_SIZE:
                 break  # the last page
         return results
@@ -102,18 +107,20 @@ class Serper:
             self._http,
             "POST",
             self.URL,
+            key=self._api_key,
             retry_wait_seconds=self._retry_wait_seconds,
             headers={"X-API-KEY": self._api_key.get_secret_value()},
             json={"q": q, "num": self.PAGE_SIZE, "page": page},
         )
-        organic: list[dict[str, Any]] = answer.get("organic") or []
-        return organic
+        return _objects(answer.get("organic"), "Serper")
 
 
 class Brave:
     """Brave's web search API: up to 3 pages of 20 results, each kept as its URL alone, as
-    Brave's terms ask. Brave limits requests per second, so this waits
-    `request_interval_seconds` between them."""
+    Brave's terms ask. A page may hold fewer than 20 with more to follow, so paging stops
+    only when Brave says no more follow (or, when it does not say, at a short page). Brave
+    limits requests per second, so each request waits until `request_interval_seconds`
+    after the last one ended, retries included."""
 
     name = "brave"
     URL = "https://api.search.brave.com/res/v1/web/search"
@@ -139,38 +146,40 @@ class Brave:
         results: list[SearchResult] = []
         for offset in range(self.PAGES):
             answer = await self._page(q, offset)
-            found: list[dict[str, Any]] = (answer.get("web") or {}).get("results") or []
-            results.extend(
-                SearchResult(url=item["url"], title=None)
-                for item in found
-                if isinstance(item.get("url"), str)
-            )
-            more = (answer.get("query") or {}).get("more_results_available", True)
-            if len(found) < self.PAGE_SIZE or not more:
+            found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
+            for item in found:
+                url = _url(item, "url", "Brave")
+                if url is not None:
+                    results.append(SearchResult(url=url, title=None))
+            more = _object(answer.get("query"), "Brave").get("more_results_available")
+            if more is not None and not isinstance(more, bool):
+                raise _unknown_shape("Brave")
+            if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
                 break  # the last page
         return results
 
     async def _page(self, q: str, offset: int) -> dict[str, Any]:
-        await self._pace()
-        return await _ask(
-            "Brave",
-            self._http,
-            "GET",
-            self.URL,
-            retry_wait_seconds=self._retry_wait_seconds,
-            headers={
-                "X-Subscription-Token": self._api_key.get_secret_value(),
-                "Accept": "application/json",
-            },
-            params={"q": q, "count": self.PAGE_SIZE, "offset": offset},
-        )
-
-    async def _pace(self) -> None:
         loop = asyncio.get_running_loop()
         wait = self._next_request_at - loop.time()
         if wait > 0:
             await asyncio.sleep(wait)
-        self._next_request_at = loop.time() + self._interval
+        try:
+            return await _ask(
+                "Brave",
+                self._http,
+                "GET",
+                self.URL,
+                key=self._api_key,
+                retry_wait_seconds=self._retry_wait_seconds,
+                headers={
+                    "X-Subscription-Token": self._api_key.get_secret_value(),
+                    "Accept": "application/json",
+                },
+                params={"q": q, "count": self.PAGE_SIZE, "offset": offset},
+            )
+        finally:
+            # From when the last attempt ended, however many retries it took
+            self._next_request_at = loop.time() + self._interval
 
 
 @asynccontextmanager
@@ -207,10 +216,12 @@ async def _ask(
     method: str,
     url: str,
     *,
+    key: SecretStr,
     retry_wait_seconds: float,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    """The provider's JSON answer to one request. Raises `SearchFailed`."""
+    """The provider's JSON answer to one request. Raises `SearchFailed`, quoting the
+    provider's error answer with `key` left out."""
     try:
         response = await retries.request(
             http, method, url, attempts=ATTEMPTS, wait_seconds=retry_wait_seconds, **kwargs
@@ -218,12 +229,47 @@ async def _ask(
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error
     if not response.is_success:
-        detail = response.text.strip()[:_DETAIL_LENGTH]
+        detail = _without_key(response.text, key).strip()[:_DETAIL_LENGTH]
         raise SearchFailed(f"{provider} answered {response.status_code}: {detail}")
     try:
         answer = response.json()
     except ValueError as error:
         raise SearchFailed(f"{provider} answered with something other than JSON") from error
     if not isinstance(answer, dict):
-        raise SearchFailed(f"{provider} answered with JSON of an unknown shape")
+        raise _unknown_shape(provider)
     return answer
+
+
+def _without_key(text: str, key: SecretStr) -> str:
+    secret = key.get_secret_value()
+    return text.replace(secret, _KEY_SHOWN_AS) if secret else text
+
+
+def _unknown_shape(provider: str) -> SearchFailed:
+    return SearchFailed(f"{provider} answered with JSON of an unknown shape")
+
+
+def _object(value: object, provider: str) -> dict[str, Any]:
+    """A JSON object from the answer, or an empty one when it is left out."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise _unknown_shape(provider)
+    return value
+
+
+def _objects(value: object, provider: str) -> list[dict[str, Any]]:
+    """A list of JSON objects from the answer, or an empty one when it is left out."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise _unknown_shape(provider)
+    return value
+
+
+def _url(item: dict[str, Any], field: str, provider: str) -> str | None:
+    """A result's URL, or None when it has none."""
+    url = item.get(field)
+    if url is not None and not isinstance(url, str):
+        raise _unknown_shape(provider)
+    return url

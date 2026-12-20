@@ -2,7 +2,10 @@
 host through the search providers whose keys are configured, and submits each run's raw
 results to the webapp, which files them into the Watchlist and Leads."""
 
+import itertools
 import json
+import logging
+import time
 from typing import Any
 
 import httpx2
@@ -85,8 +88,9 @@ def hit(url: str, title: str | None = None) -> dict[str, Any]:
     return {"url": url, "title": title}
 
 
-# How a fake provider fails one request: answering with this response, or raising this error
-Failure = httpx2.Response | httpx2.TransportError
+# How a fake provider answers one request out of turn: with this response, or raising this
+# error
+Scripted = httpx2.Response | httpx2.TransportError
 
 
 class FakeSearchApi:
@@ -96,27 +100,30 @@ class FakeSearchApi:
 
     def __init__(self, etl: Etl, host: str) -> None:
         self.results: dict[str, list[dict[str, Any]]] = {}
-        self.failures: dict[str, list[Failure]] = {}
+        self.scripted: dict[str, list[Scripted]] = {}
         self.asked: list[tuple[str, int]] = []
+        self.sent_at: list[float] = []  # when each request came, in seconds on a monotonic clock
         self.keys: list[str] = []
         etl.outside.serve(host, self._handle)
 
     def finds(self, q: str, *hits: dict[str, Any]) -> None:
         self.results[q] = list(hits)
 
-    def fail(self, q: str, *failures: Failure) -> None:
-        """Fail the query's next requests, one failure each, in order."""
-        self.failures.setdefault(q, []).extend(failures)
+    def answer_next(self, q: str, *answers: Scripted) -> None:
+        """Answer the query's next requests with these, one each, in order, before its results:
+        a response, or an error raised."""
+        self.scripted.setdefault(q, []).extend(answers)
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         q, page, key = self._read(request)
+        self.sent_at.append(time.monotonic())
         self.asked.append((q, page))
         self.keys.append(key)
-        if self.failures.get(q):
-            failure = self.failures[q].pop(0)
-            if isinstance(failure, httpx2.TransportError):
-                raise failure
-            return failure
+        if self.scripted.get(q):
+            answer = self.scripted[q].pop(0)
+            if isinstance(answer, httpx2.TransportError):
+                raise answer
+            return answer
         return self._answer(request, q, page)
 
     def _read(self, request: httpx2.Request) -> tuple[str, int, str]:
@@ -124,6 +131,16 @@ class FakeSearchApi:
 
     def _answer(self, request: httpx2.Request, q: str, page: int) -> httpx2.Response:
         raise NotImplementedError
+
+
+def brave_page(*urls: str, more: bool | None) -> httpx2.Response:
+    """One page of Brave's answer, saying whether more results follow (None: not saying)."""
+    query: dict[str, Any] = {"original": "q"}
+    if more is not None:
+        query["more_results_available"] = more
+    return httpx2.Response(
+        200, json={"query": query, "web": {"results": [{"url": url, "title": "t"} for url in urls]}}
+    )
 
 
 class FakeSerper(FakeSearchApi):
@@ -290,7 +307,7 @@ async def test_an_empty_first_page_from_serper_is_asked_for_again(
     await searches_for(user, "remote")
     q = query("remote", "job-boards.greenhouse.io")
     serper.finds(q, greenhouse(1))
-    serper.fail(q, httpx2.Response(200, json={"organic": []}))
+    serper.answer_next(q, httpx2.Response(200, json={"organic": []}))
     with_keys(etl, serper="serper-key")
 
     await discover(etl)
@@ -371,7 +388,7 @@ async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
     await support(user, "greenhouse", "lever")
     ids = await searches_for(user, "remote", "New York")
     serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1))
-    serper.fail(
+    serper.answer_next(
         query("remote", "jobs.ashbyhq.com"),
         httpx2.Response(400, json={"message": "Not enough credits", "statusCode": 400}),
     )
@@ -405,7 +422,9 @@ async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_bot
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
 ) -> None:
     await searches_for(user, "remote")
-    serper.fail(query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, text="bad key"))
+    serper.answer_next(
+        query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, text="bad key")
+    )
     brave.finds(query("remote", "myworkdayjobs.com"), workday(1))
     with_keys(etl, serper="serper-key", brave="brave-key")
 
@@ -431,13 +450,13 @@ async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_bot
     ids=["429", "503", "connection-refused", "timeout"],
 )
 async def test_a_query_the_provider_could_not_answer_is_retried(
-    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, failure: Failure
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, failure: Scripted
 ) -> None:
     await support(user, "greenhouse")
     await searches_for(user, "remote")
     q = query("remote", "job-boards.greenhouse.io")
     serper.finds(q, greenhouse(1))
-    serper.fail(q, failure, failure)
+    serper.answer_next(q, failure, failure)
 
     await discover(with_keys(etl, serper="serper-key"))
 
@@ -451,7 +470,7 @@ async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_sea
 ) -> None:
     await searches_for(user, "remote")
     q = query("remote", "job-boards.greenhouse.io")
-    serper.fail(q, *[httpx2.ConnectError("Connection refused")] * 3)
+    serper.answer_next(q, *[httpx2.ConnectError("Connection refused")] * 3)
 
     discovered = await discover(with_keys(etl, serper="serper-key"))
 
@@ -495,3 +514,124 @@ async def test_a_double_quote_in_a_search_term_is_left_out_of_its_query(
     await discover(with_keys(etl, serper="serper-key"))
 
     assert queries(serper.asked)[0] == f'"{STAFF}" "New York" site:job-boards.greenhouse.io'
+
+
+async def test_brave_reads_on_past_a_short_page_while_it_says_more_results_follow(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
+) -> None:
+    await searches_for(user, "remote")
+    q = query("remote", "myworkdayjobs.com")
+    brave.answer_next(
+        q,
+        brave_page(workday(1)["url"], more=True),
+        brave_page(workday(2)["url"], workday(3)["url"], more=True),
+        brave_page(workday(4)["url"], more=True),  # the third page is the last read
+    )
+    short = query("remote", "icims.com")
+    brave.answer_next(short, brave_page(workday(5)["url"], more=False))
+    unsaid = query("remote", "apply.workable.com")
+    brave.answer_next(unsaid, brave_page(workday(6)["url"], more=None))
+
+    await discover(with_keys(etl, brave="brave-key"))
+
+    assert [page for asked, page in brave.asked if asked == q] == [0, 1, 2]
+    assert [page for asked, page in brave.asked if asked == short] == [0]
+    assert [page for asked, page in brave.asked if asked == unsaid] == [0]
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(1, 7)]
+
+
+async def test_brave_requests_are_spaced_apart_even_after_a_retry(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
+) -> None:
+    await searches_for(user, "remote")
+    q = query("remote", "job-boards.greenhouse.io")
+    # A full first page, so the second is asked for; the first attempt at it is limited
+    brave.finds(q, *[greenhouse(n) for n in range(25)])
+    brave.answer_next(q, httpx2.Response(429, json={"error": "rate limited"}))
+    interval = 0.2
+    etl.settings = etl.settings.model_copy(
+        update={"brave_request_interval_seconds": interval, "search_retry_wait_seconds": 0.3}
+    )
+
+    await discover(with_keys(etl, brave="brave-key"))
+
+    limited, retried, second_page = brave.sent_at[:3]
+    assert retried - limited >= 0.3
+    assert second_page - retried >= interval
+    gaps = [later - earlier for earlier, later in itertools.pairwise(brave.sent_at)]
+    assert min(gaps) >= interval
+
+
+@pytest.mark.parametrize(
+    ("provider", "malformed"),
+    [
+        ("serper", {"organic": [None]}),
+        ("serper", {"organic": "not a list"}),
+        ("serper", {"organic": [{"link": 12, "title": "x"}]}),
+        ("brave", {"web": {"results": "not a list"}}),
+        ("brave", {"web": {"results": [None]}}),
+        ("brave", {"web": "not an object"}),
+        ("brave", {"query": "not an object", "web": {"results": []}}),
+        ("brave", {"query": {"more_results_available": "yes"}, "web": {"results": []}}),
+    ],
+)
+async def test_an_answer_of_an_unknown_shape_fails_only_its_search(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+    malformed: dict[str, Any],
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote", "New York")
+    fake = serper if provider == "serper" else brave
+    fake.answer_next(
+        query("remote", "job-boards.greenhouse.io"), httpx2.Response(200, json=malformed)
+    )
+    fake.finds(query("New York", "job-boards.greenhouse.io"), greenhouse(1))
+
+    discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+
+    runs = await last_runs(user)
+    label = provider.capitalize()
+    assert runs["remote"] == (
+        "failed",
+        f"{label} answered with JSON of an unknown shape (on job-boards.greenhouse.io)",
+    )
+    assert runs["New York"] == ("ok", None)
+    assert await boards(user) == ["acme"]
+    assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+@pytest.mark.parametrize("provider", ["serper", "brave"])
+async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_and_log(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    key = "sk-live-0123456789abcdef"
+    fake = serper if provider == "serper" else brave
+    fake.answer_next(
+        query("remote", "job-boards.greenhouse.io"),
+        httpx2.Response(403, text=f"Invalid API key {key}: check your key {key}"),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        await discover(with_keys(etl, **{provider: key}))
+
+    label = provider.capitalize()
+    assert await last_runs(user) == {
+        "remote": (
+            "failed",
+            f"{label} answered 403: Invalid API key [key]: check your key [key]"
+            " (on job-boards.greenhouse.io)",
+        )
+    }
+    assert key not in caplog.text
+    assert "[key]" in caplog.text
