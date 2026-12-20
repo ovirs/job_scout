@@ -1,5 +1,10 @@
 # Keeps the actions in .github/workflows/ up to date. They are pinned to full
 # commit SHAs with a version comment; Dependabot bumps both together.
+#
+# Also opens weekly version-update PRs for the app's own dependencies: npm in
+# webapp/frontend, and uv in webapp/backend and etl (one entry each, so the
+# backend and ETL images get separate PRs). Minor and patch updates for each
+# directory are grouped into one PR; every major update gets its own PR.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,3 +14,32 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /webapp/frontend
+    schedule:
+      interval: weekly
+    groups:
+      frontend-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: uv
+    directory: /webapp/backend
+    schedule:
+      interval: weekly
+    groups:
+      backend-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # etl depends on the backend through a path source (../webapp/backend, dev
+  # group). Dependabot clones the whole repo, so the relative path resolves.
+  - package-ecosystem: uv
+    directory: /etl
+    schedule:
+      interval: weekly
+    groups:
+      etl-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
