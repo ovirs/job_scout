@@ -125,6 +125,11 @@ async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(
     await per_run.fill("20")
     await form.get_by_role("button", name="Save").click()
     await expect(form).to_contain_text("Saved")
+    await per_run.fill("25")  # an unsaved change is not shown as saved
+    await expect(form).not_to_contain_text("Saved")
+    await per_run.fill("20")
+    await form.get_by_role("button", name="Save").click()
+    await expect(form).to_contain_text("Saved")
     await page.reload()
     await expect(per_run).to_have_value("20")
 

@@ -37,7 +37,11 @@ The rules are a User Input, versioned as one set: every save, and every set of s
 
 ## Searches
 
-The app makes **Searches** from the Screening Rules: one for each Target Title with "Search for this" on, paired with each search word of every Acceptable Location (a word two locations share, in any case, makes one Search). Discovery runs each Search on every known ATS search host. You never write or edit a Search: every new version of the rules, saved or holding newly written search words, adds Searches for new pairings and soft-deletes those it no longer makes, so whatever a Search found keeps pointing at it; a pairing that comes back brings back the same Search. The **Searches** page (under Scouting) lists them grouped by Target Title, each with its last run and how it went: never run, or failed with the error the ETL reported.
+The app makes **Searches** from the Screening Rules: one for each Target Title with "Search for this" on, paired with each search word of every Acceptable Location (a word two locations share, in any case, makes one Search). Discovery runs each Search on every known ATS search host. You never write or edit a Search: every new version of the rules, saved or holding newly written search words, adds Searches for new pairings and soft-deletes those it no longer makes, so whatever a Search found keeps pointing at it; a pairing that comes back brings back the same Search. The **Searches** page (under Scouting) lists them grouped by Target Title, each with its last run and how it went (never run, OK, or failed with the error the ETL reported), the companies it added to the Watchlist (in all, and in the last 7 days) and the Leads it found first.
+
+## Discovery results
+
+The ETL submits each Search run's raw result URLs, and the app files every one through the known-ATS registry: a board, or a posting on it, on a supported ATS joins the Watchlist unverified, recording the Search that found it and when, unless the Watchlist already holds it (watched, removed by you, rejected by Discovery or broken); a posting on a known but unsupported ATS becomes a **Lead**, one per posting, keeping the first Search that found it and Serper's title when there is one (Brave's results are URLs only); anything else, a bare board on an unsupported ATS included, is dropped. The app never fetches a Lead's page. The Setting **Limit companies added per run** (under Discovery in Settings; on at 50 by default) caps the companies a day's runs add, in the search providers' ranking order, counting the UTC day; boards over it are added by a later day's run.
 
 ## Watchlist and the known ATSs
 
@@ -136,7 +140,7 @@ The ETL's development environment installs the webapp backend from `webapp/backe
 
 ## Backend layout
 
-The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `llm_runs`, `ats_registry`) has no `routes.py`:
+The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `llm_runs`, `ats_registry`, `searches`) has no `routes.py` and, with nothing to parse or return, `searches` has no `schemas.py`:
 
 - `routes.py`: the FastAPI routes. They parse the request, call the package and map its errors to HTTP. They hold no rules.
 - `schemas.py`: the Pydantic request and response models.
@@ -150,8 +154,8 @@ A package imports only from the packages below it. From the top:
 1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract and the service credential it requires
 2. `notes`, `cover_letters`
 3. `clippings`, `applications`
-4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, the LLM run that writes each location's search words, and the Searches each version makes
-5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull
+4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, the LLM run that writes each location's search words, and the Searches each version makes; `discovery`: files each Search run's results into the Watchlist and Leads under the daily limit on companies added, and shows what each Search found on the Searches screen
+5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, status, retries, failures, and stuck runs), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull; `leads`: the postings Discovery found on unsupported ATSs
 6. `user_inputs`, `job_postings`, `settings`: how the owner has set the app up to run (their Provider keys; the models offered with them: each Provider's listing cached for a day, hidden models and the snapshots switch; and each step's default model choice), which every LLM run reads; `ats_registry`: the known ATSs, which of them the ETL supports, and which board a URL names; `searches`: the Searches the Screening Rules make, and how each last ran
 
 Packages on the same line don't import each other. Above them all is the wiring that starts the app: `app` (the API), `worker`, `runtime`, `tables`, and the LLM adapters and model listings in `llm/` (`llm/providers.py` picks them by Provider; each Provider's filtering rules for its listing are in `llm/<provider>_models.py`; OpenAI's and Gemini's schema dialects are in `llm/openai_schema.py` and `llm/gemini_schema.py`, and what each adapter and listing share about connecting in `llm/openai_client.py` and `llm/gemini_client.py`). Below them all is what every package may use: `db`, `config`, `prompts`, `llm.interface`, the task `queue`, `owners`, and what routes share (`routing`, `fields`).

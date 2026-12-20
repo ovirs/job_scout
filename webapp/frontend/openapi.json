@@ -2669,7 +2669,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed, rejected or\nbroken), while the day's limit on companies added allows; a posting on a known\nunsupported ATS becomes a Lead; anything else is dropped. Records the run as a success.\nIdempotent on retry. 404 for no such Search.",
+        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed, rejected or\nbroken), while the day's limit on companies added allows; a posting on a known\nunsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.\nRecords the run as a success. Idempotent on retry. 404 for no such Search.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {

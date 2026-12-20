@@ -1372,8 +1372,8 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
  * unverified (unless the Watchlist already holds it, watched, removed, rejected or
  * broken), while the day's limit on companies added allows; a posting on a known
- * unsupported ATS becomes a Lead; anything else is dropped. Records the run as a success.
- * Idempotent on retry. 404 for no such Search.
+ * unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
+ * Records the run as a success. Idempotent on retry. 404 for no such Search.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
     const mutationOptions: UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> = {

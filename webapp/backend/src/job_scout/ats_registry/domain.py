@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry.models import AdapterReport
-from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS, REGIONAL_HOSTS, KnownAts
+from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS, REGIONAL_HOSTS, UUID, KnownAts
 
 
 @dataclass(frozen=True)
@@ -68,9 +68,17 @@ def parse(url: str) -> Board | RegionalBoard | None:
                 ats=ats,
                 ats_board=board.lower() if ats.lowercase_board else board,
                 company_slug=shape.company.format(**groups),
-                posting_id=groups.get("posting"),
+                posting_id=_posting_id(groups.get("posting")),
             )
     return None
+
+
+def _posting_id(posting: str | None) -> str | None:
+    """A posting's id as one posting always has it: a UUID in lowercase, whatever case the
+    URL wrote it in."""
+    if posting is not None and UUID.fullmatch(posting):
+        return posting.lower()
+    return posting
 
 
 # Words a board's slug often carries besides the company's name

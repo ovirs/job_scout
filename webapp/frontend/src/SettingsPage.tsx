@@ -397,7 +397,10 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
         <input
           type="checkbox"
           checked={limited}
-          onChange={(event) => setLimited(event.target.checked)}
+          onChange={(event) => {
+            setLimited(event.target.checked)
+            save.reset()
+          }}
         />
         Limit companies added per run
       </label>
@@ -410,7 +413,10 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
           required={limited}
           disabled={!limited}
           value={count}
-          onChange={(event) => setCount(event.target.value)}
+          onChange={(event) => {
+            setCount(event.target.value)
+            save.reset()
+          }}
         />
       </label>
       <div className="actions">

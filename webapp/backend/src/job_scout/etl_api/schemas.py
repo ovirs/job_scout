@@ -58,7 +58,8 @@ class SearchFailure(BaseModel):
 
 class SearchResult(BaseModel):
     url: NonBlank
-    title: str | None = None  # the provider's title for it: Serper gives one, Brave none
+    # The provider's title for it: Serper gives one; Brave none, and one sent is ignored
+    title: str | None = None
 
 
 class SearchResults(BaseModel):

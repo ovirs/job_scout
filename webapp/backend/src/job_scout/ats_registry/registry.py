@@ -44,8 +44,10 @@ _SLUG = r"(?P<board>[A-Za-z0-9][A-Za-z0-9_.-]*)"
 # Anything after the board's own path (a posting, an application form, a filter), or after
 # a posting's (its application form, a tracking query)
 _REST = r"(?:/[^?]*)?(?:\?.*)?"
-# A posting's id, as Ashby, Lever and Rippling write it
+# A posting's id, as Ashby, Lever and Rippling write it, in either case (the domain
+# lowercases it, so one posting has one id)
 _UUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+UUID = re.compile(_UUID)
 # A locale in a path, which is never a board: `en` or `en-US` on Workday; always with its
 # region, such as `en-US`, on Rippling, whose two-letter board slugs (`hp`) are real
 _LOCALE = r"[a-z]{2}(?:-[A-Za-z]{2})?"
@@ -118,9 +120,10 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
         board_urls=(
             # `{tenant}.{cluster}.myworkdayjobs.com/[{locale}/]{site}`: the board is the
             # host and the site, without the locale, the site's case kept. A posting is
-            # `/job/...` after the site, its `externalPath` on the board
+            # `/job/...` after the site, its `externalPath` on the board, less the
+            # application form (`/apply`, `/apply/applyManually`) after it
             _url(
-                _WORKDAY_SITE + r"(?P<posting>/job/[^?]+)(?:\?.*)?",
+                _WORKDAY_SITE + r"(?P<posting>/job/[^?]+?)(?:/apply(?:/[^?]*)?)?(?:\?.*)?",
                 board="{host}/{site}",
                 company="{tenant}",
             ),

@@ -85,11 +85,15 @@ async def submit_search_results(
     is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
     unverified (unless the Watchlist already holds it, watched, removed, rejected or
     broken), while the day's limit on companies added allows; a posting on a known
-    unsupported ATS becomes a Lead; anything else is dropped. Records the run as a success.
-    Idempotent on retry. 404 for no such Search."""
+    unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
+    Records the run as a success. Idempotent on retry. 404 for no such Search."""
     try:
         filed = await discovery.file_results(
-            session, owner_id=owner, search_id=body.search_id, results=body.to_file()
+            session,
+            owner_id=owner,
+            search_id=body.search_id,
+            provider=body.provider,
+            results=body.to_file(),
         )
     except searches.NoSuchSearch:
         raise HTTPException(status_code=404, detail="No such Search") from None

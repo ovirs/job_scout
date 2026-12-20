@@ -403,6 +403,39 @@ async def test_a_posting_found_again_is_the_same_lead_kept_from_its_first_search
     assert lead["title"] == "First"
 
 
+@pytest.mark.parametrize(
+    ("first_url", "again"),
+    [
+        (
+            "https://ats.rippling.com/acme/jobs/2b3c4d5e-aaaa-bbbb-cccc-333344445555",
+            "https://ats.rippling.com/en-US/acme/jobs/2B3C4D5E-AAAA-BBBB-CCCC-333344445555",
+        ),
+        (
+            "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Data-Engineer_R123",
+            "https://acme.wd5.myworkdayjobs.com/External/job/Austin-TX/Data-Engineer_R123/apply",
+        ),
+        (
+            "https://acme.wd5.myworkdayjobs.com/External/job/Austin-TX/Data-Engineer_R123?q=1",
+            "https://acme.wd5.myworkdayjobs.com/External/job/Austin-TX/Data-Engineer_R123"
+            "/apply/applyManually",
+        ),
+    ],
+    ids=["uuid-case", "workday-apply", "workday-apply-manually"],
+)
+async def test_one_posting_written_two_ways_is_one_lead(
+    client: httpx.AsyncClient, first_url: str, again: str
+) -> None:
+    await report_adapters(client, *WAVE_1)  # neither Rippling nor Workday
+    first, second = await searches_for(client, "remote", "United States")
+    await filed(client, first, result(first_url))
+
+    await filed(client, second, result(again, "Data Engineer"))
+
+    (lead,) = await leads(client)
+    assert (lead["search_id"], lead["url"], lead["title"]) == (first, first_url, "Data Engineer")
+    assert (await screen(client))[0]["searches"][1]["leads_found"] == 0
+
+
 async def test_postings_of_one_company_are_one_lead_each(api: httpx.AsyncClient) -> None:
     search_id = await a_search(api)
 
@@ -420,6 +453,8 @@ async def test_a_serper_title_fills_in_a_brave_only_lead(api: httpx.AsyncClient)
     search_id = await a_search(api)
     url = "https://apply.workable.com/acme/j/A1B2C3D4E5/"
     await filed(api, search_id, result(url), provider="brave")
+    # Brave's results are URLs only: a title sent with one is not kept
+    await filed(api, search_id, result(url, "Brave's snippet title"), provider="brave")
     assert [lead["title"] for lead in await leads(api)] == [None]
 
     await filed(api, search_id, result(url, "Data Engineer - Acme"), provider="serper")
@@ -427,6 +462,16 @@ async def test_a_serper_title_fills_in_a_brave_only_lead(api: httpx.AsyncClient)
     await filed(api, search_id, result(url, "Retitled"), provider="serper")
 
     assert [lead["title"] for lead in await leads(api)] == ["Data Engineer - Acme"]
+
+
+async def test_a_url_without_its_scheme_is_kept_as_a_link(api: httpx.AsyncClient) -> None:
+    search_id = await a_search(api)
+
+    await filed(api, search_id, result("apply.workable.com/acme/j/A1B2C3D4E5/"))
+
+    assert [lead["url"] for lead in await leads(api)] == [
+        "https://apply.workable.com/acme/j/A1B2C3D4E5/"
+    ]
 
 
 async def test_a_blank_title_is_no_title(api: httpx.AsyncClient) -> None:

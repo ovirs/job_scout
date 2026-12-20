@@ -9,6 +9,9 @@ is classified by the known-ATS registry:
 - a posting on a known ATS that is not supported: recorded as a Lead;
 - anything else, a bare board on an unsupported ATS included: dropped.
 
+A Lead keeps a result's title only from a provider whose terms let it be stored, Serper;
+Brave's results are URLs only, so a title sent with one is ignored.
+
 The limit counts every company Discovery added since the start of the day (UTC, the day
 the daily DAG runs on), across all of the day's Search runs, in the order their results
 arrive. Boards over it are left out, to be found again by a later day's run.
@@ -33,6 +36,9 @@ from job_scout.watchlist import domain as watchlist
 # A Search's recent yield, as the Searches screen shows it
 RECENT = timedelta(days=7)
 
+# The search providers whose result titles a Lead may keep
+TITLED_PROVIDERS = frozenset({"serper"})
+
 
 @dataclass(frozen=True)
 class Result:
@@ -53,13 +59,19 @@ class Filed:
 
 
 async def file_results(
-    session: AsyncSession, *, owner_id: uuid.UUID, search_id: int, results: Sequence[Result]
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    search_id: int,
+    provider: str,
+    results: Sequence[Result],
 ) -> Filed:
     """File a Search run's results, in their ranking order, and record the run as a
     success; the caller commits. Idempotent: submitted again, the same results add nothing
     more. Raises `searches.NoSuchSearch`, filing nothing."""
     await searches.record_success(session, owner_id=owner_id, search_id=search_id)
     await _lock(session, owner_id)
+    titled = provider.lower() in TITLED_PROVIDERS
     supported = await ats_registry.supported(session) or frozenset()
 
     found: list[tuple[Result, ats_registry.Board]] = []
@@ -99,8 +111,8 @@ async def file_results(
                 owner_id=owner_id,
                 board=board,
                 posting_id=board.posting_id,
-                url=result.url.strip(),
-                title=(result.title or "").strip() or None,
+                url=_with_scheme(result.url.strip()),
+                title=((result.title or "").strip() or None) if titled else None,
                 search_id=search_id,
             )
             lead_count += 1
@@ -112,6 +124,12 @@ async def file_results(
         leads=lead_count,
         dropped=dropped,
     )
+
+
+def _with_scheme(url: str) -> str:
+    """The URL as a link opens it: `https://` when it left out its scheme, as the registry
+    reads it then."""
+    return url if "://" in url else "https://" + url
 
 
 async def _room_today(session: AsyncSession, owner_id: uuid.UUID) -> int | None:
