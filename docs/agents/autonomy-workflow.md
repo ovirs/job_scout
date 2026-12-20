@@ -23,7 +23,7 @@ Overrides are allowed only when explicitly requested by the user for a run. Neve
 
 ## Autonomy Modes
 
-Mode labels are persistent and human-set (see `docs/agents/triage-labels.md`). Agents never add or remove mode labels.
+Mode labels are persistent and human-set (see `docs/agents/triage-labels.md`). Agents never add or remove mode labels, with one exception: `/dependabot-sweep` adds `full-send` to the issues it files (see **Dependabot PRs**).
 
 | Mode | Trigger | Terminal action (after review approval + green CI) |
 | --- | --- | --- |
@@ -108,6 +108,18 @@ Escalate immediately and stop when any of these occur:
 1. Swap `agent-working` → `needs-human` on the issue (never touch mode labels).
 2. Post a concise PR comment summarizing: why it escalated, each model's position (if a review deadlock or reviewer conflict), and the exact decision needed from the human.
 3. Call `unwatch_pull_request` (if watching) and stop.
+
+## Dependabot PRs (`/dependabot-sweep`)
+
+Dependabot's weekly version-update PRs are already implemented, so they skip the ticket flow. **The review panel reviews what agents write; CI checks what Dependabot writes.** `/dependabot-sweep` takes each open Dependabot PR to one outcome:
+
+| Outcome | When |
+| --- | --- |
+| Squash-merge (`expectedHeadSha`) | Guards pass, CI green on that head SHA, and the bump is patch/minor, a tooling or type-only major, or a runtime major whose breaking changes do not touch untested code we use |
+| File an issue | CI fails because of the bump. Labels: `dependencies`, the ecosystem label, and `ready-for-agent` + `full-send` when the diagnosis is confident (`needs-triage` only when it is not). The fix is then driven as a normal ticket, with the review panel. |
+| Escalate (`needs-human` on the PR) | A guard fails, the PR bumps GitHub Actions (a tripwire), a runtime major touches untested code, or a failure cannot be attributed |
+
+Guards: the PR and every commit come from Dependabot; only `package.json`, `package-lock.json`, `pyproject.toml` and `uv.lock` change; lockfile sources stay on `registry.npmjs.org` and `pypi.org`. The sweep never runs the review panel, never pushes to a Dependabot branch, and processes PRs one at a time. The full procedure is the skill itself.
 
 ## Optional Post-Handoff Hook
 
