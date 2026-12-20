@@ -8,6 +8,8 @@ Tickets are GitHub issues (use `gh`); specs and the finished architecture map st
 
 The five default triage labels, unchanged. See `docs/agents/triage-labels.md`.
 
+When filing a ticket, read the definition of each label you apply in `docs/agents/triage-labels.md` and include the sections it requires.
+
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

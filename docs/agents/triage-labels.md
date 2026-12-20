@@ -25,6 +25,39 @@ Applied alongside `ready-for-agent` to control how far an autonomous driver take
 
 **Fail-safe default:** A `ready-for-agent` issue carrying neither `full-send` nor `full-stop` is treated as `full-stop`. Never auto-merge without explicit `full-send`.
 
+## Ticket-contract labels (set when filing)
+
+These labels say what a ticket **must contain when it is filed**. Any agent filing a ticket reads the definition of each label it applies and writes the required sections into the ticket body. The labels add no working rules of their own: the sections become part of the ticket's spec, and the ticket is worked like any other under `docs/agents/autonomy-workflow.md`. The one exception is the `blocked-upstream` re-check procedure below, which runs only when the user explicitly asks for it.
+
+Contract labels combine freely with each other, with mode labels and with `dependencies`. For example `blocked-upstream` + `security` + `dependencies` + `full-send`.
+
+### `blocked-upstream`
+
+The work is clear, but it cannot start until a third party ships something (a release, a fix, a removed pin). It is a state label: a `blocked-upstream` ticket is never dispatched (see `autonomy-workflow.md`), and it does not carry `ready-for-agent`.
+
+**Filing requirements.** The body must include:
+
+- **Unblocked when:** the exact upstream event that unblocks the work, plus a command anyone can run to check it. For example: "`@hey-api/shared` no longer pins `cross-spawn` to `7.0.6`. Check: `npm view @hey-api/shared@latest dependencies.cross-spawn`."
+
+**Re-check procedure** (only when the user asks for a re-check of `blocked-upstream` tickets):
+
+1. List them with `gh issue list --state open --label blocked-upstream`.
+2. For each, run the **Unblocked when** check.
+3. If the event has happened, and the ticket also carries `security`, confirm that its **Security floor** would still hold (for example, resolve the lockfile in a scratch checkout and run the floor's verification command). Only then swap `blocked-upstream` → `ready-for-agent` and comment what changed upstream.
+4. Otherwise leave the labels alone and comment `Still blocked as of <YYYY-MM-DD>: <what the check showed>`. If the result is ambiguous, add `needs-human` and say what is unclear.
+
+The re-check never implements the ticket and never touches mode labels.
+
+### `security`
+
+The ticket fixes, or must not undo, a known security advisory.
+
+**Filing requirements.** The body must include:
+
+- **Security floor:** written as an acceptance criterion. It lists each advisory (GHSA id, and the Dependabot alert number if there is one) and the versions that must hold after the change: a minimum (`cross-spawn >= 7.1.1`) or, when the fix was a deliberate downgrade, a maximum (`foo < 3.0.0 until <advisory> lists a fixed 3.x`). It also names the verification command and the expected result, for example "`npm ls cross-spawn --all`: every resolved copy is >= 7.1.1, and `npm audit` reports no advisory listed here".
+
+Because the floor is an acceptance criterion, the implementer must show it holding in the PR evidence, and reviewers check it like any other criterion. A change that can only land by breaking the floor is a contradictory spec and escalates under the autonomy workflow's rules.
+
 ## Workflow lifecycle labels (agent-managed)
 
 At most one lifecycle label should be active on an issue at a time.
