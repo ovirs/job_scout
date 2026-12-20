@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry.models import AdapterReport
-from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS, REGIONAL_HOSTS, KnownAts
+from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS, REGIONAL_HOSTS, UUID, KnownAts
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,13 @@ class Board:
     ats: KnownAts
     ats_board: str
     company_slug: str  # the part of the board that names the company
+    posting_id: str | None = None  # the posting's id on the board, when the URL names one
+
+    @property
+    def company_key(self) -> str:
+        """The company slug as its ATS tells companies apart: lowercased where boards are
+        case-insensitive."""
+        return self.company_slug.lower() if self.ats.lowercase_board else self.company_slug
 
 
 @dataclass(frozen=True)
@@ -35,8 +42,8 @@ class RegionalBoard:
 
 
 def parse(url: str) -> Board | RegionalBoard | None:
-    """The board a URL names, or None when it is on no known ATS. A URL may leave out its
-    scheme."""
+    """The board a URL names, and the posting when it names one, or None when it is on no
+    known ATS. A URL may leave out its scheme."""
     text = url.strip()
     if "://" not in text:
         text = "https://" + text
@@ -55,13 +62,23 @@ def parse(url: str) -> Board | RegionalBoard | None:
             match = shape.pattern.fullmatch(reduced)
             if match is None:
                 continue
-            board = shape.board.format(**match.groupdict())
+            groups = match.groupdict()
+            board = shape.board.format(**groups)
             return Board(
                 ats=ats,
                 ats_board=board.lower() if ats.lowercase_board else board,
-                company_slug=shape.company.format(**match.groupdict()),
+                company_slug=shape.company.format(**groups),
+                posting_id=_posting_id(groups.get("posting")),
             )
     return None
+
+
+def _posting_id(posting: str | None) -> str | None:
+    """A posting's id as one posting always has it: a UUID in lowercase, whatever case the
+    URL wrote it in."""
+    if posting is not None and UUID.fullmatch(posting):
+        return posting.lower()
+    return posting
 
 
 # Words a board's slug often carries besides the company's name

@@ -1,5 +1,6 @@
 """The Searches page in the browser: under Scouting, the Searches that saving Screening Rules
-made, grouped by Target Title, and a failed run shown with its error."""
+made, grouped by Target Title, a failed run shown with its error, and a run whose results
+were filed shown with the companies and Leads it found."""
 
 from collections.abc import Awaitable, Callable
 
@@ -7,6 +8,7 @@ import httpx
 import pytest
 from conftest import set_up_defaults, set_up_provider
 from playwright.async_api import Page, expect
+from test_etl_api import ETL, report_adapters
 from test_searches import ids, report_failure
 
 from job_scout.llm.fake import FakeLlm
@@ -60,3 +62,26 @@ async def test_saved_screening_rules_make_searches_shown_by_target_title(
     await expect(remote).to_contain_text("Failed")
     await expect(remote).to_contain_text("Serper answered 429")
     await expect(remote).to_contain_text("Last run")
+
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await report_adapters(client, "greenhouse")
+        filed = await client.post(
+            "/api/etl/searches/results",
+            json={
+                "search_id": search_id,
+                "provider": "serper",
+                "results": [
+                    {"url": "https://job-boards.greenhouse.io/acme/jobs/1", "title": None},
+                    {"url": "https://apply.workable.com/initech/j/A1B2C3/", "title": "Data"},
+                ],
+            },
+            headers=ETL,
+        )
+        assert filed.status_code == 200
+    await page.reload()
+
+    await expect(remote).to_contain_text("OK")
+    await expect(remote).to_contain_text("1 company added (1 in the last 7 days) · 1 Lead found")
+    await expect(staff.get_by_role("listitem", name="United States")).to_contain_text(
+        "0 companies added (0 in the last 7 days) · 0 Leads found"
+    )

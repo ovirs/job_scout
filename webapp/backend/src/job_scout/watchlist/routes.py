@@ -11,9 +11,9 @@ router = APIRouter(prefix="/api")
 @router.get("/watchlist")
 async def list_watchlist(session: Session, owner: Owner) -> list[WatchlistEntryRead]:
     """The watched companies, removed ones left out, by name."""
-    return [
-        WatchlistEntryRead.of(entry) for entry in await watchlist.entries(session, owner_id=owner)
-    ]
+    entries = await watchlist.entries(session, owner_id=owner)
+    found_by = await watchlist.found_by(session, entries)
+    return [WatchlistEntryRead.of(entry, found_by) for entry in entries]
 
 
 @router.post("/watchlist", status_code=201)
@@ -30,7 +30,7 @@ async def add_to_watchlist(
     except watchlist.Refused as refused:
         raise HTTPException(status_code=422, detail=str(refused)) from refused
     await session.commit()
-    return WatchlistEntryRead.of(entry)
+    return WatchlistEntryRead.of(entry, await watchlist.found_by(session, [entry]))
 
 
 @router.patch("/watchlist/{entry_id}")
@@ -41,7 +41,7 @@ async def rename_watchlist_entry(
     entry = await _entry_or_404(session, owner, entry_id)
     await watchlist.rename(session, entry, body.company_name)
     await session.commit()
-    return WatchlistEntryRead.of(entry)
+    return WatchlistEntryRead.of(entry, await watchlist.found_by(session, [entry]))
 
 
 @router.delete("/watchlist/{entry_id}", status_code=204)

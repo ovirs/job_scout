@@ -598,6 +598,36 @@ export type DefaultsSave = {
 };
 
 /**
+ * DiscoveringSearchRead
+ *
+ * The Search that found an entry Discovery added.
+ */
+export type DiscoveringSearchRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Target Title
+     */
+    target_title: string;
+    /**
+     * Location Word
+     */
+    location_word: string;
+};
+
+/**
+ * DiscoveryOptionsBody
+ */
+export type DiscoveryOptionsBody = {
+    /**
+     * Limit Companies Per Run
+     */
+    limit_companies_per_run: number | null;
+};
+
+/**
  * DocumentSave
  */
 export type DocumentSave = {
@@ -984,6 +1014,52 @@ export type JobPostingRead = {
 };
 
 /**
+ * LeadRead
+ */
+export type LeadRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Label
+     */
+    ats_label: string;
+    /**
+     * Company Name
+     */
+    company_name: string;
+    /**
+     * Posting Id
+     */
+    posting_id: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Search Id
+     */
+    search_id: number;
+    /**
+     * Status
+     */
+    status: 'open' | 'saved' | 'dismissed' | 'expired' | 'superseded';
+    /**
+     * First Seen At
+     */
+    first_seen_at: string;
+};
+
+/**
  * LlmRunFailureRead
  *
  * Why an LLM run failed.
@@ -1365,6 +1441,77 @@ export type SearchRead = {
      * Last Run Error
      */
     last_run_error: string | null;
+    /**
+     * Companies Added
+     */
+    companies_added: number;
+    /**
+     * Companies Added Last 7 Days
+     */
+    companies_added_last_7_days: number;
+    /**
+     * Leads Found
+     */
+    leads_found: number;
+};
+
+/**
+ * SearchResult
+ */
+export type SearchResult = {
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Title
+     */
+    title?: string | null;
+};
+
+/**
+ * SearchResults
+ *
+ * One Search run's raw results, from one search provider, in its ranking order: every
+ * query of the Search, one per search host.
+ */
+export type SearchResults = {
+    /**
+     * Search Id
+     */
+    search_id: number;
+    /**
+     * Provider
+     */
+    provider: string;
+    /**
+     * Results
+     */
+    results: Array<SearchResult>;
+};
+
+/**
+ * SearchResultsFiled
+ *
+ * What the results came to.
+ */
+export type SearchResultsFiled = {
+    /**
+     * Companies Added
+     */
+    companies_added: number;
+    /**
+     * Companies Over Limit
+     */
+    companies_over_limit: number;
+    /**
+     * Leads
+     */
+    leads: number;
+    /**
+     * Dropped
+     */
+    dropped: number;
 };
 
 /**
@@ -1614,6 +1761,11 @@ export type WatchlistEntryRead = {
      * Added At
      */
     added_at: string;
+    discovered_by: DiscoveringSearchRead | null;
+    /**
+     * Discovered At
+     */
+    discovered_at: string | null;
     /**
      * Verified
      */
@@ -3319,6 +3471,65 @@ export type ListSearchesResponses = {
 
 export type ListSearchesResponse = ListSearchesResponses[keyof ListSearchesResponses];
 
+export type GetDiscoveryOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/discovery';
+};
+
+export type GetDiscoveryOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: DiscoveryOptionsBody;
+};
+
+export type GetDiscoveryOptionsResponse = GetDiscoveryOptionsResponses[keyof GetDiscoveryOptionsResponses];
+
+export type SaveDiscoveryOptionsData = {
+    body: DiscoveryOptionsBody;
+    path?: never;
+    query?: never;
+    url: '/api/settings/discovery';
+};
+
+export type SaveDiscoveryOptionsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveDiscoveryOptionsError = SaveDiscoveryOptionsErrors[keyof SaveDiscoveryOptionsErrors];
+
+export type SaveDiscoveryOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: DiscoveryOptionsBody;
+};
+
+export type SaveDiscoveryOptionsResponse = SaveDiscoveryOptionsResponses[keyof SaveDiscoveryOptionsResponses];
+
+export type ListLeadsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/leads';
+};
+
+export type ListLeadsResponses = {
+    /**
+     * Response List Leads
+     *
+     * Successful Response
+     */
+    200: Array<LeadRead>;
+};
+
+export type ListLeadsResponse = ListLeadsResponses[keyof ListLeadsResponses];
+
 export type ReportAdaptersData = {
     body: AdapterReport;
     path?: never;
@@ -3391,6 +3602,31 @@ export type EtlSearchesResponses = {
 };
 
 export type EtlSearchesResponse = EtlSearchesResponses[keyof EtlSearchesResponses];
+
+export type SubmitSearchResultsData = {
+    body: SearchResults;
+    path?: never;
+    query?: never;
+    url: '/api/etl/searches/results';
+};
+
+export type SubmitSearchResultsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SubmitSearchResultsError = SubmitSearchResultsErrors[keyof SubmitSearchResultsErrors];
+
+export type SubmitSearchResultsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchResultsFiled;
+};
+
+export type SubmitSearchResultsResponse = SubmitSearchResultsResponses[keyof SubmitSearchResultsResponses];
 
 export type ReportSearchFailureData = {
     body: SearchFailure;

@@ -3,17 +3,23 @@
 Only a board on a supported ATS can be added. The user adds one by pasting a URL of the
 board or of one of its postings; a manual paste is never checked by Discovery's rejection
 gate. Removing an entry keeps it, and its postings, and pasting it again brings it back.
+
+Discovery adds the boards its Searches find, but never one the Watchlist already holds in
+any state: watched, removed by the user, rejected by Discovery or broken.
 """
 
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS
 from job_scout.job_postings import domain as job_postings
+from job_scout.searches.models import Search
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -85,6 +91,93 @@ async def _supported_board(session: AsyncSession, url: str) -> ats_registry.Boar
             f"Supported: {labels}."
         )
     return board
+
+
+async def held(
+    session: AsyncSession, *, owner_id: uuid.UUID, boards: Iterable[tuple[str, str]]
+) -> set[tuple[str, str]]:
+    """Which of the `(ats, ats_board)` boards the Watchlist holds, in any state."""
+    wanted = list(set(boards))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        select(WatchlistEntry.ats, WatchlistEntry.ats_board).where(
+            WatchlistEntry.owner_id == owner_id,
+            tuple_(WatchlistEntry.ats, WatchlistEntry.ats_board).in_(wanted),
+        )
+    )
+    return {(ats, ats_board) for ats, ats_board in rows}
+
+
+async def add_discovered(
+    session: AsyncSession, *, owner_id: uuid.UUID, board: ats_registry.Board, search_id: int
+) -> bool:
+    """Add the board a Search found, unverified until its first pull, named from its slug;
+    whether it was added, which it is not when the Watchlist already holds it. The caller
+    commits."""
+    now = datetime.now(UTC)
+    added = await session.scalar(
+        insert(WatchlistEntry)
+        .values(
+            owner_id=owner_id,
+            ats=board.ats.name,
+            ats_board=board.ats_board,
+            company_name=ats_registry.company_name(board.company_slug),
+            user_renamed=False,
+            origin="discovery",
+            added_at=now,
+            discovered_by_search_id=search_id,
+            discovered_at=now,
+            verified=False,
+            status="active",
+        )
+        .on_conflict_do_nothing(
+            index_elements=[WatchlistEntry.owner_id, WatchlistEntry.ats, WatchlistEntry.ats_board]
+        )
+        .returning(WatchlistEntry.id)
+    )
+    return added is not None
+
+
+async def discovered_since(session: AsyncSession, *, owner_id: uuid.UUID, since: datetime) -> int:
+    """How many entries Discovery added since then, whatever became of them."""
+    count = await session.scalar(
+        select(func.count()).where(
+            WatchlistEntry.owner_id == owner_id, WatchlistEntry.discovered_at >= since
+        )
+    )
+    return count or 0
+
+
+async def added_by(
+    session: AsyncSession, *, owner_id: uuid.UUID, search_ids: Iterable[int], since: datetime
+) -> dict[int, tuple[int, int]]:
+    """How many entries each of the Searches added, whatever became of them: in all, and
+    since then; by Search id. One that added none is left out."""
+    rows = await session.execute(
+        select(
+            WatchlistEntry.discovered_by_search_id,
+            func.count(),
+            func.count().filter(WatchlistEntry.discovered_at >= since),
+        )
+        .where(
+            WatchlistEntry.owner_id == owner_id,
+            WatchlistEntry.discovered_by_search_id.in_(list(search_ids)),
+        )
+        .group_by(WatchlistEntry.discovered_by_search_id)
+    )
+    return {
+        search_id: (total, recent) for search_id, total, recent in rows if search_id is not None
+    }
+
+
+async def found_by(session: AsyncSession, entries: Iterable[WatchlistEntry]) -> dict[int, Search]:
+    """The Searches that found the entries Discovery added, by Search id."""
+    ids = {entry.discovered_by_search_id for entry in entries} - {None}
+    if not ids:
+        return {}
+    found = await session.scalars(select(Search).where(Search.id.in_(ids)))
+    return {search.id: search for search in found}
 
 
 async def entries(session: AsyncSession, *, owner_id: uuid.UUID) -> list[WatchlistEntry]:

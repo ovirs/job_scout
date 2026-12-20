@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { age } from './age'
 import {
+  getDiscoveryOptionsOptions,
+  getDiscoveryOptionsQueryKey,
   getSetupQueryKey,
   hideModelMutation,
   listDefaultsOptions,
@@ -15,6 +17,7 @@ import {
   refreshModelsMutation,
   removeProviderKeyMutation,
   saveDefaultsMutation,
+  saveDiscoveryOptionsMutation,
   saveProviderKeyMutation,
   saveShowSnapshotsMutation,
   unhideModelMutation,
@@ -42,6 +45,7 @@ export function SettingsPage() {
       <ProvidersSection />
       <ModelsSection />
       <DefaultsSection />
+      <DiscoverySection />
     </section>
   )
 }
@@ -350,6 +354,79 @@ function DefaultItem({ entry, models }: { entry: DefaultRead; models: OfferedMod
         <p className="missing">No models are offered: add a Provider's key, or offer one again.</p>
       )}
     </li>
+  )
+}
+
+function DiscoverySection() {
+  const options = useQuery(getDiscoveryOptionsOptions())
+
+  return (
+    <>
+      <h3>Discovery</h3>
+      <p>
+        Each day Discovery adds the companies its Searches find to your Watchlist, in the order
+        the search providers rank them. A limit spreads a large find over several days, keeping
+        each day's Evaluations bounded: companies over it are added by a later day's run.
+      </p>
+      {options.isPending && <Loading />}
+      {options.isError && <p role="alert">Could not load the Discovery settings.</p>}
+      {options.data && <CompanyLimitForm saved={options.data.limit_companies_per_run} />}
+    </>
+  )
+}
+
+function CompanyLimitForm({ saved }: { saved: number | null }) {
+  const queryClient = useQueryClient()
+  const [limited, setLimited] = useState(saved !== null)
+  const [count, setCount] = useState(String(saved ?? 50))
+  const save = useMutation({
+    ...saveDiscoveryOptionsMutation(),
+    onSuccess: (options) => queryClient.setQueryData(getDiscoveryOptionsQueryKey(), options),
+  })
+  const limit = Number(count)
+  const valid = !limited || (count.trim() !== '' && Number.isInteger(limit) && limit >= 1)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (valid) save.mutate({ body: { limit_companies_per_run: limited ? limit : null } })
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Discovery">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={limited}
+          onChange={(event) => {
+            setLimited(event.target.checked)
+            save.reset()
+          }}
+        />
+        Limit companies added per run
+      </label>
+      <label>
+        Companies per run
+        <input
+          type="number"
+          min={1}
+          step={1}
+          required={limited}
+          disabled={!limited}
+          value={count}
+          onChange={(event) => {
+            setCount(event.target.value)
+            save.reset()
+          }}
+        />
+      </label>
+      <div className="actions">
+        <button type="submit" disabled={!valid || save.isPending} aria-busy={save.isPending}>
+          Save
+        </button>
+        {save.isSuccess && <span className="hint">Saved</span>}
+      </div>
+      {save.isError && <p role="alert">{refusal(save.error) ?? 'Could not save. Try again.'}</p>}
+    </form>
   )
 }
 

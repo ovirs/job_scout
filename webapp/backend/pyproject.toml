@@ -82,9 +82,10 @@ layers = [
     "posting_view | etl_api",
     "notes | cover_letters",
     "clippings | applications",
-    "triage | evaluations | screening_rules",
+    # Discovery files what Searches find into the Watchlist and Leads
+    "triage | evaluations | screening_rules | discovery",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
-    "posting_text | llm_runs | watchlist",
+    "posting_text | llm_runs | watchlist | leads",
     "user_inputs | job_postings | settings | ats_registry | searches",
     "queue : routing : fields : owners : llm.interface : prompts : migrations : db : config",
 ]

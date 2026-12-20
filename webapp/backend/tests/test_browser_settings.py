@@ -1,6 +1,7 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
-returning the app to the setup screen, hiding a model, each step's default model, and the
-recommended Evaluation default kept through setup."""
+returning the app to the setup screen, hiding a model, each step's default model, the
+recommended Evaluation default kept through setup, and Discovery's limit on companies a
+day's run adds."""
 
 import httpx
 import pytest
@@ -105,3 +106,39 @@ async def test_setup_keeps_the_recommended_evaluation_default_and_settings_shows
         ("claude-opus-5-5", None),
         ("claude-opus-5-5", None),
     ]
+
+
+async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Discovery")
+    limited = form.get_by_label("Limit companies added per run")
+    per_run = form.get_by_label("Companies per run")
+    await expect(limited).to_be_checked()
+    await expect(per_run).to_have_value("50")
+
+    await per_run.fill("20")
+    await form.get_by_role("button", name="Save").click()
+    await expect(form).to_contain_text("Saved")
+    await per_run.fill("25")  # an unsaved change is not shown as saved
+    await expect(form).not_to_contain_text("Saved")
+    await per_run.fill("20")
+    await form.get_by_role("button", name="Save").click()
+    await expect(form).to_contain_text("Saved")
+    await page.reload()
+    await expect(per_run).to_have_value("20")
+
+    await limited.uncheck()
+    await expect(per_run).to_be_disabled()
+    await form.get_by_role("button", name="Save").click()
+    await expect(form).to_contain_text("Saved")
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        response = await client.get("/api/settings/discovery")
+    assert response.json() == {"limit_companies_per_run": None}
+    await page.reload()
+    await expect(limited).not_to_be_checked()

@@ -2443,7 +2443,7 @@
     "/api/searches": {
       "get": {
         "summary": "List Searches",
-        "description": "The Searches the Screening Rules make now, grouped by Target Title in the rules'\norder, each with how its last run went.",
+        "description": "The Searches the Screening Rules make now, grouped by Target Title in the rules'\norder, each with how its last run went, the companies it added to the Watchlist (in all\nand in the last 7 days) and the Leads it found.",
         "operationId": "list_searches",
         "responses": {
           "200": {
@@ -2456,6 +2456,85 @@
                   },
                   "type": "array",
                   "title": "Response List Searches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/discovery": {
+      "get": {
+        "summary": "Get Discovery Options",
+        "description": "How Discovery runs: the most companies a day's run adds to the Watchlist, 50 unless\nthe owner set another or none.",
+        "operationId": "get_discovery_options",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryOptionsBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Discovery Options",
+        "description": "Set the most companies a day's Discovery run adds to the Watchlist, or null for no\nlimit. It applies from the next Search run's results.",
+        "operationId": "save_discovery_options",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryOptionsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryOptionsBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/leads": {
+      "get": {
+        "summary": "List Leads",
+        "description": "The Leads Discovery found on unsupported ATSs, newest first.",
+        "operationId": "list_leads",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LeadRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Leads"
                 }
               }
             }
@@ -2575,6 +2654,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EtlSearches"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/etl/searches/results": {
+      "post": {
+        "summary": "Submit Search Results",
+        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed, rejected or\nbroken), while the day's limit on companies added allows; a posting on a known\nunsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.\nRecords the run as a success. Idempotent on retry. 404 for no such Search.",
+        "operationId": "submit_search_results",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchResults"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResultsFiled"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3989,6 +4112,54 @@
         "title": "DefaultsSave",
         "description": "The new default of each step given; a step left out keeps its own."
       },
+      "DiscoveringSearchRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "target_title": {
+            "type": "string",
+            "title": "Target Title"
+          },
+          "location_word": {
+            "type": "string",
+            "title": "Location Word"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_title",
+          "location_word"
+        ],
+        "title": "DiscoveringSearchRead",
+        "description": "The Search that found an entry Discovery added."
+      },
+      "DiscoveryOptionsBody": {
+        "properties": {
+          "limit_companies_per_run": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0,
+                "examples": [
+                  50
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Companies Per Run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit_companies_per_run"
+        ],
+        "title": "DiscoveryOptionsBody"
+      },
       "DocumentSave": {
         "properties": {
           "text": {
@@ -4859,6 +5030,79 @@
         ],
         "title": "JobPostingRead"
       },
+      "LeadRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "ats_label": {
+            "type": "string",
+            "title": "Ats Label"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "posting_id": {
+            "type": "string",
+            "title": "Posting Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "saved",
+              "dismissed",
+              "expired",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ats",
+          "ats_label",
+          "company_name",
+          "posting_id",
+          "url",
+          "title",
+          "search_id",
+          "status",
+          "first_seen_at"
+        ],
+        "title": "LeadRead"
+      },
       "LlmRunFailureRead": {
         "properties": {
           "kind": {
@@ -5516,6 +5760,18 @@
               }
             ],
             "title": "Last Run Error"
+          },
+          "companies_added": {
+            "type": "integer",
+            "title": "Companies Added"
+          },
+          "companies_added_last_7_days": {
+            "type": "integer",
+            "title": "Companies Added Last 7 Days"
+          },
+          "leads_found": {
+            "type": "integer",
+            "title": "Leads Found"
           }
         },
         "type": "object",
@@ -5524,9 +5780,98 @@
           "location_word",
           "last_run_at",
           "last_run_status",
-          "last_run_error"
+          "last_run_error",
+          "companies_added",
+          "companies_added_last_7_days",
+          "leads_found"
         ],
         "title": "SearchRead"
+      },
+      "SearchResult": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "SearchResult"
+      },
+      "SearchResults": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Provider",
+            "examples": [
+              "serper"
+            ]
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "provider",
+          "results"
+        ],
+        "title": "SearchResults",
+        "description": "One Search run's raw results, from one search provider, in its ranking order: every\nquery of the Search, one per search host."
+      },
+      "SearchResultsFiled": {
+        "properties": {
+          "companies_added": {
+            "type": "integer",
+            "title": "Companies Added"
+          },
+          "companies_over_limit": {
+            "type": "integer",
+            "title": "Companies Over Limit"
+          },
+          "leads": {
+            "type": "integer",
+            "title": "Leads"
+          },
+          "dropped": {
+            "type": "integer",
+            "title": "Dropped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "companies_added",
+          "companies_over_limit",
+          "leads",
+          "dropped"
+        ],
+        "title": "SearchResultsFiled",
+        "description": "What the results came to."
       },
       "SearchWordsRunRead": {
         "properties": {
@@ -5916,6 +6261,28 @@
             "format": "date-time",
             "title": "Added At"
           },
+          "discovered_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveringSearchRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discovered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovered At"
+          },
           "verified": {
             "type": "boolean",
             "title": "Verified"
@@ -5940,6 +6307,8 @@
           "user_renamed",
           "origin",
           "added_at",
+          "discovered_by",
+          "discovered_at",
           "verified",
           "status"
         ],

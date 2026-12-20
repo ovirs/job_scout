@@ -5,7 +5,8 @@ import { age } from './age'
 import { Badge } from './Badge'
 import { Loading } from './Waiting'
 
-/** The Searches Discovery runs, made from the Screening Rules, with how each last ran. */
+/** The Searches Discovery runs, made from the Screening Rules, with how each last ran and
+ * what it found. */
 export function SearchesPage() {
   const groups = useQuery(listSearchesOptions())
 
@@ -54,9 +55,19 @@ function SearchItem({ search }: { search: SearchRead }) {
         {search.last_run_status === 'failed' && <Badge tone="bad">Failed</Badge>}
       </span>
       {search.last_run_at !== null && <div className="hint">Last run {age(search.last_run_at)}</div>}
+      <div className="hint">
+        {count(search.companies_added, 'company', 'companies')} added (
+        {search.companies_added_last_7_days} in the last 7 days) ·{' '}
+        {count(search.leads_found, 'Lead', 'Leads')} found
+      </div>
       {search.last_run_status === 'failed' && search.last_run_error !== null && (
         <p className="hint">{search.last_run_error}</p>
       )}
     </li>
   )
+}
+
+/** A count with its noun, singular or plural. */
+function count(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`
 }

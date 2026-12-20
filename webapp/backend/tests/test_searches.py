@@ -86,6 +86,9 @@ async def test_saving_screening_rules_makes_one_search_per_searched_title_and_se
         "last_run_at": None,  # never run
         "last_run_status": None,
         "last_run_error": None,
+        "companies_added": 0,
+        "companies_added_last_7_days": 0,
+        "leads_found": 0,
     }
 
 
