@@ -1,0 +1,497 @@
+"""`discovery`, DAG 1's second task: the ETL runs every active Search on every known ATS search
+host through the search providers whose keys are configured, and submits each run's raw
+results to the webapp, which files them into the Watchlist and Leads."""
+
+import json
+from typing import Any
+
+import httpx2
+import pytest
+from conftest import ETL_TOKEN, Etl
+from pydantic import SecretStr
+
+from job_scout_etl import tasks
+
+ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
+
+STAFF = "Staff Software Engineer"
+SERPER = "google.serper.dev"
+BRAVE = "api.search.brave.com"
+
+
+# The webapp, set up as the user (and, for what the ETL would report, the ETL) would
+
+
+async def searches_for(user: httpx2.AsyncClient, *words: str) -> dict[str, int]:
+    """Searches for Staff Software Engineer with each search word: their ids, by word."""
+    response = await user.post(
+        "/api/screening-rules/versions",
+        json={
+            "target_titles": [{"title": STAFF}],
+            "acceptable_locations": [{"location": "remote in US", "search_words": list(words)}],
+        },
+    )
+    assert response.status_code == 201, response.text
+    etl_view = await user.get("/api/etl/searches", headers=ETL)
+    return {search["location_word"]: search["id"] for search in etl_view.json()["searches"]}
+
+
+async def search_hosts(user: httpx2.AsyncClient) -> list[str]:
+    response = await user.get("/api/etl/searches", headers=ETL)
+    hosts: list[str] = response.json()["search_hosts"]
+    return hosts
+
+
+async def support(user: httpx2.AsyncClient, *ats: str) -> None:
+    """Report adapters for `ats`, as an ETL with those adapters would."""
+    response = await user.post("/api/etl/adapters", json={"adapters": list(ats)}, headers=ETL)
+    assert response.status_code == 200, response.text
+
+
+async def boards(user: httpx2.AsyncClient) -> list[str]:
+    response = await user.get("/api/watchlist")
+    return sorted(entry["ats_board"] for entry in response.json())
+
+
+async def leads(user: httpx2.AsyncClient) -> dict[str, str | None]:
+    """The Leads, as their titles by URL."""
+    response = await user.get("/api/leads")
+    return {lead["url"]: lead["title"] for lead in response.json()}
+
+
+async def last_runs(user: httpx2.AsyncClient) -> dict[str, tuple[str | None, str | None]]:
+    """Each Search's last run, as `(status, error)` by search word."""
+    response = await user.get("/api/searches")
+    return {
+        search["location_word"]: (search["last_run_status"], search["last_run_error"])
+        for group in response.json()
+        for search in group["searches"]
+    }
+
+
+# The search providers, faked
+
+
+def query(word: str, host: str) -> str:
+    return f'"{STAFF}" "{word}" site:{host}'
+
+
+def queries(asked: list[tuple[str, int]]) -> list[str]:
+    """The queries asked, each once, in order."""
+    return list(dict.fromkeys(q for q, _ in asked))
+
+
+def hit(url: str, title: str | None = None) -> dict[str, Any]:
+    return {"url": url, "title": title}
+
+
+# How a fake provider fails one request: answering with this response, or raising this error
+Failure = httpx2.Response | httpx2.TransportError
+
+
+class FakeSearchApi:
+    """A search provider's API: each query's ranked results, served a page at a time; a query
+    given none finds nothing. A test can make a query's next requests fail, and reads which
+    pages of which queries were asked for, and with what key."""
+
+    def __init__(self, etl: Etl, host: str) -> None:
+        self.results: dict[str, list[dict[str, Any]]] = {}
+        self.failures: dict[str, list[Failure]] = {}
+        self.asked: list[tuple[str, int]] = []
+        self.keys: list[str] = []
+        etl.outside.serve(host, self._handle)
+
+    def finds(self, q: str, *hits: dict[str, Any]) -> None:
+        self.results[q] = list(hits)
+
+    def fail(self, q: str, *failures: Failure) -> None:
+        """Fail the query's next requests, one failure each, in order."""
+        self.failures.setdefault(q, []).extend(failures)
+
+    def _handle(self, request: httpx2.Request) -> httpx2.Response:
+        q, page, key = self._read(request)
+        self.asked.append((q, page))
+        self.keys.append(key)
+        if self.failures.get(q):
+            failure = self.failures[q].pop(0)
+            if isinstance(failure, httpx2.TransportError):
+                raise failure
+            return failure
+        return self._answer(request, q, page)
+
+    def _read(self, request: httpx2.Request) -> tuple[str, int, str]:
+        raise NotImplementedError
+
+    def _answer(self, request: httpx2.Request, q: str, page: int) -> httpx2.Response:
+        raise NotImplementedError
+
+
+class FakeSerper(FakeSearchApi):
+    """Serper's search API: `POST /search` with `q`, `num` and `page` (from 1), answering
+    `organic` results with their title and snippet."""
+
+    def __init__(self, etl: Etl) -> None:
+        super().__init__(etl, SERPER)
+
+    def _read(self, request: httpx2.Request) -> tuple[str, int, str]:
+        assert (request.method, request.url.path) == ("POST", "/search")
+        body = json.loads(request.content)
+        return body["q"], body["page"], request.headers["X-API-KEY"]
+
+    def _answer(self, request: httpx2.Request, q: str, page: int) -> httpx2.Response:
+        size = json.loads(request.content)["num"]
+        start = (page - 1) * size
+        organic = [
+            {"title": h["title"] or "", "link": h["url"], "snippet": "never kept", "position": i}
+            for i, h in enumerate(self.results.get(q, [])[start : start + size], start=start + 1)
+        ]
+        return httpx2.Response(200, json={"searchParameters": {"q": q}, "organic": organic})
+
+
+class FakeBrave(FakeSearchApi):
+    """Brave's web search API: `GET /res/v1/web/search` with `q`, `count` and `offset` (the
+    page, from 0), answering `web.results` with their title and description."""
+
+    def __init__(self, etl: Etl) -> None:
+        super().__init__(etl, BRAVE)
+
+    def _read(self, request: httpx2.Request) -> tuple[str, int, str]:
+        assert (request.method, request.url.path) == ("GET", "/res/v1/web/search")
+        return (
+            request.url.params["q"],
+            int(request.url.params["offset"]),
+            request.headers["X-Subscription-Token"],
+        )
+
+    def _answer(self, request: httpx2.Request, q: str, page: int) -> httpx2.Response:
+        count = int(request.url.params["count"])
+        everything = self.results.get(q, [])
+        found = everything[page * count : (page + 1) * count]
+        return httpx2.Response(
+            200,
+            json={
+                "query": {
+                    "original": q,
+                    "more_results_available": (page + 1) * count < len(everything),
+                },
+                "web": {
+                    "results": [
+                        {"title": h["title"] or "A title", "url": h["url"], "description": "x"}
+                        for h in found
+                    ]
+                },
+            },
+        )
+
+
+@pytest.fixture
+def serper(etl: Etl) -> FakeSerper:
+    return FakeSerper(etl)
+
+
+@pytest.fixture
+def brave(etl: Etl) -> FakeBrave:
+    return FakeBrave(etl)
+
+
+def with_keys(etl: Etl, *, serper: str | None = None, brave: str | None = None) -> Etl:
+    etl.settings = etl.settings.model_copy(
+        update={
+            "serper_api_key": None if serper is None else SecretStr(serper),
+            "brave_api_key": None if brave is None else SecretStr(brave),
+        }
+    )
+    return etl
+
+
+async def discover(etl: Etl) -> tasks.Discovered:
+    return await tasks.discovery(etl.settings, transport=etl.transport)
+
+
+# Running the Searches
+
+
+async def test_each_search_runs_on_every_search_host_and_its_results_are_filed(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote")
+    serper.finds(
+        query("remote", "job-boards.greenhouse.io"),
+        hit("https://job-boards.greenhouse.io/acme/jobs/4000001", "Staff Engineer - Acme"),
+    )
+    serper.finds(
+        query("remote", "myworkdayjobs.com"),
+        hit(
+            "https://initech.wd5.myworkdayjobs.com/en-US/careers/job/NYC/Staff-SWE_R-100",
+            "Staff Software Engineer at Initech",
+        ),
+    )
+    with_keys(etl, serper="serper-key")
+
+    discovered = await discover(etl)
+
+    hosts = await search_hosts(user)
+    assert len(hosts) == 9
+    assert queries(serper.asked) == [query("remote", h) for h in hosts]
+    assert set(serper.keys) == {"serper-key"}
+    assert await boards(user) == ["acme"]
+    assert await leads(user) == {
+        "https://initech.wd5.myworkdayjobs.com/en-US/careers/job/NYC/Staff-SWE_R-100": (
+            "Staff Software Engineer at Initech"
+        )
+    }
+    assert await last_runs(user) == {"remote": ("ok", None)}
+    assert discovered == tasks.Discovered(searches=1, failed=0)
+
+
+def workday(n: int) -> dict[str, Any]:
+    """The nth of many postings on Workday, which no adapter supports: each becomes a Lead."""
+    return hit(f"https://acme.wd1.myworkdayjobs.com/Careers/job/NYC/Engineer_R{n:03}", f"Job {n}")
+
+
+def greenhouse(n: int) -> dict[str, Any]:
+    return hit(f"https://job-boards.greenhouse.io/acme/jobs/{4000000 + n}", f"Greenhouse job {n}")
+
+
+def submitted(etl: Etl) -> list[dict[str, Any]]:
+    """The Search results the ETL submitted to the webapp, one body per run, in order."""
+    return [
+        json.loads(request.content)
+        for request in etl.webapp.requests
+        if request.url.path == "/api/etl/searches/results"
+    ]
+
+
+async def test_serper_is_read_up_to_six_pages_of_ten_results(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await searches_for(user, "remote", "New York")
+    serper.finds(query("remote", "myworkdayjobs.com"), *[workday(n) for n in range(75)])
+    serper.finds(query("New York", "myworkdayjobs.com"), *[workday(n) for n in range(100, 113)])
+    with_keys(etl, serper="serper-key")
+
+    await discover(etl)
+
+    pages = [page for q, page in serper.asked if q == query("remote", "myworkdayjobs.com")]
+    assert pages == [1, 2, 3, 4, 5, 6]
+    pages = [page for q, page in serper.asked if q == query("New York", "myworkdayjobs.com")]
+    assert pages == [1, 2]  # the second is the last: it holds only 3
+    remote, new_york = submitted(etl)
+    assert [r["url"] for r in remote["results"]] == [workday(n)["url"] for n in range(60)]
+    assert [r["url"] for r in new_york["results"]] == [workday(n)["url"] for n in range(100, 113)]
+    assert len(await leads(user)) == 73
+
+
+async def test_an_empty_first_page_from_serper_is_asked_for_again(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote")
+    q = query("remote", "job-boards.greenhouse.io")
+    serper.finds(q, greenhouse(1))
+    serper.fail(q, httpx2.Response(200, json={"organic": []}))
+    with_keys(etl, serper="serper-key")
+
+    await discover(etl)
+
+    assert [page for asked, page in serper.asked if asked == q] == [1, 1]
+    assert await boards(user) == ["acme"]
+
+
+async def test_each_run_submits_urls_and_serper_titles_only_in_ranking_order(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    ids = await searches_for(user, "remote")
+    serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1), greenhouse(2))
+    # The same posting again, on a later page of another host's query: submitted once
+    serper.finds(query("remote", "jobs.lever.co"), greenhouse(3), greenhouse(1))
+    with_keys(etl, serper="serper-key")
+
+    await discover(etl)
+
+    assert submitted(etl) == [
+        {
+            "search_id": ids["remote"],
+            "provider": "serper",
+            "results": [
+                {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
+                {"url": greenhouse(2)["url"], "title": "Greenhouse job 2"},
+                {"url": greenhouse(3)["url"], "title": "Greenhouse job 3"},
+            ],
+        }
+    ]
+
+
+async def test_brave_runs_whenever_its_key_is_configured_and_keeps_urls_only(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
+) -> None:
+    ids = await searches_for(user, "remote")
+    both = workday(1)
+    serper.finds(query("remote", "myworkdayjobs.com"), both)
+    brave.finds(query("remote", "myworkdayjobs.com"), workday(2), both)
+    with_keys(etl, serper="serper-key", brave="brave-key")
+
+    await discover(etl)
+
+    hosts = await search_hosts(user)
+    assert queries(brave.asked) == [query("remote", h) for h in hosts]
+    assert set(brave.keys) == {"brave-key"}
+    serper_run, brave_run = submitted(etl)
+    assert (serper_run["search_id"], serper_run["provider"]) == (ids["remote"], "serper")
+    assert brave_run == {
+        "search_id": ids["remote"],
+        "provider": "brave",
+        "results": [{"url": workday(2)["url"], "title": None}, {"url": both["url"], "title": None}],
+    }
+    assert await leads(user) == {both["url"]: "Job 1", workday(2)["url"]: None}
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_brave_runs_alone_and_is_read_up_to_three_pages_of_twenty(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
+) -> None:
+    await searches_for(user, "remote")
+    brave.finds(query("remote", "myworkdayjobs.com"), *[workday(n) for n in range(75)])
+    with_keys(etl, brave="brave-key")
+
+    await discover(etl)
+
+    pages = [page for q, page in brave.asked if q == query("remote", "myworkdayjobs.com")]
+    assert pages == [0, 1, 2]
+    (run,) = submitted(etl)
+    assert run["provider"] == "brave"
+    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(60)]
+    assert all(r["title"] is None for r in run["results"])
+
+
+async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await support(user, "greenhouse", "lever")
+    ids = await searches_for(user, "remote", "New York")
+    serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1))
+    serper.fail(
+        query("remote", "jobs.ashbyhq.com"),
+        httpx2.Response(400, json={"message": "Not enough credits", "statusCode": 400}),
+    )
+    serper.finds(
+        query("New York", "jobs.lever.co"),
+        hit("https://jobs.lever.co/initech/0b4f6d3e-1111-2222-3333-444455556666"),
+    )
+    with_keys(etl, serper="serper-key")
+
+    discovered = await discover(etl)
+
+    runs = await last_runs(user)
+    assert runs["New York"] == ("ok", None)
+    status, error = runs["remote"]
+    assert status == "failed"
+    assert error is not None
+    assert error.startswith("Serper answered 400: ")
+    assert "Not enough credits" in error
+    assert error.endswith("(on jobs.ashbyhq.com)")
+    assert "serper-key" not in error
+    # The failed run stopped at the failing host; what it found before then is still filed
+    remote = [q for q in queries(serper.asked) if '"remote"' in q]
+    assert remote[-1] == query("remote", "jobs.ashbyhq.com")
+    assert len(queries(serper.asked)) == len(remote) + 9
+    assert [run["search_id"] for run in submitted(etl)] == [ids["remote"], ids["New York"]]
+    assert await boards(user) == ["acme", "initech"]
+    assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_both_runs(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
+) -> None:
+    await searches_for(user, "remote")
+    serper.fail(query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, text="bad key"))
+    brave.finds(query("remote", "myworkdayjobs.com"), workday(1))
+    with_keys(etl, serper="serper-key", brave="brave-key")
+
+    await discover(etl)
+
+    # Brave's results are filed, and Serper's failure, though it came first, is the Search's
+    # last run
+    assert [run["provider"] for run in submitted(etl)] == ["brave"]
+    assert await leads(user) == {workday(1)["url"]: None}
+    assert await last_runs(user) == {
+        "remote": ("failed", "Serper answered 403: bad key (on job-boards.greenhouse.io)")
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx2.Response(429, json={"message": "Too many requests"}),
+        httpx2.Response(503, text="Service Unavailable"),
+        httpx2.ConnectError("Connection refused"),
+        httpx2.ReadTimeout("Timed out"),
+    ],
+    ids=["429", "503", "connection-refused", "timeout"],
+)
+async def test_a_query_the_provider_could_not_answer_is_retried(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, failure: Failure
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote")
+    q = query("remote", "job-boards.greenhouse.io")
+    serper.finds(q, greenhouse(1))
+    serper.fail(q, failure, failure)
+
+    await discover(with_keys(etl, serper="serper-key"))
+
+    assert [page for asked, page in serper.asked if asked == q] == [1, 1, 1]
+    assert await boards(user) == ["acme"]
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_search(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await searches_for(user, "remote")
+    q = query("remote", "job-boards.greenhouse.io")
+    serper.fail(q, *[httpx2.ConnectError("Connection refused")] * 3)
+
+    discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    assert [page for asked, page in serper.asked if asked == q] == [1, 1, 1]
+    assert await last_runs(user) == {
+        "remote": (
+            "failed",
+            "Serper could not be reached: ConnectError (on job-boards.greenhouse.io)",
+        )
+    }
+    assert discovered == tasks.Discovered(searches=1, failed=1)
+
+
+async def test_with_no_provider_configured_every_search_is_reported_failed(
+    etl: Etl, user: httpx2.AsyncClient
+) -> None:
+    await searches_for(user, "remote", "New York")
+
+    discovered = await discover(etl)
+
+    error = (
+        "No search provider is configured: set SERPER_API_KEY, BRAVE_API_KEY or both for the ETL"
+    )
+    assert await last_runs(user) == {"remote": ("failed", error), "New York": ("failed", error)}
+    assert etl.outside.requests == []
+    assert discovered == tasks.Discovered(searches=2, failed=2)
+
+
+async def test_with_no_searches_nothing_is_searched(etl: Etl, serper: FakeSerper) -> None:
+    discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    assert serper.asked == []
+    assert discovered == tasks.Discovered(searches=0, failed=0)
+
+
+async def test_a_double_quote_in_a_search_term_is_left_out_of_its_query(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await searches_for(user, 'New "York"')
+
+    await discover(with_keys(etl, serper="serper-key"))
+
+    assert queries(serper.asked)[0] == f'"{STAFF}" "New York" site:job-boards.greenhouse.io'

@@ -20,12 +20,14 @@ def test_the_dags_import_without_errors(dag_bag: DagBag) -> None:
     assert set(dag_bag.dag_ids) == {"daily"}
 
 
-def test_the_daily_dag_starts_by_reporting_the_adapters(dag_bag: DagBag) -> None:
+def test_the_daily_dag_reports_the_adapters_then_runs_discovery(dag_bag: DagBag) -> None:
     daily = dag_bag.dags["daily"]
 
-    # Each task by its upstream tasks; `report_adapters` comes first
+    # Each task by its upstream tasks: `report_adapters` comes first, then `discovery`, which
+    # the board pulls will follow
     assert {task.task_id: task.upstream_task_ids for task in daily.tasks} == {
         "report_adapters": set(),
+        "discovery": {"report_adapters"},
     }
 
 
