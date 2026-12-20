@@ -18,6 +18,8 @@ Edit the "Label in our tracker" column to match whatever vocabulary you actually
 
 Applied alongside `ready-for-agent` to control how far an autonomous driver takes a ticket. Agents never add or remove mode labels.
 
+**One exception, approved by the user:** when `/dependabot-sweep` files an issue for a Dependabot PR whose CI fails because of the bump, and it can name the cause and the fix, it adds `full-send` with `ready-for-agent`. It never adds `full-send` anywhere else, and never removes a mode label.
+
 | Label | Meaning |
 | --- | --- |
 | `full-send` | Implement, run cross-provider review loop, verify green CI, rebase & squash-merge |
