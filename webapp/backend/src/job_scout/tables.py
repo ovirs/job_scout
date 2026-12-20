@@ -10,9 +10,11 @@ from job_scout.applications import models as applications  # noqa: F401
 from job_scout.ats_registry import models as ats_registry  # noqa: F401
 from job_scout.clippings import models as clippings  # noqa: F401
 from job_scout.cover_letters import models as cover_letters  # noqa: F401
+from job_scout.discovery import models as discovery  # noqa: F401
 from job_scout.etl_api import models as etl_api  # noqa: F401
 from job_scout.evaluations import models as evaluations  # noqa: F401
 from job_scout.job_postings import models as job_postings  # noqa: F401
+from job_scout.leads import models as leads  # noqa: F401
 from job_scout.notes import models as notes  # noqa: F401
 from job_scout.posting_view import models as posting_view  # noqa: F401
 from job_scout.screening_rules import models as screening_rules  # noqa: F401

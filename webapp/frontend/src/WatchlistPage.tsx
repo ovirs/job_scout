@@ -148,8 +148,10 @@ function WatchlistItem({ entry }: { entry: WatchlistEntryRead }) {
         {entry.status === 'active' && !entry.verified && <Badge tone="warn">Not pulled yet</Badge>}
       </span>
       <div className="hint">
-        {entry.ats_board} · {entry.origin === 'manual' ? 'added by you' : 'found by discovery'}{' '}
-        {age(entry.added_at)}
+        {entry.ats_board} · {entry.origin === 'manual' ? 'added by you' : 'found by discovery'}
+        {entry.discovered_by &&
+          ` (${entry.discovered_by.target_title} · ${entry.discovered_by.location_word})`}{' '}
+        {age(entry.discovered_at ?? entry.added_at)}
       </div>
       <div className="actions">
         <button type="button" onClick={() => setEditedName(entry.company_name)}>

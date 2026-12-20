@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlSearchesData, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchesData, ListSearchesResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
+import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlSearchesData, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDiscoveryOptionsData, GetDiscoveryOptionsResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListLeadsData, ListLeadsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchesData, ListSearchesResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDiscoveryOptionsData, SaveDiscoveryOptionsErrors, SaveDiscoveryOptionsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, SubmitSearchResultsData, SubmitSearchResultsErrors, SubmitSearchResultsResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -618,9 +618,40 @@ export const renameWatchlistEntry = <ThrowOnError extends boolean = false>(optio
  * List Searches
  *
  * The Searches the Screening Rules make now, grouped by Target Title in the rules'
- * order, each with how its last run went.
+ * order, each with how its last run went, the companies it added to the Watchlist (in all
+ * and in the last 7 days) and the Leads it found.
  */
 export const listSearches = <ThrowOnError extends boolean = false>(options?: Options<ListSearchesData, ThrowOnError>): RequestResult<ListSearchesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSearchesResponses, unknown, ThrowOnError>({ url: '/api/searches', ...options });
+
+/**
+ * Get Discovery Options
+ *
+ * How Discovery runs: the most companies a day's run adds to the Watchlist, 50 unless
+ * the owner set another or none.
+ */
+export const getDiscoveryOptions = <ThrowOnError extends boolean = false>(options?: Options<GetDiscoveryOptionsData, ThrowOnError>): RequestResult<GetDiscoveryOptionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetDiscoveryOptionsResponses, unknown, ThrowOnError>({ url: '/api/settings/discovery', ...options });
+
+/**
+ * Save Discovery Options
+ *
+ * Set the most companies a day's Discovery run adds to the Watchlist, or null for no
+ * limit. It applies from the next Search run's results.
+ */
+export const saveDiscoveryOptions = <ThrowOnError extends boolean = false>(options: Options<SaveDiscoveryOptionsData, ThrowOnError>): RequestResult<SaveDiscoveryOptionsResponses, SaveDiscoveryOptionsErrors, ThrowOnError> => (options.client ?? client).put<SaveDiscoveryOptionsResponses, SaveDiscoveryOptionsErrors, ThrowOnError>({
+    url: '/api/settings/discovery',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Leads
+ *
+ * The Leads Discovery found on unsupported ATSs, newest first.
+ */
+export const listLeads = <ThrowOnError extends boolean = false>(options?: Options<ListLeadsData, ThrowOnError>): RequestResult<ListLeadsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListLeadsResponses, unknown, ThrowOnError>({ url: '/api/leads', ...options });
 
 /**
  * Report Adapters
@@ -661,6 +692,26 @@ export const etlSearches = <ThrowOnError extends boolean = false>(options?: Opti
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/etl/searches',
     ...options
+});
+
+/**
+ * Submit Search Results
+ *
+ * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
+ * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
+ * unverified (unless the Watchlist already holds it, watched, removed, rejected or
+ * broken), while the day's limit on companies added allows; a posting on a known
+ * unsupported ATS becomes a Lead; anything else is dropped. Records the run as a success.
+ * Idempotent on retry. 404 for no such Search.
+ */
+export const submitSearchResults = <ThrowOnError extends boolean = false>(options: Options<SubmitSearchResultsData, ThrowOnError>): RequestResult<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError> => (options.client ?? client).post<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/etl/searches/results',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

@@ -4,6 +4,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from job_scout.ats_registry.registry import BY_NAME
+from job_scout.searches.models import Search
 from job_scout.watchlist.models import Origin, Status, WatchlistEntry
 
 
@@ -15,6 +16,14 @@ class WatchlistRename(BaseModel):
     company_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class DiscoveringSearchRead(BaseModel):
+    """The Search that found an entry Discovery added."""
+
+    id: int
+    target_title: str
+    location_word: str
+
+
 class WatchlistEntryRead(BaseModel):
     id: int
     ats: str
@@ -24,11 +33,20 @@ class WatchlistEntryRead(BaseModel):
     user_renamed: bool
     origin: Origin
     added_at: datetime
+    # The Search that found it, and when; null unless Discovery added it
+    discovered_by: DiscoveringSearchRead | None
+    discovered_at: datetime | None
     verified: bool
     status: Status
 
     @classmethod
-    def of(cls, entry: WatchlistEntry) -> "WatchlistEntryRead":
+    def of(cls, entry: WatchlistEntry, found_by: dict[int, Search]) -> "WatchlistEntryRead":
+        """The entry; `found_by` holds the Search that found it, by id, if one did."""
+        search = (
+            None
+            if entry.discovered_by_search_id is None
+            else found_by.get(entry.discovered_by_search_id)
+        )
         return cls(
             id=entry.id,
             ats=entry.ats,
@@ -38,6 +56,12 @@ class WatchlistEntryRead(BaseModel):
             user_renamed=entry.user_renamed,
             origin=entry.origin,
             added_at=entry.added_at,
+            discovered_by=None
+            if search is None
+            else DiscoveringSearchRead(
+                id=search.id, target_title=search.target_title, location_word=search.location_word
+            ),
+            discovered_at=entry.discovered_at,
             verified=entry.verified,
             status=entry.status,
         )

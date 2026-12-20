@@ -27,6 +27,7 @@ ETL_CALLS = [
     ("GET", "/api/etl/watchlist", None),
     ("GET", "/api/etl/searches", None),
     ("POST", "/api/etl/searches/failures", {"search_id": 1, "error": "Timed out"}),
+    ("POST", "/api/etl/searches/results", {"search_id": 1, "provider": "serper", "results": []}),
 ]
 
 

@@ -10,16 +10,17 @@ from job_scout.applications.routes import router as applications
 from job_scout.clippings.routes import router as clippings
 from job_scout.config import Settings
 from job_scout.cover_letters.routes import router as cover_letters
+from job_scout.discovery.routes import router as discovery
 from job_scout.etl_api.routes import router as etl_api
 from job_scout.evaluations.routes import router as evaluations
 from job_scout.job_postings.routes import router as job_postings
+from job_scout.leads.routes import router as leads
 from job_scout.llm.interface import ModelLister
 from job_scout.llm.providers import ProviderModelLister
 from job_scout.notes.routes import router as notes
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import open_runtime
 from job_scout.screening_rules.routes import router as screening_rules
-from job_scout.searches.routes import router as searches
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
 from job_scout.watchlist.routes import router as watchlist
@@ -37,7 +38,8 @@ ROUTERS = [
     screening_rules,
     settings_routes,
     watchlist,
-    searches,
+    discovery,  # the Searches screen, and Discovery's Setting
+    leads,
     etl_api,  # what the ETL calls, with its service credential
 ]
 

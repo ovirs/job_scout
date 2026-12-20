@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import String, UniqueConstraint, func
+from sqlalchemy import ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -30,6 +30,12 @@ class WatchlistEntry(Base):
     user_renamed: Mapped[bool] = mapped_column(default=False)
     origin: Mapped[Origin] = mapped_column(String)
     added_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # The Search that found it, and when, if Discovery added it; a Search the Screening
+    # Rules dropped is only soft-deleted, so it still resolves
+    discovered_by_search_id: Mapped[int | None] = mapped_column(
+        ForeignKey("searches.id"), index=True
+    )
+    discovered_at: Mapped[datetime | None]
     verified: Mapped[bool] = mapped_column(default=False)  # once a pull has succeeded
     status: Mapped[Status] = mapped_column(String, default="active")
     deleted_at: Mapped[datetime | None]

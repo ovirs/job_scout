@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.ats_registry.registry import SEARCH_HOSTS
+from job_scout.discovery import domain as discovery
 from job_scout.etl_api import domain as etl_api
 from job_scout.etl_api.schemas import (
     AdapterReport,
@@ -16,6 +17,8 @@ from job_scout.etl_api.schemas import (
     EtlSearches,
     EtlWatchlistEntry,
     SearchFailure,
+    SearchResults,
+    SearchResultsFiled,
     SupportedAts,
 )
 from job_scout.routing import Owner, Session
@@ -72,6 +75,26 @@ async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
     return EtlSearches(
         searches=[EtlSearch.of(search) for search in active], search_hosts=list(SEARCH_HOSTS)
     )
+
+
+@router.post("/searches/results")
+async def submit_search_results(
+    body: SearchResults, session: Session, owner: Owner
+) -> SearchResultsFiled:
+    """Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
+    is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
+    unverified (unless the Watchlist already holds it, watched, removed, rejected or
+    broken), while the day's limit on companies added allows; a posting on a known
+    unsupported ATS becomes a Lead; anything else is dropped. Records the run as a success.
+    Idempotent on retry. 404 for no such Search."""
+    try:
+        filed = await discovery.file_results(
+            session, owner_id=owner, search_id=body.search_id, results=body.to_file()
+        )
+    except searches.NoSuchSearch:
+        raise HTTPException(status_code=404, detail="No such Search") from None
+    await session.commit()
+    return SearchResultsFiled.of(filed)
 
 
 @router.post("/searches/failures", status_code=204)
