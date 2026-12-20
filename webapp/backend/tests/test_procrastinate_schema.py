@@ -33,7 +33,8 @@ CATALOG = {
     "enums": """
         SELECT t.typname, array_agg(e.enumlabel ORDER BY e.enumsortorder)
         FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
-        WHERE t.typname LIKE 'procrastinate%'
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public' AND t.typname LIKE 'procrastinate%'
         GROUP BY t.typname ORDER BY t.typname
     """,
     "composite types": """
@@ -41,7 +42,8 @@ CATALOG = {
                array_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
                          ORDER BY a.attnum)
         FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
-        WHERE c.relkind = 'c' AND c.relname LIKE 'procrastinate%'
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'c' AND c.relname LIKE 'procrastinate%'
               AND a.attnum > 0 AND NOT a.attisdropped
         GROUP BY c.relname ORDER BY c.relname
     """,
@@ -120,3 +122,18 @@ def test_downgrading_past_the_upgrade_restores_procrastinate_3_10_and_upgrading_
 
     migrations.upgrade(settings.database_url)
     assert procrastinate_schema(settings.database_url) == before
+
+
+def test_downgrading_past_the_upgrade_is_refused_while_a_job_has_a_mutex_lock(
+    settings: Settings,
+) -> None:
+    # 3.10 has no lock_mode: dropping it would lose that this job's lock is a mutex
+    with psycopg.connect(settings.database_url) as conn:
+        job = conn.execute(
+            "INSERT INTO procrastinate_jobs (queue_name, task_name, lock, lock_mode, args)"
+            " VALUES ('default', 'a_task', 'a_lock', 'mutex', '{}') RETURNING id"
+        ).fetchone()
+    assert job is not None
+
+    with pytest.raises(RuntimeError, match=rf"\[{job[0]}\]"):
+        migrations.downgrade(settings.database_url, "0022")
