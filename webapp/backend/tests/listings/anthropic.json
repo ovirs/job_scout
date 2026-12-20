@@ -12,6 +12,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": true
+        },
         "batch": {
           "supported": true
         },
@@ -67,6 +70,9 @@
           "supported": true,
           "types": {
             "adaptive": {
+              "supported": true
+            },
+            "between_tools": {
               "supported": true
             },
             "disabled": {
@@ -91,6 +97,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": true
+        },
         "batch": {
           "supported": true
         },
@@ -146,6 +155,9 @@
           "supported": true,
           "types": {
             "adaptive": {
+              "supported": true
+            },
+            "between_tools": {
               "supported": true
             },
             "disabled": {
@@ -170,6 +182,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": false
+        },
         "batch": {
           "supported": true
         },
@@ -226,6 +241,9 @@
           "types": {
             "adaptive": {
               "supported": true
+            },
+            "between_tools": {
+              "supported": false
             },
             "disabled": {
               "supported": true
@@ -249,6 +267,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": false
+        },
         "batch": {
           "supported": true
         },
@@ -305,6 +326,9 @@
           "types": {
             "adaptive": {
               "supported": true
+            },
+            "between_tools": {
+              "supported": false
             },
             "disabled": {
               "supported": true
@@ -328,6 +352,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": false
+        },
         "batch": {
           "supported": true
         },
@@ -384,6 +411,9 @@
           "types": {
             "adaptive": {
               "supported": true
+            },
+            "between_tools": {
+              "supported": false
             },
             "disabled": {
               "supported": true
@@ -407,6 +437,9 @@
       "max_input_tokens": 200000,
       "max_tokens": 64000,
       "capabilities": {
+        "async_tools": {
+          "supported": false
+        },
         "batch": {
           "supported": true
         },
@@ -463,6 +496,9 @@
           "types": {
             "adaptive": {
               "supported": true
+            },
+            "between_tools": {
+              "supported": false
             },
             "disabled": {
               "supported": true
