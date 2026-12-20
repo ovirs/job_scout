@@ -13,4 +13,12 @@ FROM caddy:2-alpine
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 
+# Run Caddy as an unprivileged user, not root. It may write only its own state, under
+# /config and /data; the site files and the Caddyfile stay root-owned. Port 5173 is above
+# 1024, so binding it needs no extra capability.
+RUN addgroup -S -g 10001 app \
+    && adduser -S -D -H -u 10001 -G app -h /data app \
+    && chown -R app:app /config /data
+USER app
+
 EXPOSE 5173
