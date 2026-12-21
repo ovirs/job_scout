@@ -58,6 +58,9 @@ async def ingest_snapshot(
     if pulls.already_stored(entry, pull_id):
         return Ingested(stored=Stored(new=0, changed=0, unchanged=0, reopened=0), closed=0)
     before = await job_postings.lock_board(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    # The postings of the first pull of a company found during its ATS's First Run belong to
+    # that First Run, however late their work runs
+    in_first_run = entry.in_first_run and pulls.first_snapshot(entry)
     await pulls.record_success(session, entry, pull_id=pull_id, board_name=board_name, now=now)
     open_before = [posting for posting in before if posting.closed_at is None]
     stored = job_postings.store_pulled(
@@ -69,6 +72,7 @@ async def ingest_snapshot(
         ats_board=ats_board,
         company=entry.company_name,
         now=now,
+        in_first_run=in_first_run,
     )
     contained = {posting.ats_posting_id for posting in postings}
     missing = [posting for posting in open_before if posting.ats_posting_id not in contained]

@@ -142,6 +142,8 @@ export type ApplicationStateSet = {
     state: 'preparing' | 'applied' | 'screen_call' | 'interview_loop' | 'offer' | 'accepted' | 'rejected' | 'withdrawn' | 'no_response';
 };
 
+export type CallStep = Step | 'screening' | 'board_check';
+
 /**
  * CheckedFlag
  */
@@ -1113,6 +1115,22 @@ export type LlmRunStart = {
 };
 
 /**
+ * LlmUsageRead
+ *
+ * This calendar month's tokens in UTC, from its start, per Provider, model and step.
+ */
+export type LlmUsageRead = {
+    /**
+     * Since
+     */
+    since: string;
+    /**
+     * Tokens
+     */
+    tokens: Array<TokensUsedRead>;
+};
+
+/**
  * ModelChoiceBody
  *
  * A Provider's model, and its effort level in the Provider's own names; a null effort
@@ -1781,6 +1799,41 @@ export type Technology = {
      * Alternative Group
      */
     alternative_group: number | null;
+};
+
+/**
+ * TokensUsedRead
+ *
+ * The tokens one Provider's model used for one step this month, and in how many calls.
+ * `cache_write_tokens` is null when the Provider reports none, as OpenAI and Gemini do.
+ */
+export type TokensUsedRead = {
+    provider: Provider;
+    /**
+     * Model
+     */
+    model: string;
+    step: CallStep;
+    /**
+     * Calls
+     */
+    calls: number;
+    /**
+     * Input Tokens
+     */
+    input_tokens: number;
+    /**
+     * Cache Read Tokens
+     */
+    cache_read_tokens: number;
+    /**
+     * Cache Write Tokens
+     */
+    cache_write_tokens: number | null;
+    /**
+     * Output Tokens
+     */
+    output_tokens: number;
 };
 
 /**
@@ -3507,6 +3560,22 @@ export type SaveDefaultsResponses = {
 };
 
 export type SaveDefaultsResponse = SaveDefaultsResponses[keyof SaveDefaultsResponses];
+
+export type GetLlmUsageData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/llm-usage';
+};
+
+export type GetLlmUsageResponses = {
+    /**
+     * Successful Response
+     */
+    200: LlmUsageRead;
+};
+
+export type GetLlmUsageResponse = GetLlmUsageResponses[keyof GetLlmUsageResponses];
 
 export type ListSearchProvidersData = {
     body?: never;

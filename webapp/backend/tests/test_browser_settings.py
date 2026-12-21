@@ -1,15 +1,18 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
 recommended Evaluation default kept through setup, a Search Provider's key added, refused and
-removed, and Discovery's limit on companies a day's run adds."""
+removed, Discovery's limit on companies a day's run adds, and this month's LLM tokens."""
 
 import httpx
 import httpx2
+import psycopg
 import pytest
 from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, expect
 
+from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
+from job_scout.owners import LOCAL_USER_ID
 
 pytestmark = pytest.mark.browser
 
@@ -196,3 +199,34 @@ async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(
     assert response.json() == {"limit_companies_per_run": None}
     await page.reload()
     await expect(limited).not_to_be_checked()
+
+
+async def test_this_months_llm_tokens_are_shown_per_provider_model_and_step(
+    page: Page, api_url: str, settings: Settings
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+    await page.goto("/#/settings")
+    await expect(page.get_by_text("No LLM calls yet this month.")).to_be_visible()
+
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "INSERT INTO llm_calls (owner_id, provider, model, step, called_at, outcome,"
+            " automatic, first_run, input_tokens, cache_read_tokens, cache_write_tokens,"
+            " output_tokens) VALUES"
+            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'evaluation', now(), 'ok', false, false,"
+            " 1200, 30000, 400, 500),"
+            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'evaluation', now(), 'malformed', false,"
+            " false, 1000, 0, 0, 700),"
+            " (%(owner)s, 'openai', 'gpt-5', 'extraction', now(), 'ok', false, false,"
+            " 800, 0, null, 90)",
+            {"owner": LOCAL_USER_ID},
+        )
+    await page.reload()
+
+    table = page.get_by_role("table", name="Tokens used this month")
+    rows = table.get_by_role("row")
+    await expect(rows).to_have_count(3)
+    await expect(rows.nth(1)).to_have_text("Anthropicclaude-opus-5-5Evaluation22,20030,0004001,200")
+    await expect(rows.nth(2)).to_have_text("OpenAIgpt-5Extraction18000–90")

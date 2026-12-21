@@ -18,6 +18,7 @@ from job_scout.job_postings.routes import router as job_postings
 from job_scout.leads.routes import router as leads
 from job_scout.llm.interface import ModelLister
 from job_scout.llm.providers import ProviderModelLister
+from job_scout.llm_usage.routes import router as llm_usage
 from job_scout.notes.routes import router as notes
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import open_runtime
@@ -39,6 +40,7 @@ ROUTERS = [
     user_inputs,
     screening_rules,
     settings_routes,
+    llm_usage,  # what the LLM calls used, shown in Settings
     search_providers,
     watchlist,
     discovery,  # the Searches screen, and Discovery's Setting

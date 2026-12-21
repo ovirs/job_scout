@@ -15,6 +15,7 @@ from job_scout.etl_api import models as etl_api  # noqa: F401
 from job_scout.evaluations import models as evaluations  # noqa: F401
 from job_scout.job_postings import models as job_postings  # noqa: F401
 from job_scout.leads import models as leads  # noqa: F401
+from job_scout.llm_usage import models as llm_usage  # noqa: F401
 from job_scout.notes import models as notes  # noqa: F401
 from job_scout.posting_view import models as posting_view  # noqa: F401
 from job_scout.screening_rules import models as screening_rules  # noqa: F401

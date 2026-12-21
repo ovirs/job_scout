@@ -38,9 +38,4 @@ def check(outcome: Outcome[LocationSearchWords]) -> Outcome[LocationSearchWords]
         if words
         else Failure("malformed", "The answer held no search word")
     )
-    return Outcome(
-        result=checked,
-        provider=outcome.provider,
-        model=outcome.model,
-        prompt_version=outcome.prompt_version,
-    )
+    return outcome.with_result(checked)

@@ -9,7 +9,7 @@ import httpx2
 
 from job_scout.evaluations.prompt import EvaluationPrompt
 from job_scout.llm.anthropic_adapter import AnthropicLlm
-from job_scout.llm.interface import ModelChoice
+from job_scout.llm.interface import Failure, ModelChoice, Usage
 
 OWNER = uuid.UUID("0f0e0d0c-0b0a-0908-0706-050403020100")
 
@@ -61,3 +61,56 @@ async def test_an_evaluation_at_the_providers_default_effort_names_none() -> Non
     request = await evaluate(None)
 
     assert "effort" not in request["output_config"]
+
+
+# The tokens each call used
+
+
+async def answer(message: dict[str, Any], status: int = 200) -> Any:
+    def answering(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json=message)
+
+    llm = AnthropicLlm(
+        ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort=None),
+        "a-key",
+        OWNER,
+        http=httpx2.AsyncClient(transport=httpx2.MockTransport(answering)),
+    )
+    return await llm.write_location_search_words("remote in US")
+
+
+async def test_the_tokens_anthropic_reports_come_with_the_answer() -> None:
+    outcome = await answer(
+        {
+            **MESSAGE,
+            "content": [{"type": "text", "text": '{"search_words": ["remote"]}'}],
+            "usage": {
+                "input_tokens": 12,
+                "cache_read_input_tokens": 3000,
+                "cache_creation_input_tokens": 400,
+                "output_tokens": 30,
+            },
+        }
+    )
+
+    assert outcome.usage == Usage(
+        input_tokens=12, cache_read_tokens=3000, cache_write_tokens=400, output_tokens=30
+    )
+
+
+async def test_a_refused_answer_still_reports_its_tokens() -> None:
+    outcome = await answer({**MESSAGE, "content": [], "stop_reason": "refusal"})
+
+    assert outcome.result == Failure("refusal", "The model declined to answer")
+    assert outcome.usage == Usage(
+        input_tokens=10, cache_read_tokens=0, cache_write_tokens=0, output_tokens=2
+    )
+
+
+async def test_a_request_anthropic_refused_used_no_tokens() -> None:
+    outcome = await answer(
+        {"type": "error", "error": {"type": "invalid_request_error", "message": "No"}}, status=400
+    )
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.usage is None

@@ -62,6 +62,12 @@ async def _entry(
     )
 
 
+def first_snapshot(entry: WatchlistEntry) -> bool:
+    """Whether no pull of the entry has produced a snapshot yet, so that the next one is its
+    first pull. A broken entry given another try has had its first pull already."""
+    return entry.last_snapshot_pull_id is None
+
+
 def already_stored(entry: WatchlistEntry, pull_id: str) -> bool:
     """Whether the pull's snapshot was stored before, so that this one is a retry."""
     return entry.last_snapshot_pull_id == pull_id

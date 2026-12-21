@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,5 +65,8 @@ class JobPosting(Base):
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Null for a Manual Entry, which skips Screening, and for a posting not screened yet
     screened_in: Mapped[bool | None]
+    # Whether a Pipeline pulled it in the first pull of a company Discovery found during its
+    # ATS's First Run: the automatic work on it belongs to that First Run
+    in_first_run: Mapped[bool] = mapped_column(default=False, server_default=false())
     repost_of_id: Mapped[int | None] = mapped_column(ForeignKey("job_postings.id"))
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("job_postings.id"))

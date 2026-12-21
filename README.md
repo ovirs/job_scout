@@ -27,6 +27,8 @@ The background worker makes every LLM call, with the model each run was queued w
 
 Work you start goes ahead of any automatic work waiting in the queue, and automatic work takes the newest published posting first, skipping one that closed while it waited. A run can wait in the queue for as long as it takes. If the worker dies while a run is under way, the run shows as stuck after an hour, and you can start it again.
 
+Every LLM call a Provider answers is recorded with the tokens it reports (input, cache read, cache write where the Provider has them, and output), refused, malformed and retried calls included; a call that got no answer used none and is not recorded. Each record keeps the Provider, model, effort, step, time, outcome, the Job Posting if any, whether the work was automatic, and whether it belongs to a First Run: automatic work on a posting that the first pull of a company found during its ATS's First Run brought in. **Usage this month**, at the bottom of Settings, sums this calendar month's tokens (UTC) per Provider, model and step (`GET /api/settings/llm-usage`).
+
 Prompts live in `webapp/backend/src/job_scout/prompts/`, one file per step, each starting with a `version:` header that every LLM-produced record stores. Bump the version whenever you change a prompt's text.
 
 ## Screening Rules

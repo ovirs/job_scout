@@ -14,14 +14,14 @@ from typing import Any, cast
 
 import httpx2
 import openai
-from openai.types.responses import Response
+from openai.types.responses import Response, ResponseUsage
 from pydantic import BaseModel, ValidationError
 
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
 from job_scout.llm import openai_client, openai_schema
-from job_scout.llm.interface import Failure, ModelChoice, Outcome, Step
+from job_scout.llm.interface import Failure, ModelChoice, Outcome, Step, Usage
 from job_scout.llm.openai_models import EFFORTS
 from job_scout.prompts import (
     COVER_LETTER,
@@ -137,10 +137,34 @@ class OpenAiLlm:
             # No answer at all: a timeout or a dropped connection
             reason = f"The OpenAI API call failed: {error!r}"
             return self._outcome(Failure("error", reason), self._choice.model, prompt)
-        return self._outcome(_result(response, schema), response.model, prompt)
+        return self._outcome(
+            _result(response, schema), response.model, prompt, usage=_usage(response.usage)
+        )
 
-    def _outcome[T](self, result: T | Failure, model: str, prompt: Prompt) -> Outcome[T]:
-        return Outcome(result=result, provider="openai", model=model, prompt_version=prompt.version)
+    def _outcome[T](
+        self, result: T | Failure, model: str, prompt: Prompt, *, usage: Usage | None = None
+    ) -> Outcome[T]:
+        return Outcome(
+            result=result,
+            provider="openai",
+            model=model,
+            prompt_version=prompt.version,
+            usage=usage,
+        )
+
+
+def _usage(usage: ResponseUsage | None) -> Usage:
+    """OpenAI's input count includes what it read from its cache, and its output count the
+    reasoning; it writes its cache on its own. An answer without a count used none we know of."""
+    if usage is None:
+        return Usage(input_tokens=0, cache_read_tokens=0, cache_write_tokens=None, output_tokens=0)
+    cached = usage.input_tokens_details.cached_tokens
+    return Usage(
+        input_tokens=usage.input_tokens - cached,
+        cache_read_tokens=cached,
+        cache_write_tokens=None,
+        output_tokens=usage.output_tokens,
+    )
 
 
 def _result[T: BaseModel](response: Response, schema: type[T]) -> T | Failure:

@@ -21,7 +21,7 @@ from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
 from job_scout.llm import gemini_schema
 from job_scout.llm.gemini_client import TRANSPORT_ERRORS, http_options
 from job_scout.llm.gemini_models import EFFORTS
-from job_scout.llm.interface import Failure, ModelChoice, Outcome
+from job_scout.llm.interface import Failure, ModelChoice, Outcome, Usage
 from job_scout.prompts import (
     COVER_LETTER,
     EVALUATION,
@@ -125,10 +125,34 @@ class GeminiLlm:
             reason = f"The Gemini API call failed: {error!r}"
             return self._outcome(Failure("error", reason), self._choice.model, prompt)
         model = response.model_version or self._choice.model
-        return self._outcome(_result(response, schema), model, prompt)
+        return self._outcome(
+            _result(response, schema), model, prompt, usage=_usage(response.usage_metadata)
+        )
 
-    def _outcome[T](self, result: T | Failure, model: str, prompt: Prompt) -> Outcome[T]:
-        return Outcome(result=result, provider="google", model=model, prompt_version=prompt.version)
+    def _outcome[T](
+        self, result: T | Failure, model: str, prompt: Prompt, *, usage: Usage | None = None
+    ) -> Outcome[T]:
+        return Outcome(
+            result=result,
+            provider="google",
+            model=model,
+            prompt_version=prompt.version,
+            usage=usage,
+        )
+
+
+def _usage(usage: types.GenerateContentResponseUsageMetadata | None) -> Usage:
+    """Gemini's prompt count includes what it read from its cache, which it writes on its
+    own; its thinking is billed as output. An answer without a count used none we know of."""
+    if usage is None:
+        return Usage(input_tokens=0, cache_read_tokens=0, cache_write_tokens=None, output_tokens=0)
+    cached = usage.cached_content_token_count or 0
+    return Usage(
+        input_tokens=(usage.prompt_token_count or 0) - cached,
+        cache_read_tokens=cached,
+        cache_write_tokens=None,
+        output_tokens=(usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+    )
 
 
 def _config(

@@ -1,0 +1,18 @@
+from datetime import UTC, datetime
+
+from fastapi import APIRouter
+
+from job_scout.llm_usage import domain as llm_usage
+from job_scout.llm_usage.schemas import LlmUsageRead
+from job_scout.routing import Owner, Session
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/settings/llm-usage")
+async def get_llm_usage(session: Session, owner: Owner) -> LlmUsageRead:
+    """The tokens the owner's LLM calls used this calendar month in UTC, per Provider, model
+    and step: every call a Provider answered, failed ones and retries included."""
+    now = datetime.now(UTC)
+    tokens = await llm_usage.month_tokens(session, owner_id=owner, now=now)
+    return LlmUsageRead.of(llm_usage.month_start(now), tokens)

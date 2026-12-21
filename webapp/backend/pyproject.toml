@@ -86,7 +86,8 @@ layers = [
     "triage | evaluations | screening_rules | discovery",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
     "posting_text | llm_runs | watchlist | leads | search_providers",
-    "user_inputs | job_postings | settings | ats_registry | searches",
+    # What every LLM call used, recorded by the LLM job run
+    "user_inputs | job_postings | settings | ats_registry | searches | llm_usage",
     "queue : routing : fields : owners : llm.interface : prompts : migrations : db : config",
 ]
 ignore_imports = [

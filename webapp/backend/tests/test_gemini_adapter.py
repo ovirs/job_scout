@@ -10,7 +10,7 @@ import pytest
 
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.llm.gemini_adapter import GeminiLlm
-from job_scout.llm.interface import Failure, ModelChoice
+from job_scout.llm.interface import Failure, ModelChoice, Usage
 
 PROMPT = CoverLetterPrompt(user_inputs="My Career Profile", request="Write for this posting")
 
@@ -169,3 +169,42 @@ async def test_an_effort_that_is_not_a_thinking_level_is_rejected_without_a_call
 
     assert outcome.result == Failure("rejected", "Gemini has no thinking level 'max'")
     assert google.requests == []
+
+
+# The tokens each call used
+
+USAGE = {
+    "promptTokenCount": 3500,
+    "cachedContentTokenCount": 3000,
+    "candidatesTokenCount": 300,
+    "thoughtsTokenCount": 600,
+    "totalTokenCount": 4400,
+}
+
+
+async def test_the_tokens_google_reports_come_with_the_answer_thinking_as_output() -> None:
+    outcome = await write_letter(
+        Google(200, {**answer(json.dumps(LETTER)), "usageMetadata": USAGE})
+    )
+
+    assert outcome.usage == Usage(
+        input_tokens=500, cache_read_tokens=3000, cache_write_tokens=None, output_tokens=900
+    )
+
+
+async def test_a_malformed_answer_still_reports_its_tokens() -> None:
+    outcome = await write_letter(
+        Google(200, {**answer('{"letter": "Dear hiring team"}'), "usageMetadata": USAGE})
+    )
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.kind == "malformed"
+    assert outcome.usage is not None
+    assert outcome.usage.input_tokens == 500
+
+
+async def test_a_request_google_refused_used_no_tokens() -> None:
+    outcome = await write_letter(Google(400, error(400, "INVALID_ARGUMENT", "Bad request")))
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.usage is None

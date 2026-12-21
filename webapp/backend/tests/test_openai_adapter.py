@@ -11,7 +11,7 @@ import pytest
 
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt
-from job_scout.llm.interface import Failure, ModelChoice
+from job_scout.llm.interface import Failure, ModelChoice, Usage
 from job_scout.llm.openai_adapter import OpenAiLlm
 
 PROMPT = CoverLetterPrompt(user_inputs="My Career Profile", request="Write for this posting")
@@ -240,3 +240,41 @@ async def test_an_effort_openai_does_not_name_is_rejected_without_a_call() -> No
 
     assert outcome.result == Failure("rejected", "OpenAI has no reasoning effort 'extreme'")
     assert openai.requests == []
+
+
+# The tokens each call used
+
+USAGE = {
+    "input_tokens": 3500,
+    "input_tokens_details": {"cached_tokens": 3000},
+    "output_tokens": 900,
+    "output_tokens_details": {"reasoning_tokens": 600},
+    "total_tokens": 4400,
+}
+
+
+async def test_the_tokens_openai_reports_come_with_the_answer_the_cached_apart() -> None:
+    outcome = await write_letter(
+        OpenAi(200, {**response(text(json.dumps(LETTER))), "usage": USAGE})
+    )
+
+    assert outcome.usage == Usage(
+        input_tokens=500, cache_read_tokens=3000, cache_write_tokens=None, output_tokens=900
+    )
+
+
+async def test_a_refused_answer_still_reports_its_tokens() -> None:
+    refused = {"type": "refusal", "refusal": "I can't help with that."}
+    outcome = await write_letter(OpenAi(200, {**response(refused), "usage": USAGE}))
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.kind == "refusal"
+    assert outcome.usage is not None
+    assert outcome.usage.output_tokens == 900
+
+
+async def test_a_request_openai_refused_used_no_tokens() -> None:
+    outcome = await write_letter(OpenAi(400, error("Bad request", "invalid_request_error")))
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.usage is None
