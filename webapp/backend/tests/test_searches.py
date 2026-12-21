@@ -222,11 +222,12 @@ async def test_only_the_supported_atss_are_searched(client: httpx.AsyncClient) -
 async def test_an_ats_is_searched_from_the_report_of_its_adapter_and_not_after_one_without_it(
     client: httpx.AsyncClient,
 ) -> None:
+    greenhouse = ["job-boards.greenhouse.io", "boards.greenhouse.io"]
     await report_adapters(client, "greenhouse")
-    assert "myworkdayjobs.com" not in await search_hosts(client)
+    assert await search_hosts(client) == greenhouse
 
     await report_adapters(client, "greenhouse", "workday")
-    assert "myworkdayjobs.com" in await search_hosts(client)
+    assert await search_hosts(client) == [*greenhouse, "myworkdayjobs.com"]
 
     await report_adapters(client, "workday")
     assert await search_hosts(client) == ["myworkdayjobs.com"]
