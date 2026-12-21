@@ -669,6 +669,100 @@ async def test_an_answer_that_cannot_be_decoded_fails_only_its_search(
     assert discovered == tasks.Discovered(searches=2, failed=1)
 
 
+# Characters that cannot be stored, which JSON can escape: half of a surrogate pair, as when a
+# title is cut in the middle of an emoji, and NUL
+UNSTORABLE = pytest.mark.parametrize("character", ["\ud83d", "\x00"], ids=["surrogate", "nul"])
+
+
+def as_json(answer: dict[str, Any]) -> httpx2.Response:
+    """A provider's answer as raw JSON, which can escape half a surrogate pair."""
+    return httpx2.Response(200, content=json.dumps(answer).encode())
+
+
+def serper_page(*hits: dict[str, Any]) -> httpx2.Response:
+    return as_json({"organic": [{"title": h["title"], "link": h["url"]} for h in hits]})
+
+
+@UNSTORABLE
+async def test_a_title_is_submitted_without_the_characters_that_cannot_be_stored(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, character: str
+) -> None:
+    await searches_for(user, "remote", "New York")
+    urls = [workday(n)["url"] for n in range(5)]
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        serper_page(
+            hit(urls[0], f"Staff{character} Engineer {character}"),
+            hit(urls[1], character),
+            hit(urls[2], f" {character} {character}"),
+            hit(urls[3], "Développeur 🚀  – 東京"),
+            hit(urls[4], f"{character}🚀 Engineer"),
+        ),
+    )
+    serper.finds(query("New York", "myworkdayjobs.com"), workday(5))
+
+    discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    remote, new_york = submitted(etl)
+    assert remote["results"] == [
+        {"url": urls[0], "title": "Staff Engineer"},
+        {"url": urls[1], "title": None},
+        {"url": urls[2], "title": None},
+        {"url": urls[3], "title": "Développeur 🚀  – 東京"},
+        {"url": urls[4], "title": "🚀 Engineer"},
+    ]
+    assert new_york["results"] == [workday(5)]
+    assert (await leads(user))[urls[0]] == "Staff Engineer"
+    assert await last_runs(user) == {"remote": ("ok", None), "New York": ("ok", None)}
+    assert discovered == tasks.Discovered(searches=2, failed=0)
+
+
+@UNSTORABLE
+@pytest.mark.parametrize("provider", ["serper", "brave"])
+async def test_a_result_whose_link_cannot_be_stored_is_left_out_and_logged(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+    character: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote", "New York")
+    accented = "https://acme.wd1.myworkdayjobs.com/Careers/job/Zürich/🚀_R9"
+    urls = [
+        workday(1)["url"],
+        f"{workday(2)['url']}{character}",
+        accented,
+        f"{character}{workday(3)['url']}",
+        workday(4)["url"],
+    ]
+    q = query("remote", "myworkdayjobs.com")
+    if provider == "serper":
+        serper.answer_next(q, serper_page(*[hit(url, "Job") for url in urls]))
+        serper.finds(query("New York", "myworkdayjobs.com"), workday(5))
+    else:
+        results = [{"url": url, "title": f"Job {character}"} for url in urls]
+        brave.answer_next(q, as_json({"web": {"results": results}}))
+        brave.finds(query("New York", "myworkdayjobs.com"), workday(5))
+
+    with caplog.at_level(logging.WARNING):
+        discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+
+    remote, new_york = submitted(etl)
+    title = "Job" if provider == "serper" else None
+    assert remote["results"] == [
+        {"url": url, "title": title} for url in (workday(1)["url"], accented, workday(4)["url"])
+    ]
+    assert [r["url"] for r in new_york["results"]] == [workday(5)["url"]]
+    assert (
+        f"Left out 2 of 5 results from {provider} on myworkdayjobs.com:"
+        " their links hold characters that cannot be stored" in caplog.text
+    )
+    assert await last_runs(user) == {"remote": ("ok", None), "New York": ("ok", None)}
+    assert discovered == tasks.Discovered(searches=2, failed=0)
+
+
 # Google's redirect links, which Serper may give instead of a result's own
 
 
@@ -874,6 +968,32 @@ async def test_a_redirect_that_cannot_be_encoded_is_left_out(
     assert "Left out 1 of 2 Google redirects" in caplog.text
     assert "malformed link (1)" in caplog.text
     assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+@UNSTORABLE
+async def test_a_querys_only_redirect_does_not_fail_its_search_when_it_cannot_be_stored(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    character: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        serper_page(hit(goto(f"bad{character}"), "Bad"), workday(1)),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert run["results"] == [workday(1)]
+    assert "Left out 1 of 1 Google redirects" in caplog.text
+    assert google.asked == []
+    assert await last_runs(user) == {"remote": ("ok", None)}
+    assert discovered == tasks.Discovered(searches=1, failed=0)
 
 
 async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_search(

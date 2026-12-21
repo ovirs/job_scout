@@ -7,12 +7,17 @@ results submitted together in that order (Endpoint 5). When a query fails, the p
 of that Search stops there: what it found until then is still submitted, and the Search is
 reported failed (Endpoint 6), after every provider's results, so its last run shows the
 failure. A failed Search never stops the others.
+
+What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
+that one odd result fails nothing: a title is submitted without them, and a result whose link
+holds one is left out and logged, since a changed link may lead elsewhere.
 """
 
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from job_scout_etl import unstorable
 from job_scout_etl.search_providers import SearchFailed, SearchProvider, SearchResult
 from job_scout_etl.webapp_api import Search, WebappApi
 
@@ -65,10 +70,36 @@ async def _run_on(
             results = await provider.search([search.target_title, search.location_word], host)
         except SearchFailed as failure:
             results, error = failure.found, f"{failure} (on {host})"
-        for result in results:
+        for result in _storable(results, provider.name, host):
             url = result.url.strip()
             if url and url not in found:
                 found[url] = SearchResult(url=url, title=result.title)
         if error is not None:
             break
     return list(found.values()), error
+
+
+def _storable(results: Sequence[SearchResult], provider: str, host: str) -> list[SearchResult]:
+    """The results that can be stored, in the same order, their titles cleaned: one with
+    nothing left is None. Those left out for their link are counted in the log."""
+    kept = [
+        SearchResult(url=result.url, title=_storable_title(result.title))
+        for result in results
+        if not unstorable.is_in(result.url)
+    ]
+    if len(kept) < len(results):
+        log.warning(
+            "Left out %d of %d results from %s on %s: their links hold characters that cannot"
+            " be stored",
+            len(results) - len(kept),
+            len(results),
+            provider,
+            host,
+        )
+    return kept
+
+
+def _storable_title(title: str | None) -> str | None:
+    if title is None or not unstorable.is_in(title):
+        return title
+    return unstorable.left_out_of(title).strip() or None
