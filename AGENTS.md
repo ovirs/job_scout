@@ -16,7 +16,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### Autonomy workflow
 
-Phase 2 ticket automation (`full-send` / `full-stop`, cross-provider review loop, safety tripwires, and model defaults) is defined in `docs/agents/autonomy-workflow.md`.
+Ticket automation (`full-send` / `full-stop`, cross-provider review loop, safety tripwires, and model defaults) is defined in `docs/agents/autonomy-workflow.md`.
 
 ## Branches
 
