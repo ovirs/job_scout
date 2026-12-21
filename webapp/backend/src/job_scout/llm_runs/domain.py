@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import procrastinate
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -133,8 +134,8 @@ class LlmCallFailed(Exception):
 # Any task, whatever its run, inputs and result
 type AnyTask = LlmRunTask[Any, Any, Any]
 
-# A task body: the queue's context for it, and the run's id it was enqueued with
-type TaskBody = Callable[[procrastinate.JobContext, int], Awaitable[None]]
+# A task body: the queue's context for it, and what `commit_and_enqueue` queued it with
+type TaskBody = Callable[..., Awaitable[None]]
 
 
 def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[AnyTask]) -> None:
@@ -150,8 +151,13 @@ def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[
 
 
 def _task_body(task: AnyTask) -> TaskBody:
-    async def body(context: procrastinate.JobContext, run_id: int) -> None:
-        await execute(context, task, run_id)
+    async def body(
+        context: procrastinate.JobContext, run_id: int, queued_at: str | None = None
+    ) -> None:
+        # A task queued before tasks had a `queued_at` is taken to be the run's latest
+        await execute(
+            context, task, run_id, None if queued_at is None else datetime.fromisoformat(queued_at)
+        )
 
     return body
 
@@ -171,19 +177,28 @@ async def commit_and_enqueue(
     queued: it never switches to another model. A run whose enqueue fails is failed with
     the reason, so the user can retry it rather than wait for it to count as stuck.
 
-    An automatic run keeps its place by its posting's published date as it is now.
+    An automatic run keeps its place by its posting's published date as it is now, to the
+    second; those given together are in order within a second too.
     """
     for run in runs:
         if run.requested is None:
             await _choose_default(session, lister, task.step, run)
-    priorities = [await _priority(session, task, run) for run in runs]
+    published = [await _published_at(session, task, run) for run in runs]
     await session.commit()
-    for run, priority in zip(runs, priorities, strict=True):
+    newest_first = sorted(
+        zip(runs, published, strict=True),
+        key=lambda entry: entry[1] or datetime.min.replace(tzinfo=UTC),
+        reverse=True,  # which leaves equals, such as every user-started run, in their order
+    )
+    for run, published_at in newest_first:
         if run.status != "queued":
             continue
+        priority = (
+            queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
+        )
         try:
             await task_queue.configure_task(run.task_name, priority=priority).defer_async(
-                run_id=run.id
+                run_id=run.id, queued_at=run.queued_at.isoformat()
             )
         except Exception as error:
             logger.exception("Could not queue run %s of %s", run.id, run.task_name)
@@ -191,11 +206,10 @@ async def commit_and_enqueue(
             await session.commit()
 
 
-async def _priority(session: AsyncSession, task: AnyTask, run: LlmRun) -> int:
-    if not run.automatic:
-        return queue.USER_STARTED_PRIORITY
-    posting = await task.posting(session, run)
-    return queue.automatic_priority(None if posting is None else job_postings.published_at(posting))
+async def _published_at(session: AsyncSession, task: AnyTask, run: LlmRun) -> datetime | None:
+    """When an automatic run's posting was published, which its turn goes by."""
+    posting = await task.posting(session, run) if run.automatic else None
+    return None if posting is None else job_postings.published_at(posting)
 
 
 async def choose(
@@ -242,10 +256,14 @@ async def _choose_default(
 
 
 async def execute[R: LlmRun, I, T](
-    context: procrastinate.JobContext, task: LlmRunTask[R, I, T], run_id: int
+    context: procrastinate.JobContext,
+    task: LlmRunTask[R, I, T],
+    run_id: int,
+    queued_at: datetime | None,
 ) -> None:
-    """One attempt of a run: gather, call the LLM, record. A run no longer under way, done
-    or failed or skipped or replaced as stuck, is left as it is.
+    """One attempt of the run queued then: gather, call the LLM, record. A run no longer
+    under way, done or failed or skipped or replaced as stuck, is left as it is, and so is
+    one queued again since, which has a task of its own.
 
     An unexpected error anywhere (a bug, say) is retried like a failed call, and the last
     attempt's is stored, so it never leaves the run under way for good. Until its next
@@ -254,24 +272,23 @@ async def execute[R: LlmRun, I, T](
     sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
     connect: Connect = context.additional_context["connect"]
     last_attempt = _is_last_attempt(context)
-    attempt: _Attempt[I] | None = None
     try:
-        attempt = await _start(sessions, task, run_id)
+        attempt = await _start(sessions, task, run_id, queued_at)
         if attempt is not None:
+            queued_at = attempt.queued_at
             await _finish(sessions, connect, task, run_id, attempt, last_attempt)
     except Exception as error:
         async with sessions.begin() as session:
-            run = await _locked_if_under_way(
-                session, task, run_id, None if attempt is None else attempt.queued_at
-            )
-            if run is not None and last_attempt:
+            run = await _locked_if_under_way(session, task, run_id, queued_at)
+            if run is None:
+                return  # nothing left to retry
+            if last_attempt:
                 run.provider = run.model = run.prompt_version = None
                 _fail(run, "error", f"Unexpected error: {error!r}")
-            elif run is not None:
-                run.status = "queued"
-                run.started_at = None
-        if not last_attempt:
-            raise
+                return
+            run.status = "queued"
+            run.started_at = None
+        raise
 
 
 @dataclass(frozen=True)
@@ -286,12 +303,15 @@ class _Attempt[I]:
 
 
 async def _start[R: LlmRun, I, T](
-    sessions: async_sessionmaker[AsyncSession], task: LlmRunTask[R, I, T], run_id: int
+    sessions: async_sessionmaker[AsyncSession],
+    task: LlmRunTask[R, I, T],
+    run_id: int,
+    queued_at: datetime | None,
 ) -> _Attempt[I] | None:
     """Mark the run running and gather what it needs; None when it ends without a call, or
-    was no longer under way."""
+    is not this task's to run."""
     async with sessions.begin() as session:
-        run = await _locked_if_under_way(session, task, run_id)
+        run = await _locked_if_under_way(session, task, run_id, queued_at)
         if run is None:
             return None
         if run.automatic:
@@ -383,12 +403,19 @@ def under_way(run: LlmRun) -> bool:
 async def stuck(session: AsyncSession, run: LlmRun) -> bool:
     """Whether the run will never finish: its attempt has been running for longer than any
     takes, or it is queued but the queue lost its task. One waiting in the queue is not
-    stuck, however long it waits."""
-    if run.status == "running":
-        return run.started_at is None or run.started_at < _now() - STUCK_AFTER
-    if run.status == "queued" and run.queued_at < _now() - STUCK_AFTER:
-        return not await queue.holds(session, run.task_name, run.id)
-    return False
+    stuck, however long it waits. The run may be read again, so it is as it is now."""
+    if run.status == "queued" and _overdue(run):
+        if await queue.holds(session, run.task_name, run.id):
+            return False
+        # Its task may have ended since the run was read, after storing what became of it
+        await session.refresh(run)
+    return _overdue(run)
+
+
+def _overdue(run: LlmRun) -> bool:
+    """Whether the run is under way, and was queued, or its attempt started, too long ago."""
+    since = (run.started_at if run.status == "running" else None) or run.queued_at
+    return under_way(run) and since < _now() - STUCK_AFTER
 
 
 async def clear_the_way(session: AsyncSession, runs: Sequence[LlmRun]) -> None:
@@ -398,20 +425,33 @@ async def clear_the_way(session: AsyncSession, runs: Sequence[LlmRun]) -> None:
     replaced: list[LlmRun] = []
     lost: list[LlmRun] = []
     for run in runs:
-        if under_way(run) and run.automatic:
-            await session.refresh(run, with_for_update=True)  # so it cannot start meanwhile
         if not under_way(run):
             continue
+        if not await _take(session, run):
+            raise RunUnderWay
         if run.automatic and run.status == "queued":
             replaced.append(run)
         elif await stuck(session, run):
             lost.append(run)
-        else:
+        elif under_way(run):
             raise RunUnderWay
     for run in replaced:
         _skip(run)
     for run in lost:
         _fail(run, "stuck", "The run was stuck and was replaced by a new one")
+
+
+async def _take(session: AsyncSession, run: LlmRun) -> bool:
+    """Lock the run until the transaction ends, reading it again, so its worker cannot start
+    or finish it meanwhile; False when it is locked already: its worker is at it. Never
+    waits, since the worker may in turn be waiting for what the caller has locked."""
+    found = await session.scalar(
+        select(type(run))
+        .where(type(run).id == run.id)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    return found is not None
 
 
 async def requeue(session: AsyncSession, run: LlmRun) -> None:

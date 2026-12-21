@@ -45,7 +45,8 @@ def worker_context(
 
 def automatic_priority(published_at: datetime | None) -> int:
     """The priority of automatic work on a posting published then: behind all user-started
-    work, and ahead of automatic work on a posting published earlier, or on none."""
+    work, and ahead of automatic work on a posting published a second or more earlier, or on
+    none. The queue's priorities are too few to tell apart times within the same second."""
     if published_at is None:
         return _LOWEST
     seconds = int((published_at - _PUBLISHED_FROM).total_seconds())

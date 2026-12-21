@@ -6,6 +6,7 @@ Nothing queues automatic Evaluations yet, so these tests queue them directly."""
 import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -14,13 +15,15 @@ import pytest
 from board_helpers import board_postings, ingested, pulled
 from clipping_helpers import PASTED_TEXT
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_watchlist import WAVE_1, watched
 
-from job_scout import worker
+from job_scout import queue, worker
 from job_scout.config import Settings
 from job_scout.evaluations import domain as evaluations
+from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.tasks import EVALUATION
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
@@ -59,14 +62,21 @@ async def board(api: httpx.AsyncClient, **published: str | None) -> dict[str, in
 
 
 async def queue_automatic(runtime: Runtime, *posting_ids: int) -> None:
+    """Queue an automatic Evaluation of each posting, one after the other."""
+    for posting_id in posting_ids:
+        await queue_automatic_together(runtime, posting_id)
+
+
+async def queue_automatic_together(runtime: Runtime, *posting_ids: int) -> None:
     async with runtime.sessions() as session:
-        for posting_id in posting_ids:
-            posting = await session.get_one(JobPosting, posting_id)
-            run = evaluations.queued(posting, automatic=True)
-            session.add(run)
-            await llm_runs.commit_and_enqueue(
-                session, runtime.task_queue, FakeModelLister(), EVALUATION, run
-            )
+        runs = [
+            evaluations.queued(await session.get_one(JobPosting, posting_id), automatic=True)
+            for posting_id in posting_ids
+        ]
+        session.add_all(runs)
+        await llm_runs.commit_and_enqueue(
+            session, runtime.task_queue, FakeModelLister(), EVALUATION, *runs
+        )
 
 
 async def evaluate(api: httpx.AsyncClient, posting_id: int) -> httpx.Response:
@@ -90,9 +100,11 @@ async def test_the_worker_runs_as_many_tasks_at_once_as_configured_four_by_defau
     client: httpx.AsyncClient,
     settings: Settings,
     fake_llm: FakeLlm,
+    monkeypatch: pytest.MonkeyPatch,
     concurrency: int | None,
     at_once: int,
 ) -> None:
+    monkeypatch.delenv("WORKER_CONCURRENCY", raising=False)
     configured = Settings(database_url=settings.database_url)
     if concurrency is not None:
         configured.worker_concurrency = concurrency
@@ -165,6 +177,22 @@ async def test_automatic_runs_start_with_the_newest_published_posting(
         "older",
         "ancient",
     ]
+
+
+async def test_automatic_runs_queued_together_are_in_order_within_a_second_too(
+    api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    ids = await board(
+        api,
+        first="2026-11-01T09:00:00.100Z",
+        last="2026-11-01T09:00:00.900Z",
+        middle="2026-11-01T09:00:00.500Z",
+    )
+    await queue_automatic_together(runtime, *ids.values())
+
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["last", "middle", "first"]
 
 
 async def test_a_retried_automatic_run_still_waits_behind_user_started_ones(
@@ -261,24 +289,45 @@ async def test_a_run_the_user_starts_is_refused_once_the_automatic_one_is_runnin
     assert await statuses(api, ids["running"]) == ["done"]
 
 
-def age(settings: Settings, table: str, by: str = "3 days") -> None:
-    """Make every run in the table look queued, and started, that much earlier."""
-    with psycopg.connect(settings.database_url) as conn:
-        conn.execute(
-            f"UPDATE {table} SET queued_at = queued_at - %(by)s::interval,"
-            " started_at = started_at - %(by)s::interval",
-            {"by": by},
-        )
+async def test_a_run_the_user_starts_while_the_worker_starts_the_automatic_one_is_refused(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await board(api, starting=OLD)
+    await queue_automatic(runtime, ids["starting"])
+    gather = evaluations.gather
+    requests: list[asyncio.Task[httpx.Response]] = []
+
+    async def gather_while_the_user_asks(
+        session: AsyncSession, run: Evaluation
+    ) -> evaluations.Inputs:
+        await session.flush()  # the worker holds the run, not yet committed as running
+        requests.append(asyncio.create_task(evaluate(api, ids["starting"])))
+        await asyncio.sleep(0.5)  # the request gets as far as it can
+        return await gather(session, run)
+
+    monkeypatch.setattr(evaluations, "gather", gather_while_the_user_asks)
+
+    await run_queued_tasks()
+
+    assert [(await request).status_code for request in requests] == [409]  # and no deadlock
+    assert await statuses(api, ids["starting"]) == ["done"]
+
+
+def any_wait_is_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if more time than any attempt takes had passed since every run was queued."""
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))
 
 
 async def test_a_run_waiting_in_the_queue_is_never_stuck_however_long_it_waits(
-    api: httpx.AsyncClient, settings: Settings, run_queued_tasks: RunTasks
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ids = await board(api, waiting=OLD)
     await evaluate(api, ids["waiting"])
     clipping = (await api.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
-    age(settings, "evaluations")
-    age(settings, "clippings")
+    any_wait_is_long(monkeypatch)
 
     [waiting] = (await api.get(f"/api/job-postings/{ids['waiting']}/evaluations")).json()
     assert (waiting["status"], waiting["stuck"]) == ("queued", False)
@@ -291,8 +340,30 @@ async def test_a_run_waiting_in_the_queue_is_never_stuck_however_long_it_waits(
     assert await statuses(api, ids["waiting"]) == ["done"]
 
 
+async def test_a_run_that_finishes_while_it_is_read_is_not_taken_for_stuck(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = await board(api, finishing=OLD)
+    await evaluate(api, ids["finishing"])
+    any_wait_is_long(monkeypatch)
+    holds = queue.holds
+
+    async def holds_once_it_finished(session: AsyncSession, task_name: str, run_id: int) -> bool:
+        await run_queued_tasks()
+        return await holds(session, task_name, run_id)
+
+    monkeypatch.setattr(queue, "holds", holds_once_it_finished)
+
+    [run] = (await api.get(f"/api/job-postings/{ids['finishing']}/evaluations")).json()
+
+    assert (run["status"], run["stuck"]) == ("done", False)
+
+
 async def test_a_queued_run_whose_worker_died_before_starting_it_is_recovered(
-    api: httpx.AsyncClient, settings: Settings, run_queued_tasks: RunTasks
+    api: httpx.AsyncClient,
+    settings: Settings,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ids = await board(api, lost=OLD)
     await evaluate(api, ids["lost"])
@@ -305,7 +376,7 @@ async def test_a_queued_run_whose_worker_died_before_starting_it_is_recovered(
             " WHERE task_name = 'evaluate'"
         )
     assert (await evaluate(api, ids["lost"])).status_code == 409  # it may only just have died
-    age(settings, "evaluations", "2 hours")
+    any_wait_is_long(monkeypatch)
 
     [lost] = (await api.get(f"/api/job-postings/{ids['lost']}/evaluations")).json()
     assert (lost["status"], lost["stuck"]) == ("queued", True)

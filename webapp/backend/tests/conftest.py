@@ -199,8 +199,8 @@ def make_stuck(settings: Settings) -> Callable[[str, int], None]:
     def make(table: str, run_id: int) -> None:
         with psycopg.connect(settings.database_url) as conn:
             conn.execute(
-                f"UPDATE {table} SET status = 'running', queued_at = queued_at - %(by)s,"
-                " started_at = coalesce(started_at, queued_at) - %(by)s WHERE id = %(id)s",
+                f"UPDATE {table} SET status = 'running', started_at = now() - %(by)s"
+                " WHERE id = %(id)s",
                 {"by": STUCK_AFTER * 2, "id": run_id},
             )
 

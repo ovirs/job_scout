@@ -337,9 +337,8 @@ async def make_stuck(sessions: async_sessionmaker[AsyncSession], run_id: int) ->
     """Make the run look running for longer than any attempt takes, as if its worker died."""
     async with sessions.begin() as session:
         run = await session.get_one(ExampleRun, run_id)
-        long_ago = run.queued_at - llm_runs.STUCK_AFTER - timedelta(minutes=1)
         run.status = "running"
-        run.queued_at = run.started_at = long_ago
+        run.started_at = run.queued_at - llm_runs.STUCK_AFTER - timedelta(minutes=1)
 
 
 async def test_a_new_run_waits_for_one_under_way_unless_it_is_stuck(
@@ -479,6 +478,7 @@ async def test_a_run_waiting_for_its_next_attempt_is_queued_again_and_not_stuck(
     settings: Settings,
     queue_runs: Callable[..., Awaitable[list[int]]],
     run_worker: Callable[..., Awaitable[None]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_llm.manual_entry_extraction.respond_with(
         RuntimeError("connection reset"), Failure("error", "Overloaded"), an_extraction()
@@ -501,9 +501,7 @@ async def test_a_run_waiting_for_its_next_attempt_is_queued_again_and_not_stuck(
         )
 
     # However long ago it was queued, and its first attempt was
-    async with sessions.begin() as session:
-        run = await session.get_one(ExampleRun, run_id)
-        run.queued_at -= timedelta(days=3)
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))
     async with sessions() as session:
         run = await session.get_one(ExampleRun, run_id)
         assert (run.status, run.started_at) == ("queued", None)
@@ -516,3 +514,63 @@ async def test_a_run_waiting_for_its_next_attempt_is_queued_again_and_not_stuck(
     run = await a_run(sessions, run_id)
     assert run.status == "done"
     assert len(started) == 3 and run.started_at == started[-1]  # its latest attempt's
+
+
+async def test_a_stale_attempt_that_fails_after_the_run_was_requeued_is_not_retried(
+    sessions: async_sessionmaker[AsyncSession],
+    fake_llm: FakeLlm,
+    queue_runs: Callable[..., Awaitable[list[int]]],
+    run_worker: Callable[..., Awaitable[None]],
+) -> None:
+    [run_id] = await queue_runs("a pasted posting")
+    fake_llm.manual_entry_extraction.respond_with(Failure("error", "Timed out"), an_extraction())
+
+    async def requeue_as_stuck() -> None:
+        await make_stuck(sessions, run_id)
+        async with sessions.begin() as session:
+            await llm_runs.requeue(session, await session.get_one(ExampleRun, run_id))
+
+    await run_worker(ExampleTask(during_call=requeue_as_stuck))
+
+    assert (await a_run(sessions, run_id)).status == "queued"  # waits for its new task
+    assert len(fake_llm.manual_entry_extraction.calls) == 1
+
+
+async def test_a_task_still_queued_for_a_run_since_requeued_does_not_start_it(
+    sessions: async_sessionmaker[AsyncSession],
+    fake_llm: FakeLlm,
+    queue_runs: Callable[..., Awaitable[list[int]]],
+    run_worker: Callable[..., Awaitable[None]],
+) -> None:
+    [run_id] = await queue_runs("a pasted posting")
+    await make_stuck(sessions, run_id)
+    async with sessions.begin() as session:
+        await llm_runs.requeue(session, await session.get_one(ExampleRun, run_id))
+
+    await run_worker()
+
+    assert (await a_run(sessions, run_id)).status == "queued"  # waits for its new task
+    assert fake_llm.manual_entry_extraction.calls == []
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+async def test_a_run_that_finished_since_it_was_read_is_not_failed_as_stuck(
+    sessions: async_sessionmaker[AsyncSession],
+    queue_runs: Callable[..., Awaitable[list[int]]],
+    run_worker: Callable[..., Awaitable[None]],
+    monkeypatch: pytest.MonkeyPatch,
+    status: RunStatus,
+) -> None:
+    [run_id] = await queue_runs("a pasted posting")
+    if status == "running":
+        await make_stuck(sessions, run_id)
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))
+
+    async with sessions.begin() as session:
+        run = await session.get_one(ExampleRun, run_id)
+        assert run.status == status
+        await run_worker()
+        await llm_runs.clear_the_way(session, [run])
+
+    stored = await a_run(sessions, run_id)
+    assert (stored.status, stored.failure_kind) == ("done", None)
