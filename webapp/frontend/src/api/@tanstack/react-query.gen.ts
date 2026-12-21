@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlSearches, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModels, listOfferedModels, listProviders, listSearches, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveProviderKey, saveScreeningRules, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitClipping, submitSearchResults, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
-import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlSearchesData, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchesData, ListSearchesResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
+import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlSearches, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModels, listOfferedModels, listProviders, listSearches, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportPullOutcome, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveProviderKey, saveScreeningRules, saveShowSnapshots, setApplicationState, setJobPostingTriage, startApplication, submitBoardSnapshot, submitClipping, submitSearchResults, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
+import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlSearchesData, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchesData, ListSearchesResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportPullOutcomeData, ReportPullOutcomeError, ReportPullOutcomeResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitBoardSnapshotData, SubmitBoardSnapshotResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -147,7 +147,8 @@ export const startApplicationMutation = (options?: Partial<Options<StartApplicat
  *
  * Queue a new Evaluation, with the current user inputs, of every open posting not
  * acted on (with no Triage and no live Application); returns them. A posting whose
- * Evaluation is already under way is left to it.
+ * Evaluation is already under way is left to it, and a Pipeline posting that has not
+ * screened in is left out.
  */
 export const rerunUnactedEvaluationsMutation = (options?: Partial<Options<RerunUnactedEvaluationsData>>): UseMutationOptions<RerunUnactedEvaluationsResponse, DefaultError, Options<RerunUnactedEvaluationsData>> => {
     const mutationOptions: UseMutationOptions<RerunUnactedEvaluationsResponse, DefaultError, Options<RerunUnactedEvaluationsData>> = {
@@ -1344,6 +1345,56 @@ export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => quer
     queryKey: etlWatchlistQueryKey(options)
 });
 
+/**
+ * Submit Board Snapshot
+ *
+ * Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed
+ * (`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are
+ * stored, unscreened; those stored already are updated when their text changed, and
+ * reopened when closed. A `complete` snapshot closes the open postings it does not
+ * contain, except that a board with 5 or more open closes on an empty one only from the
+ * second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
+ * the board is not an active Watchlist entry. A snapshot without descriptions is refused
+ * (422) for now. A retry, known by
+ * its `pull_id`, changes nothing.
+ */
+export const submitBoardSnapshotMutation = (options?: Partial<Options<SubmitBoardSnapshotData>>): UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> => {
+    const mutationOptions: UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await submitBoardSnapshot({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Report Pull Outcome
+ *
+ * Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
+ * marks the entry broken: it is no longer pulled, and its open postings close.
+ * `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
+ * not an active Watchlist entry, except that a report on one already broken changes
+ * nothing. A retry, known by its `pull_id`, changes nothing.
+ */
+export const reportPullOutcomeMutation = (options?: Partial<Options<ReportPullOutcomeData>>): UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> => {
+    const mutationOptions: UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reportPullOutcome({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const etlSearchesQueryKey = (options?: Options<EtlSearchesData>) => createQueryKey('etlSearches', options);
 
 /**
@@ -1370,10 +1421,10 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
  *
  * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
- * unverified (unless the Watchlist already holds it, watched, removed, rejected or
- * broken), while the day's limit on companies added allows; a posting on a known
- * unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
- * Records the run as a success. Idempotent on retry. 404 for no such Search.
+ * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
+ * broken one gets another try), while the day's limit on companies added allows; a posting
+ * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
+ * dropped. Records the run as a success. Idempotent on retry. 404 for no such Search.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
     const mutationOptions: UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> = {

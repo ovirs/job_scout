@@ -66,7 +66,9 @@ class JobPostingRead(BaseModel):
     description: str
     url: str | None
     pasted_text: str | None  # a Manual Entry's whole Clipping
-    created_at: datetime
+    ats_published_at: datetime | None  # when the ATS says it was published
+    created_at: datetime  # when Job Scout first saw it
+    last_seen_at: datetime
     closed_at: datetime | None
     extracted_fields: ExtractedFields | None
     evaluation_status: RunStatus | None  # the latest Evaluation's; null before any
@@ -96,7 +98,9 @@ class JobPostingRead(BaseModel):
             description=posting.description,
             url=posting.url,
             pasted_text=posting.pasted_text,
+            ats_published_at=posting.ats_published_at,
             created_at=posting.created_at,
+            last_seen_at=posting.last_seen_at,
             closed_at=posting.closed_at,
             extracted_fields=posting.extracted_fields,
             evaluation_status=None if latest is None else latest.status,

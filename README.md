@@ -41,7 +41,7 @@ The app makes **Searches** from the Screening Rules: one for each Target Title w
 
 ## Discovery results
 
-The ETL submits each Search run's raw result URLs, and the app files every one through the known-ATS registry: a board, or a posting on it, on a supported ATS joins the Watchlist unverified, recording the Search that found it and when, unless the Watchlist already holds it (watched, removed by you, rejected by Discovery or broken); a posting on a known but unsupported ATS becomes a **Lead**, one per posting, keeping the first Search that found it and Serper's title when there is one (Brave's results are URLs only); anything else, a bare board on an unsupported ATS included, is dropped. The app never fetches a Lead's page. The Setting **Limit companies added per run** (under Discovery in Settings; on at 50 by default) caps the companies a day's runs add, in the search providers' ranking order, counting the UTC day; boards over it are added by a later day's run.
+The ETL submits each Search run's raw result URLs, and the app files every one through the known-ATS registry: a board, or a posting on it, on a supported ATS joins the Watchlist unverified, recording the Search that found it and when, unless the Watchlist already holds it (watched, removed by you or rejected by Discovery; a broken one gets another try); a posting on a known but unsupported ATS becomes a **Lead**, one per posting, keeping the first Search that found it and Serper's title when there is one (Brave's results are URLs only); anything else, a bare board on an unsupported ATS included, is dropped. The app never fetches a Lead's page. The Setting **Limit companies added per run** (under Discovery in Settings; on at 50 by default) caps the companies a day's runs add, in the search providers' ranking order, counting the UTC day; boards over it are added by a later day's run.
 
 ## Watchlist and the known ATSs
 
@@ -59,6 +59,24 @@ curl -X POST localhost:8000/api/etl/adapters -H "Authorization: Bearer job-scout
 ```
 
 Discovery reads the active Searches, with every known ATS search host, from `GET /api/etl/searches`, and reports a failed run with `POST /api/etl/searches/failures` (`{"search_id": 1, "error": "..."}`), which the Searches page shows.
+
+Each pull of a watched board ends in one of two calls, and the Watchlist page shows when the last one was and how it went:
+
+- `POST /api/etl/boards/snapshots`: every posting the pull read, as JSON up to 50 MB, normally gzip-compressed (`Content-Encoding: gzip`). The app stores all of them ([ADR 0002](docs/adr/0002-every-job-posting-is-stored-screening-only-gates-extraction.md)), overwrites those whose title, location or description changed, and reopens closed ones that are back. A `complete` snapshot also closes the open postings it does not contain; when it is empty, a board with 5 or more open postings closes only on the second pull in a row that comes back empty. A successful pull marks the company verified, and the name the board gives (`board_name`) becomes the company's unless you renamed it.
+- `POST /api/etl/boards/outcomes`: a pull that produced no snapshot, and why. `failed` seven pulls in a row marks the company **broken**: it is no longer pulled, and its open postings close. Pasting its URL again, or Discovery finding it again, gives it another try. `rate_limited` is only recorded.
+
+Both refuse (409) a board that is not an active Watchlist entry. Each call names its pull by a `pull_id` the ETL makes and repeats on every retry, so a retry changes nothing.
+
+To try it by hand, watch `https://jobs.lever.co/acme`, then:
+
+```sh
+echo '{"pull_id": "by-hand-1", "ats": "lever", "ats_board": "acme", "complete": true, "includes_descriptions": true,
+  "postings": [{"ats_posting_id": "1", "title": "Data Engineer", "location_text": "New York, NY",
+  "workplace_type": "hybrid", "description": "Build pipelines.", "url": "https://example.com/1",
+  "ats_published_at": "2026-12-01T09:00:00Z", "raw_payload": {}}]}' | gzip |
+  curl -X POST localhost:8000/api/etl/boards/snapshots -H "Authorization: Bearer job-scout-etl-local" \
+  -H "Content-Type: application/json" -H "Content-Encoding: gzip" --data-binary @-
+```
 
 ### The known-ATS registry
 
@@ -151,11 +169,11 @@ The backend in `webapp/backend/src/job_scout/` has one package per domain concep
 - `models.py`: the package's SQLAlchemy tables.
 - `domain.py`: the package's rules and queries.
 
-Some packages have more modules: `registry.py` (the declarative list of known ATSs), `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` and `search_words.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
+Some packages have more modules: `registry.py` (the declarative list of known ATSs), `pulls.py` (what a board pull does to its Watchlist entry), `request_body.py` (reading a gzip-compressed request), `prompt.py` (building an LLM prompt), `tasks.py` (a background task the worker runs), `extraction.py` and `search_words.py` (what the LLM returns) and `generation.py` (what a Cover Letter generation is written from and how its draft is stored, shared by `domain.py` and `tasks.py`).
 
 A package imports only from the packages below it. From the top:
 
-1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract and the service credential it requires
+1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract, the service credential it requires, and what a board snapshot does across the Watchlist and the Job Postings
 2. `notes`, `cover_letters`
 3. `clippings`, `applications`
 4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, the LLM run that writes each location's search words, and the Searches each version makes; `discovery`: files each Search run's results into the Watchlist and Leads under the daily limit on companies added, and shows what each Search found on the Searches screen

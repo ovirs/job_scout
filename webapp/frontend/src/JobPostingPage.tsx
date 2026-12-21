@@ -75,6 +75,7 @@ function JobPostingView({
       </p>
       <p className="hint">
         Added {age(posting.created_at)}
+        {posting.ats_published_at && ` · published ${age(posting.ats_published_at)}`}
         {posting.url && (
           <>
             {' · '}

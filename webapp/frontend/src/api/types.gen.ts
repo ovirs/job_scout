@@ -995,9 +995,17 @@ export type JobPostingRead = {
      */
     pasted_text: string | null;
     /**
+     * Ats Published At
+     */
+    ats_published_at: string | null;
+    /**
      * Created At
      */
     created_at: string;
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string;
     /**
      * Closed At
      */
@@ -1317,6 +1325,34 @@ export type ProviderRead = {
 };
 
 /**
+ * PullOutcome
+ *
+ * A pull that produced no snapshot.
+ */
+export type PullOutcome = {
+    /**
+     * Pull Id
+     */
+    pull_id: string;
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+    /**
+     * Outcome
+     */
+    outcome: 'failed' | 'rate_limited';
+    /**
+     * Error
+     */
+    error: string;
+};
+
+/**
  * SalaryRange
  */
 export type SalaryRange = {
@@ -1567,6 +1603,34 @@ export type ShowSnapshotsSave = {
     show_snapshots: boolean;
 };
 
+/**
+ * SnapshotIngested
+ *
+ * What a snapshot came to: all zeros for a retry of one already stored.
+ */
+export type SnapshotIngested = {
+    /**
+     * New
+     */
+    new: number;
+    /**
+     * Changed
+     */
+    changed: number;
+    /**
+     * Unchanged
+     */
+    unchanged: number;
+    /**
+     * Reopened
+     */
+    reopened: number;
+    /**
+     * Closed
+     */
+    closed: number;
+};
+
 export type Step = 'extraction' | 'evaluation' | 'cover_letter' | 'location_search_words';
 
 /**
@@ -1774,6 +1838,18 @@ export type WatchlistEntryRead = {
      * Status
      */
     status: 'active' | 'rejected_by_discovery' | 'broken';
+    /**
+     * Last Pull At
+     */
+    last_pull_at: string | null;
+    /**
+     * Last Pull Status
+     */
+    last_pull_status: 'ok' | 'failed' | 'rate_limited' | null;
+    /**
+     * Last Pull Error
+     */
+    last_pull_error: string | null;
 };
 
 /**
@@ -3586,6 +3662,116 @@ export type EtlWatchlistResponses = {
 };
 
 export type EtlWatchlistResponse = EtlWatchlistResponses[keyof EtlWatchlistResponses];
+
+export type SubmitBoardSnapshotData = {
+    /**
+     * BoardSnapshot
+     *
+     * Everything one pull read from a board.
+     */
+    body: {
+        /**
+         * Pull Id
+         */
+        pull_id: string;
+        /**
+         * Ats
+         */
+        ats: string;
+        /**
+         * Ats Board
+         */
+        ats_board: string;
+        /**
+         * Complete
+         */
+        complete: boolean;
+        /**
+         * Includes Descriptions
+         */
+        includes_descriptions: boolean;
+        /**
+         * Board Name
+         */
+        board_name?: string | null;
+        /**
+         * Postings
+         */
+        postings: Array<{
+            /**
+             * Ats Posting Id
+             */
+            ats_posting_id: string;
+            /**
+             * Title
+             */
+            title: string;
+            /**
+             * Location Text
+             */
+            location_text?: string | null;
+            /**
+             * Workplace Type
+             */
+            workplace_type?: 'remote' | 'hybrid' | 'onsite' | null;
+            /**
+             * Description
+             */
+            description?: string | null;
+            /**
+             * Url
+             */
+            url?: string | null;
+            /**
+             * Ats Published At
+             */
+            ats_published_at?: string | null;
+            /**
+             * Raw Payload
+             */
+            raw_payload: {
+                [key: string]: unknown;
+            };
+        }>;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/etl/boards/snapshots';
+};
+
+export type SubmitBoardSnapshotResponses = {
+    /**
+     * Successful Response
+     */
+    200: SnapshotIngested;
+};
+
+export type SubmitBoardSnapshotResponse = SubmitBoardSnapshotResponses[keyof SubmitBoardSnapshotResponses];
+
+export type ReportPullOutcomeData = {
+    body: PullOutcome;
+    path?: never;
+    query?: never;
+    url: '/api/etl/boards/outcomes';
+};
+
+export type ReportPullOutcomeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReportPullOutcomeError = ReportPullOutcomeErrors[keyof ReportPullOutcomeErrors];
+
+export type ReportPullOutcomeResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReportPullOutcomeResponse = ReportPullOutcomeResponses[keyof ReportPullOutcomeResponses];
 
 export type EtlSearchesData = {
     body?: never;

@@ -10,6 +10,8 @@ from job_scout.db import Base
 Origin = Literal["manual", "discovery"]
 # Active entries are pulled; one Discovery rejected, or that kept failing, is not
 Status = Literal["active", "rejected_by_discovery", "broken"]
+# A pull that produced a snapshot; one that failed; one the ATS put off (HTTP 429)
+PullStatus = Literal["ok", "failed", "rate_limited"]
 
 
 class WatchlistEntry(Base):
@@ -38,4 +40,15 @@ class WatchlistEntry(Base):
     discovered_at: Mapped[datetime | None]
     verified: Mapped[bool] = mapped_column(default=False)  # once a pull has succeeded
     status: Mapped[Status] = mapped_column(String, default="active")
+    # How the last pull went; null before the first
+    last_pull_at: Mapped[datetime | None]
+    last_pull_status: Mapped[PullStatus | None] = mapped_column(String)
+    last_pull_error: Mapped[str | None]
+    # What the lifecycle rules in `pulls.py` count
+    consecutive_failures: Mapped[int] = mapped_column(default=0, server_default="0")
+    consecutive_empty_snapshots: Mapped[int] = mapped_column(default=0, server_default="0")
+    # The last pull reported each way, so a retry is known; kept when the counts start again
+    last_failed_pull_id: Mapped[str | None]
+    last_rate_limited_pull_id: Mapped[str | None]
+    last_snapshot_pull_id: Mapped[str | None]
     deleted_at: Mapped[datetime | None]

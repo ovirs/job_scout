@@ -4,12 +4,9 @@ the ETL reads from it."""
 from typing import Any
 
 import httpx
-import psycopg
 import pytest
+from board_helpers import board_postings, ingested, pulled
 from test_etl_api import etl_watchlist, report_adapters
-
-from job_scout.config import Settings
-from job_scout.owners import LOCAL_USER_ID
 
 WAVE_1 = ("greenhouse", "ashby", "lever")
 EVERY_KNOWN_ATS = (
@@ -297,18 +294,17 @@ async def test_renaming_an_entry_records_the_users_name(api: httpx.AsyncClient) 
 
 
 async def test_renaming_an_entry_renames_every_job_posting_from_its_board(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
     entry = await watched(api, "https://jobs.ashbyhq.com/acme-ai")
-    from_board = store_pipeline_posting(settings, "ashby", "acme-ai", "Acme Ai", "p1")
-    closed = store_pipeline_posting(settings, "ashby", "acme-ai", "Acme Ai", "p2", closed=True)
-    other_board = store_pipeline_posting(settings, "ashby", "globex", "Globex", "p1")
+    await watched(api, "https://jobs.ashbyhq.com/globex")
+    await ingested(api, pulled("open"), pulled("closed"), ats="ashby", ats_board="acme-ai")
+    await ingested(api, pulled("open"), ats="ashby", ats_board="acme-ai")
+    await ingested(api, pulled("other"), ats="ashby", ats_board="globex")
 
     await rename(api, entry["id"], "Acme AI")
 
-    assert await company_of(api, from_board) == "Acme AI"
-    assert await company_of(api, closed) == "Acme AI"
-    assert await company_of(api, other_board) == "Globex"
+    assert await companies(api) == {"open": "Acme AI", "closed": "Acme AI", "other": "Globex"}
 
 
 async def test_an_entry_cannot_be_renamed_to_nothing(api: httpx.AsyncClient) -> None:
@@ -323,17 +319,17 @@ async def test_an_unknown_entry_is_not_found(api: httpx.AsyncClient) -> None:
 
 
 async def test_removing_an_entry_stops_watching_it_and_keeps_its_postings(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
     entry = await watched(api, "https://jobs.lever.co/acme")
-    posting = store_pipeline_posting(settings, "lever", "acme", "Acme", "p1")
+    await ingested(api, pulled("p1"))
 
     response = await api.delete(f"/api/watchlist/{entry['id']}")
 
     assert response.status_code == 204
     assert await watchlist(api) == []
     assert (await etl_watchlist(api)).json() == []
-    assert await company_of(api, posting) == "Acme"
+    assert await companies(api) == {"p1": "Acme"}
     assert (await rename(api, entry["id"], "Acme Inc")).status_code == 404
 
 
@@ -351,62 +347,6 @@ async def test_pasting_a_removed_entry_again_watches_it_again(api: httpx.AsyncCl
     assert [e["ats_board"] for e in (await etl_watchlist(api)).json()] == ["acme"]
 
 
-async def test_a_broken_entry_is_not_pulled_until_pasted_again(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
-    entry = await watched(api, "https://jobs.lever.co/acme")
-    mark_broken_after_a_successful_pull(settings, entry["id"])
-    assert (await etl_watchlist(api)).json() == []
-    assert [e["status"] for e in await watchlist(api)] == ["broken"]
-
-    again = await watched(api, "https://jobs.lever.co/acme")
-
-    assert (again["status"], again["verified"]) == ("active", False)
-    assert [e["ats_board"] for e in (await etl_watchlist(api)).json()] == ["acme"]
-
-
-def store_pipeline_posting(
-    settings: Settings,
-    ats: str,
-    ats_board: str,
-    company: str,
-    ats_posting_id: str,
-    *,
-    closed: bool = False,
-) -> int:
-    """A Job Posting as a Pipeline would store it, which no API can make yet."""
-    with psycopg.connect(settings.database_url) as conn:
-        row = conn.execute(
-            "INSERT INTO job_postings (owner_id, source, source_posting_id, company, title,"
-            " description, content_hash, ats, ats_board, ats_posting_id, screened_in, closed_at)"
-            " VALUES (%(owner)s, %(ats)s, %(id)s, %(company)s, 'Data Engineer', 'Build pipes.',"
-            " 'hash', %(ats)s, %(board)s, %(id)s, NULL, CASE WHEN %(closed)s THEN now() END)"
-            " RETURNING id",
-            {
-                "owner": LOCAL_USER_ID,
-                "ats": ats,
-                "board": ats_board,
-                "id": ats_posting_id,
-                "company": company,
-                "closed": closed,
-            },
-        ).fetchone()
-    assert row is not None
-    posting_id: int = row[0]
-    return posting_id
-
-
-def mark_broken_after_a_successful_pull(settings: Settings, entry_id: int) -> None:
-    """What the broken-board rule will do after 7 failed pulls, which no API reports yet."""
-    with psycopg.connect(settings.database_url) as conn:
-        conn.execute(
-            "UPDATE watchlist_entries SET status = 'broken', verified = true WHERE id = %(id)s",
-            {"id": entry_id},
-        )
-
-
-async def company_of(client: httpx.AsyncClient, posting_id: int) -> str:
-    response = await client.get(f"/api/job-postings/{posting_id}")
-    assert response.status_code == 200, response.text
-    company: str = response.json()["company"]
-    return company
+async def companies(client: httpx.AsyncClient) -> dict[str, str]:
+    """Each pulled posting's company, by the ATS's id of it."""
+    return {key: posting["company"] for key, posting in (await board_postings(client)).items()}

@@ -28,6 +28,18 @@ ETL_CALLS = [
     ("GET", "/api/etl/searches", None),
     ("POST", "/api/etl/searches/failures", {"search_id": 1, "error": "Timed out"}),
     ("POST", "/api/etl/searches/results", {"search_id": 1, "provider": "serper", "results": []}),
+    ("POST", "/api/etl/boards/snapshots", {"ats": "lever", "ats_board": "acme", "postings": []}),
+    (
+        "POST",
+        "/api/etl/boards/outcomes",
+        {
+            "pull_id": "1",
+            "ats": "lever",
+            "ats_board": "acme",
+            "outcome": "failed",
+            "error": "Timed out",
+        },
+    ),
 ]
 
 

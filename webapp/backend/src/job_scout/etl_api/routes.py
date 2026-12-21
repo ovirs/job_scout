@@ -2,28 +2,36 @@
 route here requires the service credential, as an `Authorization: Bearer` header, and is
 idempotent on retry."""
 
-from typing import Annotated
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import ValidationError
 
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.ats_registry.registry import SEARCH_HOSTS
 from job_scout.discovery import domain as discovery
 from job_scout.etl_api import domain as etl_api
+from job_scout.etl_api import request_body
 from job_scout.etl_api.schemas import (
     AdapterReport,
+    BoardSnapshot,
     EtlSearch,
     EtlSearches,
     EtlWatchlistEntry,
+    PullOutcome,
     SearchFailure,
     SearchResults,
     SearchResultsFiled,
+    SnapshotIngested,
     SupportedAts,
 )
 from job_scout.routing import Owner, Session
 from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
+from job_scout.watchlist import pulls
 
 _bearer = HTTPBearer(auto_error=False, description="The ETL's service credential")
 
@@ -67,6 +75,84 @@ async def etl_watchlist(
     return [EtlWatchlistEntry.of(entry) for entry in entries]
 
 
+# The most a board snapshot may be, uncompressed
+MAX_SNAPSHOT_BYTES = 50 * 1024 * 1024
+
+
+async def _board_snapshot(request: Request) -> BoardSnapshot:
+    """The snapshot in the request's body. Read here rather than by FastAPI, which knows no
+    gzip and reads a body before it checks the service credential."""
+    body = await request_body.read(request, limit=MAX_SNAPSHOT_BYTES)
+    try:
+        return BoardSnapshot.model_validate_json(body)
+    except ValidationError as error:
+        # Without the input, which may be the whole board
+        errors = error.errors(include_input=False, include_url=False, include_context=False)
+        raise RequestValidationError(
+            [{**each, "loc": ("body", *each["loc"])} for each in errors]
+        ) from error
+
+
+def _snapshot_openapi() -> dict[str, Any]:
+    """The snapshot's body as the OpenAPI schema describes it, its one nested model inline."""
+    schema = BoardSnapshot.model_json_schema()
+    schema["properties"]["postings"]["items"] = schema.pop("$defs")["SnapshotPosting"]
+    return {"requestBody": {"required": True, "content": {"application/json": {"schema": schema}}}}
+
+
+@router.post("/boards/snapshots", openapi_extra=_snapshot_openapi())
+async def submit_board_snapshot(
+    snapshot: Annotated[BoardSnapshot, Depends(_board_snapshot)], session: Session, owner: Owner
+) -> SnapshotIngested:
+    """Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed
+    (`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are
+    stored, unscreened; those stored already are updated when their text changed, and
+    reopened when closed. A `complete` snapshot closes the open postings it does not
+    contain, except that a board with 5 or more open closes on an empty one only from the
+    second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
+    the board is not an active Watchlist entry. A snapshot without descriptions is refused
+    (422) for now. A retry, known by
+    its `pull_id`, changes nothing."""
+    try:
+        ingested = await etl_api.ingest_snapshot(
+            session,
+            owner_id=owner,
+            ats=snapshot.ats,
+            ats_board=snapshot.ats_board,
+            pull_id=snapshot.pull_id,
+            complete=snapshot.complete,
+            board_name=(snapshot.board_name or "").strip() or None,
+            postings=snapshot.pulled(),
+        )
+    except pulls.NotWatched as refused:
+        raise HTTPException(status_code=409, detail=str(refused)) from refused
+    await session.commit()
+    return SnapshotIngested.of(ingested)
+
+
+@router.post("/boards/outcomes", status_code=204)
+async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner) -> None:
+    """Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
+    marks the entry broken: it is no longer pulled, and its open postings close.
+    `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
+    not an active Watchlist entry, except that a report on one already broken changes
+    nothing. A retry, known by its `pull_id`, changes nothing."""
+    record = pulls.record_failure if body.outcome == "failed" else pulls.record_rate_limited
+    try:
+        await record(
+            session,
+            owner_id=owner,
+            ats=body.ats,
+            ats_board=body.ats_board,
+            pull_id=body.pull_id,
+            error=body.error,
+            now=datetime.now(UTC),
+        )
+    except pulls.NotWatched as refused:
+        raise HTTPException(status_code=409, detail=str(refused)) from refused
+    await session.commit()
+
+
 @router.get("/searches")
 async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
     """Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery
@@ -83,10 +169,10 @@ async def submit_search_results(
 ) -> SearchResultsFiled:
     """Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
     is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
-    unverified (unless the Watchlist already holds it, watched, removed, rejected or
-    broken), while the day's limit on companies added allows; a posting on a known
-    unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
-    Records the run as a success. Idempotent on retry. 404 for no such Search."""
+    unverified (unless the Watchlist already holds it, watched, removed or rejected; a
+    broken one gets another try), while the day's limit on companies added allows; a posting
+    on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
+    dropped. Records the run as a success. Idempotent on retry. 404 for no such Search."""
     try:
         filed = await discovery.file_results(
             session,

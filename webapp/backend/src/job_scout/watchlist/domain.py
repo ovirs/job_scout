@@ -5,14 +5,15 @@ board or of one of its postings; a manual paste is never checked by Discovery's 
 gate. Removing an entry keeps it, and its postings, and pasting it again brings it back.
 
 Discovery adds the boards its Searches find, but never one the Watchlist already holds in
-any state: watched, removed by the user, rejected by Discovery or broken.
+any state: watched, removed by the user, rejected by Discovery or broken. Finding a broken
+one again only gives it another try. What each pull does to an entry is in `pulls.py`.
 """
 
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +66,8 @@ async def add_manually(session: AsyncSession, *, owner_id: uuid.UUID, url: str) 
         entry.verified = False  # another try, from scratch
     entry.status = "active"
     entry.deleted_at = None
+    entry.consecutive_failures = 0
+    entry.consecutive_empty_snapshots = 0
     return entry
 
 
@@ -137,6 +140,29 @@ async def add_discovered(
         .returning(WatchlistEntry.id)
     )
     return added is not None
+
+
+async def retry_broken(
+    session: AsyncSession, *, owner_id: uuid.UUID, boards: Iterable[tuple[str, str]]
+) -> None:
+    """Give the broken ones of the `(ats, ats_board)` boards, which Discovery found again,
+    another try: active and unverified. One the user removed stays removed. The caller
+    commits."""
+    wanted = list(set(boards))
+    if not wanted:
+        return
+    await session.execute(
+        update(WatchlistEntry)
+        .where(
+            WatchlistEntry.owner_id == owner_id,
+            tuple_(WatchlistEntry.ats, WatchlistEntry.ats_board).in_(wanted),
+            WatchlistEntry.status == "broken",
+            WatchlistEntry.deleted_at.is_(None),
+        )
+        .values(
+            status="active", verified=False, consecutive_failures=0, consecutive_empty_snapshots=0
+        )
+    )
 
 
 async def discovered_since(session: AsyncSession, *, owner_id: uuid.UUID, since: datetime) -> int:
@@ -222,8 +248,14 @@ async def to_pull(
 async def rename(session: AsyncSession, entry: WatchlistEntry, company_name: str) -> None:
     """Give the entry, and every Job Posting from its board, the user's name for the
     company; later pulls keep it. The caller commits."""
-    entry.company_name = company_name
     entry.user_renamed = True
+    await name_company(session, entry, company_name)
+
+
+async def name_company(session: AsyncSession, entry: WatchlistEntry, company_name: str) -> None:
+    """Name the company, for the entry and every Job Posting from its board. The caller
+    commits."""
+    entry.company_name = company_name
     await job_postings.rename_board_company(
         session,
         owner_id=entry.owner_id,

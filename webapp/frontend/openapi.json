@@ -270,7 +270,7 @@
     "/api/evaluations/rerun-unacted": {
       "post": {
         "summary": "Rerun Unacted Evaluations",
-        "description": "Queue a new Evaluation, with the current user inputs, of every open posting not\nacted on (with no Triage and no live Application); returns them. A posting whose\nEvaluation is already under way is left to it.",
+        "description": "Queue a new Evaluation, with the current user inputs, of every open posting not\nacted on (with no Triage and no live Application); returns them. A posting whose\nEvaluation is already under way is left to it, and a Pipeline posting that has not\nscreened in is left out.",
         "operationId": "rerun_unacted_evaluations",
         "responses": {
           "201": {
@@ -2642,6 +2642,222 @@
         }
       }
     },
+    "/api/etl/boards/snapshots": {
+      "post": {
+        "summary": "Submit Board Snapshot",
+        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by\nits `pull_id`, changes nothing.",
+        "operationId": "submit_board_snapshot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "pull_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
+                    "title": "Pull Id",
+                    "examples": [
+                      "4b0a7c8e-7f0e-4d0c-9a55-0f5f6c1d2e3a"
+                    ]
+                  },
+                  "ats": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
+                    "title": "Ats"
+                  },
+                  "ats_board": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
+                    "title": "Ats Board"
+                  },
+                  "complete": {
+                    "type": "boolean",
+                    "title": "Complete"
+                  },
+                  "includes_descriptions": {
+                    "type": "boolean",
+                    "title": "Includes Descriptions"
+                  },
+                  "board_name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Board Name"
+                  },
+                  "postings": {
+                    "items": {
+                      "properties": {
+                        "ats_posting_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\x00]*$",
+                          "title": "Ats Posting Id"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "title": "Title"
+                        },
+                        "location_text": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Location Text"
+                        },
+                        "workplace_type": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "remote",
+                                "hybrid",
+                                "onsite"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Workplace Type"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Description"
+                        },
+                        "url": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Url"
+                        },
+                        "ats_published_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Ats Published At"
+                        },
+                        "raw_payload": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "title": "Raw Payload"
+                        }
+                      },
+                      "type": "object",
+                      "required": [
+                        "ats_posting_id",
+                        "title",
+                        "raw_payload"
+                      ],
+                      "title": "SnapshotPosting",
+                      "description": "One posting on the board, as the ETL's adapter mapped it."
+                    },
+                    "type": "array",
+                    "title": "Postings"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "pull_id",
+                  "ats",
+                  "ats_board",
+                  "complete",
+                  "includes_descriptions",
+                  "postings"
+                ],
+                "title": "BoardSnapshot",
+                "description": "Everything one pull read from a board."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotIngested"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/etl/boards/outcomes": {
+      "post": {
+        "summary": "Report Pull Outcome",
+        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a report on one already broken changes\nnothing. A retry, known by its `pull_id`, changes nothing.",
+        "operationId": "report_pull_outcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullOutcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/etl/searches": {
       "get": {
         "summary": "Etl Searches",
@@ -2669,7 +2885,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed, rejected or\nbroken), while the day's limit on companies added allows; a posting on a known\nunsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.\nRecords the run as a success. Idempotent on retry. 404 for no such Search.",
+        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run as a success. Idempotent on retry. 404 for no such Search.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {
@@ -4923,10 +5139,27 @@
             ],
             "title": "Pasted Text"
           },
+          "ats_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ats Published At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
           },
           "closed_at": {
             "anyOf": [
@@ -5019,7 +5252,9 @@
           "description",
           "url",
           "pasted_text",
+          "ats_published_at",
           "created_at",
+          "last_seen_at",
           "closed_at",
           "extracted_fields",
           "evaluation_status",
@@ -5545,6 +5780,57 @@
         "title": "ProviderRead",
         "description": "A Provider: whether it can be set up yet (it has an adapter), and the owner's key."
       },
+      "PullOutcome": {
+        "properties": {
+          "pull_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Pull Id",
+            "examples": [
+              "4b0a7c8e-7f0e-4d0c-9a55-0f5f6c1d2e3a"
+            ]
+          },
+          "ats": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Ats"
+          },
+          "ats_board": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Ats Board"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "rate_limited"
+            ],
+            "title": "Outcome"
+          },
+          "error": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Error",
+            "examples": [
+              "Greenhouse answered 404 Not Found"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "pull_id",
+          "ats",
+          "ats_board",
+          "outcome",
+          "error"
+        ],
+        "title": "PullOutcome",
+        "description": "A pull that produced no snapshot."
+      },
       "SalaryRange": {
         "properties": {
           "minimum": {
@@ -5962,6 +6248,40 @@
         ],
         "title": "ShowSnapshotsSave"
       },
+      "SnapshotIngested": {
+        "properties": {
+          "new": {
+            "type": "integer",
+            "title": "New"
+          },
+          "changed": {
+            "type": "integer",
+            "title": "Changed"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "reopened": {
+            "type": "integer",
+            "title": "Reopened"
+          },
+          "closed": {
+            "type": "integer",
+            "title": "Closed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new",
+          "changed",
+          "unchanged",
+          "reopened",
+          "closed"
+        ],
+        "title": "SnapshotIngested",
+        "description": "What a snapshot came to: all zeros for a retry of one already stored."
+      },
       "Step": {
         "type": "string",
         "enum": [
@@ -6295,6 +6615,45 @@
               "broken"
             ],
             "title": "Status"
+          },
+          "last_pull_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull At"
+          },
+          "last_pull_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "failed",
+                  "rate_limited"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull Status"
+          },
+          "last_pull_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull Error"
           }
         },
         "type": "object",
@@ -6310,7 +6669,10 @@
           "discovered_by",
           "discovered_at",
           "verified",
-          "status"
+          "status",
+          "last_pull_at",
+          "last_pull_status",
+          "last_pull_error"
         ],
         "title": "WatchlistEntryRead"
       },
