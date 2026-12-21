@@ -19,3 +19,14 @@ class EtlSettings(BaseSettings):
     # How long a failed call to the webapp waits before its first retry; each later retry
     # waits twice as long as the one before
     api_retry_wait_seconds: float = 2.0
+
+    # The search providers' API keys: Discovery runs each provider whose key is set
+    serper_api_key: SecretStr | None = None
+    brave_api_key: SecretStr | None = None
+
+    # How long a search request the provider could not answer waits before its first retry;
+    # each later retry waits twice as long as the one before
+    search_retry_wait_seconds: float = 2.0
+
+    # How long Brave's requests are spaced apart, to stay under its per-second limit
+    brave_request_interval_seconds: float = 1.0

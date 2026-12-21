@@ -1,5 +1,6 @@
-"""DAG 1, daily: report the ETL's adapters to the webapp. Discovery and the board pulls
-follow it as they are built.
+"""DAG 1, daily: report the ETL's adapters to the webapp, then run Discovery, so a company
+discovered in the morning is pulled the same day. The board pulls follow Discovery as they
+are built.
 
 Each task runs an entrypoint from `job_scout_etl.tasks`, where the work is; the DAG only says
 when, in what order and with what retries. Settings are read when a task runs, not when the
@@ -7,6 +8,7 @@ DAG is parsed.
 """
 
 import asyncio
+from dataclasses import asdict
 from datetime import timedelta
 
 from airflow.sdk import dag, task
@@ -35,7 +37,14 @@ def daily() -> None:
         """Tell the webapp which ATSs the ETL pulls (Endpoint 7)."""
         return asyncio.run(tasks.report_adapters(EtlSettings()))
 
-    report_adapters()
+    @task
+    def discovery() -> dict[str, int]:
+        """Run every active Search on every known ATS search host through the configured
+        search providers, and submit the results to the webapp (Endpoints 4 to 6). A failed
+        Search is reported to the webapp and does not fail the task."""
+        return asdict(asyncio.run(tasks.discovery(EtlSettings())))
+
+    report_adapters() >> discovery()
 
 
 daily()
