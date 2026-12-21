@@ -1,11 +1,11 @@
 # Autonomy Workflow
 
-Contract for autonomous Phase 2 ticket execution in this repository. Reusable orchestration skills (`/dispatch-ready`, `/drive-ticket`, `/full-send`, `/full-stop`) read this file for repo-specific settings, safety gates, and review rules.
+Contract for autonomous ticket execution in this repository. Reusable orchestration skills (`/dispatch-ready`, `/drive-ticket`, `/full-send`, `/full-stop`) read this file for repo-specific settings, safety gates, and review rules.
 
 ## Execution Model & Concurrency
 
 - **Per-Ticket Driver Thread:** One top-level T3 Code worktree thread per ticket (`issue-<n>-<short-slug>` branched from `origin/main`). The driver implements, tests, opens the PR, delegates cross-provider reviews, watches CI, and executes the terminal action.
-- **Parallelism:** `max_parallel: 1` (single active ticket at a time; no parallel ticket launches).
+- **Parallelism:** `max_parallel: 3` (up to 3 active tickets in parallel).
 - **Chaining:** `auto_chain: false` (stop once the ticket reaches a terminal state; do not auto-dispatch newly unblocked tickets).
 - **Never dispatch `blocked-upstream`:** a ticket labelled `blocked-upstream` is never dispatched or driven, even if it also carries `ready-for-agent`. Only the re-check procedure in `docs/agents/triage-labels.md` moves it on.
 
