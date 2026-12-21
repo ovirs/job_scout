@@ -31,6 +31,7 @@ from job_scout.config import Settings
 from job_scout.llm.fake import FakeLlm, FakeModelLister
 from job_scout.llm.interface import ModelChoice
 from job_scout.llm_runs.domain import STUCK_AFTER
+from job_scout.waits import domain as waits
 
 TEMPLATE_DATABASE = "job_scout_template"
 
@@ -180,13 +181,14 @@ def run_queued_tasks(settings: Settings, fake_llm: FakeLlm) -> Callable[[], Awai
 
 @pytest.fixture
 def queued_tasks(settings: Settings) -> Callable[[], Awaitable[list[str]]]:
-    """The names of the tasks waiting in the queue."""
+    """The names of the tasks waiting in the queue, but for the look for tries due, which the
+    worker queues every minute."""
 
     async def list_queued() -> list[str]:
         task_queue = queue.build(settings)
         async with task_queue.open_async():
             jobs = await task_queue.job_manager.list_jobs_async(status="todo")
-        return [job.task_name for job in jobs]
+        return [job.task_name for job in jobs if job.task_name != waits.TRY_TASK]
 
     return list_queued
 

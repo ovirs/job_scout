@@ -108,9 +108,10 @@ class AnthropicLlm:
             # Stored in Anthropic's own names; a level the model does not take is rejected
             output_config["effort"] = cast(Any, self._choice.effort)
         try:
-            # A client per call, closed after it: the worker connects afresh on every attempt
+            # A client per call, closed after it: the worker connects afresh on every attempt.
+            # It never retries: the run's queue does, and tries one call for a waiting Provider
             async with anthropic.AsyncAnthropic(
-                api_key=self._api_key, http_client=self._http
+                api_key=self._api_key, http_client=self._http, max_retries=0
             ) as client:
                 response = await client.messages.create(
                     model=self._choice.model,

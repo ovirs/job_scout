@@ -18,15 +18,17 @@ import { Highlighted, scrollToQuote } from './Highlighted'
 import { PostingNotes } from './Notes'
 import { TriageButtons } from './TriageButtons'
 import { Loading } from './Waiting'
+import { WAITING_REFRESH_MS } from './WaitBanner'
 
 export function JobPostingPage({ id }: { id: number }) {
   const path = { job_posting_id: id }
   const posting = useQuery(getJobPostingOptions({ path }))
   const runs = useQuery({
     ...listEvaluationsOptions({ path }),
-    // Poll while the latest Evaluation is under way, and not stuck
+    // Poll while the latest Evaluation is under way, and not stuck; more slowly while it waits
     refetchInterval: (query) => {
       const latest = latestOf(query.state.data ?? [])
+      if (latest?.status === 'waiting') return WAITING_REFRESH_MS
       const underWay = latest?.status === 'queued' || latest?.status === 'running'
       return underWay && !latest.stuck ? 1000 : false
     },

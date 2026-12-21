@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+import procrastinate
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +46,7 @@ from job_scout.settings.models import (
     ProviderKey,
     StepDefault,
 )
+from job_scout.waits import domain as waits
 
 PROVIDER_NAMES: dict[Provider, str] = {
     "anthropic": "Anthropic",
@@ -141,6 +143,7 @@ async def require_set_up(session: AsyncSession, *, owner_id: uuid.UUID) -> None:
 async def save_key(
     session: AsyncSession,
     lister: ModelLister,
+    task_queue: procrastinate.App,
     *,
     owner_id: uuid.UUID,
     provider: Provider,
@@ -148,8 +151,10 @@ async def save_key(
 ) -> ProviderKey:
     """Save the owner's key for the Provider, replacing any earlier one, committed, once
     the Provider lists its models with it. A step with no default yet takes its
-    recommended choice when that is now offered. Raises `NotAvailable` for a Provider with
-    no adapter, and `Refused`, saving nothing, when the Provider refuses the key."""
+    recommended choice when that is now offered. While the Provider refuses calls because
+    of the account, one call is tried at once, with the new key. Raises `NotAvailable` for
+    a Provider with no adapter, and `Refused`, saving nothing, when the Provider refuses
+    the key."""
     if provider not in lister.available:
         raise NotAvailable(f"{PROVIDER_NAMES[provider]} is not available yet")
     listing = await lister.list_models(provider, api_key)
@@ -164,7 +169,12 @@ async def save_key(
     stored = (await _listings(session, owner_id=owner_id)).get(provider)
     _store_listing(session, stored, owner_id=owner_id, provider=provider, listing=listing)
     await _seed_recommended(session, lister, owner_id=owner_id)
+    try_soon = await waits.key_saved(
+        session, owner_id=owner_id, provider=provider, now=key.saved_at
+    )
     await session.commit()
+    if try_soon:
+        await waits.try_soon(task_queue)
     return key
 
 

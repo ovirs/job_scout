@@ -96,6 +96,7 @@ async def sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[Async
         await provider_settings.save_key(
             session,
             FakeModelLister(),
+            queue.build(settings),  # nothing waits, so nothing is queued
             owner_id=LOCAL_USER_ID,
             provider="anthropic",
             api_key=TEST_KEY,

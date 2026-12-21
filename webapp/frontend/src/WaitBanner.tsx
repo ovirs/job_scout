@@ -4,13 +4,20 @@ import type { WaitRead } from './api/types.gen'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
 import { refusal } from './refusal'
 
-// How often the banner looks again: a wait is tried every 15 minutes, or when the user asks
+// How often a view of waiting work looks again: a wait's call may go through at any time,
+// tried by the worker or made by the user, and work then resumes
+export const WAITING_REFRESH_MS = 10_000
+
+// How often the banner looks for a wait while none is in place
 const REFRESH_MS = 30_000
 
 /** Above every page while automatic work waits: why, how many postings wait, and what
  * resumes it. Nothing while nothing waits. */
 export function WaitBanner() {
-  const waits = useQuery({ ...listWaitsOptions(), refetchInterval: REFRESH_MS })
+  const waits = useQuery({
+    ...listWaitsOptions(),
+    refetchInterval: (query) => (query.state.data?.length ? WAITING_REFRESH_MS : REFRESH_MS),
+  })
   if (!waits.data?.length) return null
   return (
     <div className="wait-banners">

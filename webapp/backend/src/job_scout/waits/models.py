@@ -18,8 +18,8 @@ class Wait(Base):
     is made, and the runs it held resume once it is lifted. User-started work never waits.
 
     A Provider's reasons cover its calls; the First Run Budget covers every Provider's calls
-    for First Runs. For an account refusal one call is tried at `next_try_at`, and the wait
-    is lifted once a call to the Provider goes through.
+    for First Runs. For an account refusal one call is tried once `next_try_at` comes, and the
+    wait is lifted once a call to the Provider sent after its latest refusal goes through.
     """
 
     __tablename__ = "waits"
@@ -35,5 +35,9 @@ class Wait(Base):
     # What the Provider said, for an account refusal: the latest refusal's words
     detail: Mapped[str | None]
     since: Mapped[datetime]
-    # When one call is tried again, for an account refusal; null for the other reasons
+    # When the Provider last refused a call, for an account refusal: only a call sent after
+    # it that goes through lifts the wait
+    refused_at: Mapped[datetime | None]
+    # When one call is tried again, for an account refusal; null for the other reasons. Due
+    # while the call tried last is still under way, it is tried once that one is refused.
     next_try_at: Mapped[datetime | None]

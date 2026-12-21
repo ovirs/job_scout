@@ -173,9 +173,11 @@ SPENDING_LIMIT = (
     ],
 )
 async def test_each_refusal_becomes_its_kind(status: int, body: Any, kind: str) -> None:
+    requests: list[httpx2.Request] = []
+
     def answering(request: httpx2.Request) -> httpx2.Response:
-        # The SDK retries a rate limit itself, unless told not to
-        return httpx2.Response(status, json=body, headers={"x-should-retry": "false"})
+        requests.append(request)
+        return httpx2.Response(status, json=body)
 
     llm = AnthropicLlm(
         ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort=None),
@@ -189,3 +191,4 @@ async def test_each_refusal_becomes_its_kind(status: int, body: Any, kind: str) 
     assert outcome.result.kind == kind
     assert body["error"]["message"] in outcome.result.reason
     assert outcome.usage is None
+    assert len(requests) == 1  # the SDK never retries: the run's queue does

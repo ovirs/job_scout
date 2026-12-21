@@ -5,18 +5,21 @@ reason when it refuses. Nothing waiting fails or is dropped; `llm_runs` holds it
 the queue while a wait covers them, and queues them again, in order, once it is lifted.
 
 An account refusal (no credit, a spending limit, a bad key, or a rate limit that outlasts
-every retry) places a wait on the Provider. One held call is tried every `TRY_EVERY`, and
-at once when the user saves a key for the Provider or asks to try again; the wait is
-lifted as soon as a call to the Provider goes through, whoever made it. The other reasons, a
-Monthly Cap and the First Run Budget, are placed and lifted by what keeps those limits.
+every retry) places a wait on the Provider. One held call is tried once its next try is
+due: `TRY_EVERY` after the last one, or at once when the user saves a key for the Provider
+or asks to try again. The worker looks for tries due every minute, so a try is never lost.
+The wait is lifted as soon as a call to the Provider that was sent after its latest refusal
+goes through, whoever made it. The other reasons, a Monthly Cap and the First Run Budget,
+are placed and lifted by what keeps those limits.
 """
 
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta
 
 import procrastinate
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,9 +32,14 @@ logger = logging.getLogger(__name__)
 # How often one call is tried again while a Provider refuses calls because of the account
 TRY_EVERY = timedelta(minutes=15)
 
-# The task that tries one call for a wait on an account refusal once it is due, with the
-# wait's id and the time it was due; what it tries is `llm_runs`'s, which registers it
-TRY_TASK = "try_waiting_work"
+# The task that tries one call for each wait on an account refusal whose try is due; what
+# it tries is `llm_runs`'s, which registers it to run every minute, and at once when asked
+TRY_TASK = "try_due_waits"
+
+
+class NotTriedAgain(Exception):
+    """Only a Provider refusing calls because of the account is tried again on request: the
+    other reasons wait for a new month or a higher limit."""
 
 
 def covers(wait: Wait, *, provider: Provider, first_run: bool) -> bool:
@@ -64,8 +72,10 @@ async def account_refused(
     session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, detail: str, now: datetime
 ) -> Wait:
     """Place the wait for the Provider's refusal of the owner's account, or keep the one in
-    place, with the Provider's latest words and the next call tried `TRY_EVERY` from now.
-    Locked until the transaction ends; the caller commits, and schedules the next try."""
+    place, with the Provider's latest words, refused now. Its next call is tried `TRY_EVERY`
+    from now, unless a try is due already: one the user asked for, say, while this call was
+    under way, which still comes at once. Locked until the transaction ends; the caller
+    commits."""
     wait_id = await session.scalar(
         insert(Wait)
         .values(
@@ -74,11 +84,18 @@ async def account_refused(
             provider=provider,
             detail=detail,
             since=now,
+            refused_at=now,
             next_try_at=now + TRY_EVERY,
         )
         .on_conflict_do_update(
             index_elements=[Wait.owner_id, Wait.reason, Wait.provider],
-            set_={"detail": detail, "next_try_at": now + TRY_EVERY},
+            set_={
+                "detail": detail,
+                "refused_at": now,
+                "next_try_at": case(
+                    (Wait.next_try_at <= now, Wait.next_try_at), else_=now + TRY_EVERY
+                ),
+            },
         )
         .returning(Wait.id)
     )
@@ -98,34 +115,61 @@ async def account_wait(
     )
 
 
-async def locked(session: AsyncSession, wait_id: int) -> Wait | None:
-    """The wait, locked until the transaction ends; None once it was lifted."""
-    return await session.get(Wait, wait_id, with_for_update=True, populate_existing=True)
+def lifted_by(wait: Wait, called_at: datetime) -> bool:
+    """Whether a call sent then that went through lifts the wait: only one sent after the
+    Provider last refused, which a slower call sent before cannot speak for."""
+    return wait.reason == "account" and (wait.refused_at is None or wait.refused_at < called_at)
+
+
+async def due(session: AsyncSession, now: datetime) -> list[Wait]:
+    """Every owner's waits on an account refusal whose try is due, the oldest first, locked
+    until the transaction ends; one another try has locked is left to it."""
+    found = await session.scalars(
+        select(Wait)
+        .where(Wait.reason == "account", Wait.next_try_at <= now)
+        .order_by(Wait.id)
+        .with_for_update(skip_locked=True)
+    )
+    return list(found)
 
 
 async def try_again(
     session: AsyncSession, task_queue: procrastinate.App, wait: Wait, now: datetime
 ) -> None:
-    """Have the locked wait's call tried at once: the user asked to, or saved a key for the
-    Provider. Commits the session."""
+    """Have the locked wait's call tried at once, as the user asked. Commits the session.
+    Raises `NotTriedAgain` for a wait of another reason than an account refusal."""
+    if wait.reason != "account":
+        raise NotTriedAgain
     wait.next_try_at = now
     await session.commit()
-    await schedule_try(task_queue, wait)
+    await try_soon(task_queue)
 
 
-async def schedule_try(task_queue: procrastinate.App, wait: Wait) -> None:
-    """Put the wait's next try on the queue, for when it is due, ahead of automatic work. A
-    try is for the time it was due: one whose time moved since does nothing."""
-    at = wait.next_try_at
-    if at is None:
-        return
+async def key_saved(
+    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, now: datetime
+) -> bool:
+    """The owner saved a key for the Provider: while it refuses calls because of the
+    account, one call is tried at once, with the new key. Uncommitted; returns whether to
+    call `try_soon` once the caller commits."""
+    wait = await account_wait(session, owner_id=owner_id, provider=provider)
+    if wait is None:
+        return False
+    wait.next_try_at = now
+    return True
+
+
+async def try_soon(task_queue: procrastinate.App) -> None:
+    """Look for tries due at once, ahead of automatic work, rather than at the next minute.
+    Only a convenience: when it cannot be queued, or one is queued already, the next minute's
+    look finds them all the same."""
     try:
         await task_queue.configure_task(
-            TRY_TASK, schedule_at=at, priority=queue.USER_STARTED_PRIORITY
-        ).defer_async(wait_id=wait.id, at=at.isoformat())
+            TRY_TASK, priority=queue.USER_STARTED_PRIORITY, queueing_lock=TRY_TASK
+        ).defer_async(timestamp=int(time.time()))
+    except procrastinate.exceptions.AlreadyEnqueued:
+        pass
     except Exception:
-        # The next refusal, saved key or try the user asks for schedules it again
-        logger.exception("Could not schedule the next try of wait %s", wait.id)
+        logger.exception("Could not queue a look for tries due; the next minute's will look")
 
 
 async def listed(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Wait]:
@@ -136,5 +180,5 @@ async def listed(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Wait]:
 
 async def owned(session: AsyncSession, *, owner_id: uuid.UUID, wait_id: int) -> Wait | None:
     """One of the owner's waits, locked until the transaction ends; None once lifted."""
-    wait = await locked(session, wait_id)
+    wait = await session.get(Wait, wait_id, with_for_update=True, populate_existing=True)
     return wait if wait is not None and wait.owner_id == owner_id else None

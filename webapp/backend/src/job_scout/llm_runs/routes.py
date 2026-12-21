@@ -43,9 +43,10 @@ async def try_wait_again(
     wait = await waits.owned(session, owner_id=owner, wait_id=wait_id)
     if wait is None:
         raise HTTPException(status_code=404, detail="Nothing waits for that any more")
-    if wait.reason != "account":
+    try:
+        await waits.try_again(session, task_queue, wait, datetime.now(UTC))
+    except waits.NotTriedAgain:
         raise HTTPException(
             status_code=409, detail="Only a Provider refusing calls can be tried again"
-        )
-    await waits.try_again(session, task_queue, wait, datetime.now(UTC))
+        ) from None
     return WaitRead.of(wait, await llm_runs.held(session, tasks, wait))

@@ -23,9 +23,10 @@ the result. This module owns the rest:
   queue, held by that wait; one whose call the Provider refused because of the account, or
   put off for its rate limit past every retry, places a wait on the Provider and waits too.
   A user-started run never waits: it is called, and fails with the Provider's reason, which
-  places the wait all the same. Every `TRY_EVERY`, or at once when asked, one held run is
-  queued as the call tried; the wait is lifted once any call to the Provider goes through,
-  and the runs it held are queued again in order;
+  places the wait all the same. Once the wait's try is due (every `TRY_EVERY`, or at once
+  when asked), one held run is queued as the call tried, which is never retried for a rate
+  limit; the wait is lifted once a call to the Provider sent after its latest refusal goes
+  through, and the runs it held are queued again in order;
 - refusals: the task may refuse a run before the call (an input is missing) or after it
   (its target no longer takes the result), failing it without a retry;
 - the Provider: every attempt calls the run's model choice with the run owner's key for
@@ -163,13 +164,17 @@ type AnyTask = LlmRunTask[Any, Any, Any]
 # A task body: the queue's context for it, and what `commit_and_enqueue` queued it with
 type TaskBody = Callable[[procrastinate.JobContext, int, str], Awaitable[None]]
 
-# The try task's body: the queue's context for it, and the wait and when it was due
-type TryBody = Callable[[procrastinate.JobContext, int, str], Awaitable[None]]
+# The try task's body: the queue's context for it, and the time it was queued for
+type TryBody = Callable[[procrastinate.JobContext, int], Awaitable[None]]
+
+# How often the worker looks for waits whose try is due
+TRY_CRON = "* * * * *"
 
 
 def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[AnyTask]) -> None:
     """Register each task on the queue, retried up to `ATTEMPTS` runs in all, and the task
-    that tries a call for a wait. Every run table is one of these tasks'."""
+    that tries a call for each wait due, every minute. Every run table is one of these
+    tasks'."""
     retry = procrastinate.RetryStrategy(
         max_attempts=ATTEMPTS - 1,  # retries after the first run
         wait=settings.llm_retry_wait_seconds,
@@ -179,7 +184,10 @@ def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[
         task_queue.task(name=task.run_type.task_name, pass_context=True, retry=retry)(
             _task_body(task, every)
         )
-    task_queue.task(name=waits.TRY_TASK, pass_context=True)(_try_body(every))
+    tries = task_queue.task(name=waits.TRY_TASK, pass_context=True, queueing_lock=waits.TRY_TASK)(
+        _try_body(every)
+    )
+    task_queue.periodic(cron=TRY_CRON, priority=queue.USER_STARTED_PRIORITY)(tries)
 
 
 def _task_body(task: AnyTask, every: Sequence[AnyTask]) -> TaskBody:
@@ -190,8 +198,8 @@ def _task_body(task: AnyTask, every: Sequence[AnyTask]) -> TaskBody:
 
 
 def _try_body(every: Sequence[AnyTask]) -> TryBody:
-    async def body(context: procrastinate.JobContext, wait_id: int, at: str) -> None:
-        await try_waiting_work(context, every, wait_id, datetime.fromisoformat(at))
+    async def body(context: procrastinate.JobContext, timestamp: int) -> None:
+        await try_due_waits(context, every)
 
     return body
 
@@ -355,6 +363,8 @@ class _Attempt[I]:
     choice: ModelChoice
     api_key: str
     call: CallContext
+    # The wait it is the call tried for, if it is
+    tried_for: int | None
 
 
 async def _start[R: LlmRun, I, T](
@@ -404,7 +414,7 @@ async def _start[R: LlmRun, I, T](
             automatic=run.automatic,
             first_run=first_run,
         )
-        return _Attempt(gathered, choice, api_key, call)
+        return _Attempt(gathered, choice, api_key, call, tried_for=run.wait_id)
 
 
 def _held_by(owner_waits: list[Wait], run: LlmRun, first_run: bool) -> Wait | None:
@@ -442,7 +452,7 @@ async def _finish[R: LlmRun, I, T](
     # Before anything else, in a transaction of its own, so that nothing undoes it
     await _record_call(sessions, attempt, outcome, called_at)
     result = outcome.result
-    if isinstance(result, Failure) and result.kind not in NOT_RETRIED and not last_attempt:
+    if isinstance(result, Failure) and _retried(result, attempt, last_attempt):
         raise LlmCallFailed(result.reason)
     refused = _refused_for_the_account(result)
     async with sessions.begin() as session:
@@ -459,9 +469,19 @@ async def _finish[R: LlmRun, I, T](
         if run is not None:
             await _store(session, task, run, attempt, outcome, wait)
     if wait is not None:
-        await waits.schedule_try(task_queue, wait)
+        if wait.next_try_at is not None and wait.next_try_at <= _now():
+            await waits.try_soon(task_queue)  # asked for while this call was under way
     elif _went_through(outcome):
-        await _lift(sessions, task_queue, every, attempt.call.owner_id, attempt.choice.provider)
+        await _lift(sessions, task_queue, every, attempt, called_at)
+
+
+def _retried(failure: Failure, attempt: _Attempt[Any], last_attempt: bool) -> bool:
+    """Whether the failed call is tried again on the queue: not when no retry would help,
+    nor after the last attempt; and the call tried for a wait is tried once for a rate
+    limit, which keeps refusing it."""
+    if failure.kind in NOT_RETRIED or last_attempt:
+        return False
+    return not (attempt.tried_for is not None and failure.kind == "rate_limited")
 
 
 async def _store[R: LlmRun, I, T](
@@ -496,8 +516,8 @@ async def _store[R: LlmRun, I, T](
 
 def _refused_for_the_account(result: object) -> Failure | None:
     """The failure, if the Provider refused the call because of the account, or kept putting
-    it off for its rate limit until no attempt was left: the last attempt's failure only
-    gets here."""
+    it off for its rate limit until no attempt was left: a rate limit is retried first,
+    unless the call is the one tried for a wait (see `_retried`)."""
     if isinstance(result, Failure) and result.kind in ("account", "rate_limited"):
         return result
     return None
@@ -565,36 +585,32 @@ class _Held:
     published_at: datetime | None
 
 
-async def try_waiting_work(
-    context: procrastinate.JobContext, every: Sequence[AnyTask], wait_id: int, at: datetime
-) -> None:
-    """The try of a wait on an account refusal that was due at `at`: queue one run it holds,
-    the newest published first, as the call tried, ahead of every other automatic run, and
-    try again `TRY_EVERY` later. Nothing is tried when the wait was lifted, or its try moved
-    since; nor while the call tried last is still under way and not stuck. A wait that
-    holds nothing is lifted."""
+async def try_due_waits(context: procrastinate.JobContext, every: Sequence[AnyTask]) -> None:
+    """Try a call for each wait on an account refusal whose try is due: queue one run it
+    holds, the newest published first, as the call tried, ahead of every other automatic
+    run, and try again `TRY_EVERY` later. While the call tried last is still under way, and
+    not stuck, the try stays due, for once it is refused. A wait that holds nothing is
+    lifted."""
     sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
     task_queue = _task_queue(context)
+    now = _now()
     async with sessions() as session:
-        wait = await waits.locked(session, wait_id)
-        if wait is None or wait.next_try_at != at:
-            await session.commit()
-            return
-        wait.next_try_at = _now() + waits.TRY_EVERY
-        tried: LlmRun | None = None
-        if not await _trying(session, every, wait):
+        tried: list[LlmRun] = []
+        for wait in await waits.due(session, now):
+            if await _trying(session, every, wait):
+                continue
             held = await _held_in_order(session, every, wait)
             if not held:
                 await _release(session, every, wait)
-                await session.commit()
-                return
-            tried = held[0].run
-            tried.status = "queued"
-            tried.queued_at = _now()
+                continue
+            run = held[0].run
+            run.status = "queued"
+            run.queued_at = now
+            wait.next_try_at = now + waits.TRY_EVERY
+            tried.append(run)
         await session.commit()
-        if tried is not None:
-            await _defer(session, task_queue, tried, TRY_PRIORITY)
-    await waits.schedule_try(task_queue, wait)
+        for run in tried:
+            await _defer(session, task_queue, run, TRY_PRIORITY)
 
 
 async def held(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> int:
@@ -615,14 +631,17 @@ async def _lift(
     sessions: async_sessionmaker[AsyncSession],
     task_queue: procrastinate.App,
     every: Sequence[AnyTask],
-    owner_id: uuid.UUID,
-    provider: Provider,
+    attempt: _Attempt[Any],
+    called_at: datetime,
 ) -> None:
-    """A call to the Provider went through: lift the wait on its refusal of the owner's
-    account, if one is in place, and queue the runs it held again, in order."""
+    """The attempt's call, sent then, went through: lift the wait on the Provider's refusal
+    of the owner's account, if one is in place and refused only before the call was sent,
+    and queue the runs it held again, in order."""
     async with sessions() as session:
-        wait = await waits.account_wait(session, owner_id=owner_id, provider=provider)
-        if wait is None:
+        wait = await waits.account_wait(
+            session, owner_id=attempt.call.owner_id, provider=attempt.choice.provider
+        )
+        if wait is None or not waits.lifted_by(wait, called_at):
             await session.commit()
             return
         resumed = await _release(session, every, wait)
@@ -803,9 +822,11 @@ def _skip(run: LlmRun) -> None:
 
 
 def _hold(run: LlmRun, wait: Wait) -> None:
-    """Take an automatic run off the queue, held by the wait until it is lifted."""
+    """Take an automatic run off the queue, held by the wait until it is lifted, as if it
+    had never been called."""
     run.status = "waiting"
     run.started_at = None
+    run.provider = run.model = run.prompt_version = None
     run.failure_kind = run.failure_reason = None
     run.wait_id = wait.id
 

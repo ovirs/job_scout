@@ -1,6 +1,5 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -17,7 +16,6 @@ from job_scout.settings.schemas import (
     SetupRead,
     ShowSnapshotsSave,
 )
-from job_scout.waits import domain as waits
 
 router = APIRouter(prefix="/api")
 
@@ -59,13 +57,8 @@ async def save_provider_key(
     refuses calls because of the account, one call is tried at once with the new key."""
     with _refusals():
         key = await settings.save_key(
-            session, lister, owner_id=owner, provider=provider, api_key=body.api_key
+            session, lister, task_queue, owner_id=owner, provider=provider, api_key=body.api_key
         )
-    wait = await waits.account_wait(session, owner_id=owner, provider=provider)
-    if wait is None:
-        await session.commit()
-    else:
-        await waits.try_again(session, task_queue, wait, datetime.now(UTC))
     return ProviderRead.of(provider, key, available=True)
 
 

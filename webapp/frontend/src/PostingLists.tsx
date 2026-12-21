@@ -5,6 +5,7 @@ import { ApplicationStateBadge } from './ApplicationPage'
 import {
   listJobPostingsOptions,
   listJobPostingsQueryKey,
+  listWaitsQueryKey,
   rerunEvaluationMutation,
   rerunUnactedEvaluationsMutation,
 } from './api/@tanstack/react-query.gen'
@@ -13,6 +14,7 @@ import { Badge } from './Badge'
 import { RecommendationBadge, ScoreBadge } from './EvaluationPanel'
 import { TriageButtons } from './TriageButtons'
 import { Loading } from './Waiting'
+import { WAITING_REFRESH_MS } from './WaitBanner'
 
 type ListName = NonNullable<NonNullable<ListJobPostingsData['query']>['list']>
 type Sort = NonNullable<NonNullable<ListJobPostingsData['query']>['sort']>
@@ -33,13 +35,12 @@ export function PostingLists() {
   const name = list.name
   const postings = useQuery({
     ...listJobPostingsOptions({ query: { list: name, sort } }),
-    // Poll while the worker has Evaluations still to run
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (p) => p.evaluation_status === 'queued' || p.evaluation_status === 'running',
-      )
-        ? 1000
-        : false,
+    // Poll while the worker has Evaluations still to run, and more slowly while some wait
+    refetchInterval: (query) => {
+      const statuses = query.state.data?.map((p) => p.evaluation_status) ?? []
+      if (statuses.some((status) => status === 'queued' || status === 'running')) return 1000
+      return statuses.includes('waiting') ? WAITING_REFRESH_MS : false
+    },
   })
 
   return (
@@ -164,7 +165,12 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
   const queryClient = useQueryClient()
   const rerun = useMutation({
     ...rerunEvaluationMutation(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+    // A waiting posting's automatic run is replaced, and no longer waits
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
+      ]),
   })
   const status = posting.evaluation_status
   const underWay = status === 'queued' || status === 'running'

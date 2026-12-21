@@ -4,6 +4,7 @@ import {
   getJobPostingQueryKey,
   listEvaluationsQueryKey,
   listJobPostingsQueryKey,
+  listWaitsQueryKey,
   rerunEvaluationMutation,
 } from './api/@tanstack/react-query.gen'
 import type {
@@ -147,6 +148,8 @@ function LatestRun({ postingId, latest }: { postingId: number; latest: Evaluatio
         queryClient.invalidateQueries({ queryKey: listEvaluationsQueryKey({ path }) }),
         queryClient.invalidateQueries({ queryKey: getJobPostingQueryKey({ path }) }),
         queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+        // A waiting posting's automatic run is replaced, and no longer waits
+        queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
       ])
     },
   })
