@@ -1,12 +1,13 @@
-"""Discovery: run every active Search on every known ATS search host, through each configured
-search provider, and hand the raw results to the webapp, which decides what each URL means
-(ADR 0001). The ETL keeps nothing it finds.
+"""Discovery: run every active Search on every known ATS search host, through each search
+provider the user has given a key for, and hand the raw results to the webapp, which decides
+what each URL means (ADR 0001). The ETL keeps nothing it finds.
 
 A Search's run on one provider is one query per search host, in the hosts' order, its
 results submitted together in that order (Endpoint 5). When a query fails, the provider's run
 of that Search stops there: what it found until then is still submitted, and the Search is
 reported failed (Endpoint 6), after every provider's results, so its last run shows the
-failure. A failed Search never stops the others.
+failure. A failed Search never stops the others. With no search provider to run on, nothing
+is searched or reported: the webapp says so itself.
 
 What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
 that one odd result fails nothing: a title is submitted without them, and a result whose link
@@ -19,13 +20,9 @@ from dataclasses import dataclass
 
 from job_scout_etl import unstorable
 from job_scout_etl.search_providers import SearchFailed, SearchProvider, SearchResult
-from job_scout_etl.webapp_api import Search, WebappApi
+from job_scout_etl.webapp_api import Search, Searches, WebappApi
 
 log = logging.getLogger(__name__)
-
-NO_PROVIDER = (
-    "No search provider is configured: set SERPER_API_KEY, BRAVE_API_KEY or both for the ETL"
-)
 
 
 @dataclass(frozen=True)
@@ -36,13 +33,15 @@ class Discovered:
     failed: int  # of those, the ones reported failed
 
 
-async def run(webapp: WebappApi, providers: Sequence[SearchProvider]) -> Discovered:
-    """Run every active Search on every search host through each of `providers`, submitting
-    each run's results to the webapp and reporting each failed Search."""
-    plan = await webapp.searches()
+async def run(webapp: WebappApi, plan: Searches, providers: Sequence[SearchProvider]) -> Discovered:
+    """Run every Search of `plan` on every one of its hosts through each of `providers`,
+    submitting each run's results to the webapp and reporting each failed Search."""
+    if not providers:
+        log.info("Searched nothing: no Search Provider has a key in the webapp's Settings")
+        return Discovered(searches=0, failed=0)
     failed = 0
     for search in plan.searches:
-        errors = [NO_PROVIDER] if not providers else []
+        errors = []
         for provider in providers:
             found, error = await _run_on(provider, search, plan.search_hosts)
             if error is None or found:

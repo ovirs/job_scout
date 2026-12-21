@@ -2299,6 +2299,118 @@
         }
       }
     },
+    "/api/settings/search-providers": {
+      "get": {
+        "summary": "List Search Providers",
+        "description": "Every Search Provider, and the owner's key for it, masked. Discovery runs on the ones\nthat have a key; with none, it makes no search.",
+        "operationId": "list_search_providers",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchProviderRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Search Providers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/{search_provider}/key": {
+      "put": {
+        "summary": "Save Search Provider Key",
+        "description": "Save the owner's key for the Search Provider, replacing any earlier one; Discovery uses\nit from its next run. Checked first with one search request, which counts as use on the\nowner's plan: a key the search does not work with is not saved, and the reason is\nreturned (422).",
+        "operationId": "save_search_provider_key",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Search Provider Key",
+        "description": "Remove the owner's key for the Search Provider, which stops Discovery on it.",
+        "operationId": "remove_search_provider_key",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/watchlist": {
       "get": {
         "summary": "List Watchlist",
@@ -2861,7 +2973,7 @@
     "/api/etl/searches": {
       "get": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery\nruns each Search on.",
+        "description": "Endpoint 4: the Search Providers that have a key, with the key in full; the active\nSearches; and every known ATS's search hosts. Discovery runs each Search on each host\nthrough each of those Search Providers, and no other.",
         "operationId": "etl_searches",
         "responses": {
           "200": {
@@ -4451,8 +4563,33 @@
         ],
         "title": "EtlSearch"
       },
+      "EtlSearchProvider": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "api_key": {
+            "type": "string",
+            "title": "Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "api_key"
+        ],
+        "title": "EtlSearchProvider",
+        "description": "A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):\nthe ETL makes the searches."
+      },
       "EtlSearches": {
         "properties": {
+          "search_providers": {
+            "items": {
+              "$ref": "#/components/schemas/EtlSearchProvider"
+            },
+            "type": "array",
+            "title": "Search Providers"
+          },
           "searches": {
             "items": {
               "$ref": "#/components/schemas/EtlSearch"
@@ -4470,11 +4607,12 @@
         },
         "type": "object",
         "required": [
+          "search_providers",
           "searches",
           "search_hosts"
         ],
         "title": "EtlSearches",
-        "description": "What Discovery runs: each active Search on each search host."
+        "description": "What Discovery runs: each active Search on each search host, through each Search\nProvider that has a key."
       },
       "EtlWatchlistEntry": {
         "properties": {
@@ -5998,6 +6136,42 @@
         ],
         "title": "SearchGroupRead",
         "description": "A Target Title's Searches: one per Acceptable Location search word."
+      },
+      "SearchProvider": {
+        "type": "string",
+        "enum": [
+          "serper",
+          "brave"
+        ]
+      },
+      "SearchProviderRead": {
+        "properties": {
+          "search_provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKeyRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_provider",
+          "name",
+          "key"
+        ],
+        "title": "SearchProviderRead",
+        "description": "A Search Provider, and the owner's key for it, never in full."
       },
       "SearchRead": {
         "properties": {

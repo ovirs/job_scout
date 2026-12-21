@@ -22,9 +22,6 @@ x-airflow: &airflow
     JOB_SCOUT_API_URL: http://api:8000
     ETL_SERVICE_TOKEN: ${ETL_SERVICE_TOKEN:-job-scout-etl-local}
     API_RETRY_WAIT_SECONDS: ${API_RETRY_WAIT_SECONDS:-2}
-    # Discovery's search providers: each runs when its key is set. Secrets: set them in .env
-    SERPER_API_KEY: ${SERPER_API_KEY:-}
-    BRAVE_API_KEY: ${BRAVE_API_KEY:-}
     SEARCH_RETRY_WAIT_SECONDS: ${SEARCH_RETRY_WAIT_SECONDS:-2}
     BRAVE_REQUEST_INTERVAL_SECONDS: ${BRAVE_REQUEST_INTERVAL_SECONDS:-1}
     # Airflow's
@@ -69,7 +66,7 @@ services:
         condition: service_healthy
 
   # The API and the frontend are published on localhost only: the app has no login
-  # and stores Provider keys unencrypted, so it must not be reachable directly from a network.
+  # and stores Provider and Search Provider keys unencrypted, so it must not be reachable directly from a network.
   # To reach it from other devices, put a reverse proxy that restricts access in front.
   api:
     <<: *backend
@@ -80,7 +77,7 @@ services:
     <<: *backend
     command: ["python", "-m", "job_scout.worker"]
 
-  # Serves the built app with Caddy and proxies /api to the API.
+  # Serves the built app with Caddy and proxies /api to the API, except the ETL's /api/etl.
   frontend:
     build: ./webapp/frontend
     environment:

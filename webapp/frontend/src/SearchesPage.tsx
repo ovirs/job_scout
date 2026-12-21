@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { listSearchesOptions } from './api/@tanstack/react-query.gen'
+import { listSearchesOptions, listSearchProvidersOptions } from './api/@tanstack/react-query.gen'
 import type { SearchGroupRead, SearchRead } from './api/types.gen'
 import { age } from './age'
 import { Badge } from './Badge'
@@ -9,6 +9,8 @@ import { Loading } from './Waiting'
  * what it found. */
 export function SearchesPage() {
   const groups = useQuery(listSearchesOptions())
+  const searchProviders = useQuery(listSearchProvidersOptions())
+  const noKey = searchProviders.data?.every((each) => each.key === null) ?? false
 
   return (
     <section>
@@ -18,6 +20,13 @@ export function SearchesPage() {
         word of your Acceptable Locations, on every known ATS. They are made from your{' '}
         <a href="#/screening-rules">Screening Rules</a>: change those to change them.
       </p>
+      {noKey && (
+        <p role="alert">
+          Discovery makes no searches: no Search Provider has a key. Add one in{' '}
+          <a href="#/settings">Settings</a>.
+        </p>
+      )}
+      {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
       {groups.isPending && <Loading />}
       {groups.isError && <p role="alert">Could not load the Searches.</p>}
       {groups.isSuccess && groups.data.length === 0 && (

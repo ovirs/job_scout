@@ -20,6 +20,7 @@ from job_scout.etl_api.schemas import (
     BoardSnapshot,
     EtlSearch,
     EtlSearches,
+    EtlSearchProvider,
     EtlWatchlistEntry,
     PullOutcome,
     SearchFailure,
@@ -29,6 +30,7 @@ from job_scout.etl_api.schemas import (
     SupportedAts,
 )
 from job_scout.routing import Owner, Session
+from job_scout.search_providers import domain as search_providers
 from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
 from job_scout.watchlist import pulls
@@ -155,11 +157,15 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
 
 @router.get("/searches")
 async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
-    """Endpoint 4: the active Searches, and every known ATS's search hosts, which Discovery
-    runs each Search on."""
+    """Endpoint 4: the Search Providers that have a key, with the key in full; the active
+    Searches; and every known ATS's search hosts. Discovery runs each Search on each host
+    through each of those Search Providers, and no other."""
+    keys = await search_providers.keys(session, owner_id=owner)
     active = await searches.active(session, owner_id=owner)
     return EtlSearches(
-        searches=[EtlSearch.of(search) for search in active], search_hosts=list(SEARCH_HOSTS)
+        search_providers=[EtlSearchProvider.of(key) for key in keys.values()],
+        searches=[EtlSearch.of(search) for search in active],
+        search_hosts=list(SEARCH_HOSTS),
     )
 
 

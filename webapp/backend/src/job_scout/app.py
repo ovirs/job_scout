@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx2
 from fastapi import FastAPI
 
 from job_scout import tables  # noqa: F401  # registers every table before the first query
@@ -21,6 +22,7 @@ from job_scout.notes.routes import router as notes
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import open_runtime
 from job_scout.screening_rules.routes import router as screening_rules
+from job_scout.search_providers.routes import router as search_providers
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
 from job_scout.watchlist.routes import router as watchlist
@@ -37,6 +39,7 @@ ROUTERS = [
     user_inputs,
     screening_rules,
     settings_routes,
+    search_providers,
     watchlist,
     discovery,  # the Searches screen, and Discovery's Setting
     leads,
@@ -45,10 +48,14 @@ ROUTERS = [
 
 
 def create_app(
-    settings: Settings | None = None, *, model_lister: ModelLister | None = None
+    settings: Settings | None = None,
+    *,
+    model_lister: ModelLister | None = None,
+    search_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """The API; a key is checked by listing its Provider's models, through the Providers'
-    APIs unless another `model_lister` is given."""
+    APIs unless another `model_lister` is given, and a Search Provider's key by one search
+    request, over `search_transport` when given (in tests)."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -58,6 +65,7 @@ def create_app(
             app.state.sessions = runtime.sessions
             app.state.task_queue = runtime.task_queue
             app.state.model_lister = model_lister or ProviderModelLister()
+            app.state.search_transport = search_transport
             app.state.etl_service_token = settings.etl_service_token
             yield
 

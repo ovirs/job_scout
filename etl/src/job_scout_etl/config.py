@@ -4,8 +4,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class EtlSettings(BaseSettings):
     """All the ETL's own configuration, read from environment variables. The ETL keeps no
-    application state: what it works from (the Watchlist, the Searches) it reads from the
-    webapp's API."""
+    application state: what it works from (the Watchlist, the Searches, the Search Providers
+    and their keys) it reads from the webapp's API."""
 
     # Compose passes unset optional variables as empty strings; read those as not set
     model_config = SettingsConfigDict(env_ignore_empty=True)
@@ -19,10 +19,6 @@ class EtlSettings(BaseSettings):
     # How long a failed call to the webapp waits before its first retry; each later retry
     # waits twice as long as the one before
     api_retry_wait_seconds: float = 2.0
-
-    # The search providers' API keys: Discovery runs each provider whose key is set
-    serper_api_key: SecretStr | None = None
-    brave_api_key: SecretStr | None = None
 
     # How long a search request the provider could not answer waits before its first retry;
     # each later retry waits twice as long as the one before

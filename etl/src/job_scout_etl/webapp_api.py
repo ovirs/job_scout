@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx2
+from pydantic import SecretStr
 
 from job_scout_etl import retries
 from job_scout_etl.config import EtlSettings
-from job_scout_etl.search_providers import SearchResult
+from job_scout_etl.search_providers import SearchProviderKey, SearchResult
 
 # How many times a call is made before the ETL gives up on it
 ATTEMPTS = 3
@@ -47,8 +48,10 @@ class Search:
 
 @dataclass(frozen=True)
 class Searches:
-    """What Discovery runs: each active Search on each search host."""
+    """What Discovery runs: each active Search on each search host, through each search
+    provider the user has given a key for."""
 
+    search_providers: list[SearchProviderKey]
     searches: list[Search]
     search_hosts: list[str]  # every known ATS's, from the webapp's registry
 
@@ -83,9 +86,14 @@ class WebappApi:
         return supported
 
     async def searches(self) -> Searches:
-        """Endpoint 4: the active Searches, and every known ATS's search hosts."""
+        """Endpoint 4: the search providers to run with their keys, the active Searches, and
+        every known ATS's search hosts."""
         answer = await self._call("GET", "/api/etl/searches")
         return Searches(
+            search_providers=[
+                SearchProviderKey(provider=p["provider"], api_key=SecretStr(p["api_key"]))
+                for p in answer["search_providers"]
+            ],
             searches=[
                 Search(id=s["id"], target_title=s["target_title"], location_word=s["location_word"])
                 for s in answer["searches"]

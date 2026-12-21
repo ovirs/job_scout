@@ -7,6 +7,7 @@ from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
 from job_scout.job_postings.domain import PulledPosting
 from job_scout.job_postings.extraction import WorkplaceType
+from job_scout.search_providers.models import SearchProvider, SearchProviderKey
 from job_scout.searches.models import Search
 from job_scout.watchlist.models import WatchlistEntry
 
@@ -154,9 +155,23 @@ class EtlSearch(BaseModel):
         )
 
 
-class EtlSearches(BaseModel):
-    """What Discovery runs: each active Search on each search host."""
+class EtlSearchProvider(BaseModel):
+    """A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):
+    the ETL makes the searches."""
 
+    provider: SearchProvider
+    api_key: str
+
+    @classmethod
+    def of(cls, key: SearchProviderKey) -> "EtlSearchProvider":
+        return cls(provider=key.search_provider, api_key=key.api_key)
+
+
+class EtlSearches(BaseModel):
+    """What Discovery runs: each active Search on each search host, through each Search
+    Provider that has a key."""
+
+    search_providers: list[EtlSearchProvider]  # Serper first; empty while none has a key
     searches: list[EtlSearch]
     search_hosts: list[str]  # every known ATS's, from the registry
 

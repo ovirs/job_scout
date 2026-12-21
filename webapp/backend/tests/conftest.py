@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 import httpx
+import httpx2
 import psycopg
 import pytest
 import uvicorn
@@ -70,6 +71,30 @@ def settings(postgres_server: PostgresContainer) -> Iterator[Settings]:
         conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
 
 
+class FakeSearchProviders(httpx2.AsyncBaseTransport):
+    """Serper's and Brave's search APIs, which the API checks a key with in tests: they accept
+    every key, or answer with what `answer` was given. Records the requests made."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+        self._answer: httpx2.Response | httpx2.RequestError | None = None
+
+    def answer(self, answer: httpx2.Response | httpx2.RequestError) -> None:
+        """Answer every later request with this response, or raise this error."""
+        self._answer = answer
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if isinstance(self._answer, httpx2.RequestError):
+            raise self._answer
+        return self._answer or httpx2.Response(200, json={})
+
+
+@pytest.fixture
+def fake_search_providers() -> FakeSearchProviders:
+    return FakeSearchProviders()
+
+
 @pytest.fixture
 def fake_lister() -> FakeModelLister:
     """What the API checks a key with in tests: lists canned models, or refuses."""
@@ -78,10 +103,10 @@ def fake_lister() -> FakeModelLister:
 
 @pytest.fixture
 async def client_without_provider(
-    settings: Settings, fake_lister: FakeModelLister
+    settings: Settings, fake_lister: FakeModelLister, fake_search_providers: FakeSearchProviders
 ) -> AsyncIterator[httpx.AsyncClient]:
     """The API on an empty database, with no Provider set up yet."""
-    app = create_app(settings, model_lister=fake_lister)
+    app = create_app(settings, model_lister=fake_lister, search_transport=fake_search_providers)
     async with LifespanManager(app) as manager:
         transport = httpx.ASGITransport(app=manager.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -173,11 +198,13 @@ def make_stuck(settings: Settings) -> Callable[[str, int], None]:
 
 
 @pytest.fixture
-async def api_url(settings: Settings, fake_lister: FakeModelLister) -> AsyncIterator[str]:
+async def api_url(
+    settings: Settings, fake_lister: FakeModelLister, fake_search_providers: FakeSearchProviders
+) -> AsyncIterator[str]:
     port = _free_port()
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(settings, model_lister=fake_lister),
+            create_app(settings, model_lister=fake_lister, search_transport=fake_search_providers),
             host="127.0.0.1",
             port=port,
             log_level="warning",
