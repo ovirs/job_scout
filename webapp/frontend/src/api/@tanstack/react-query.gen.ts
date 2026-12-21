@@ -1509,7 +1509,8 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
  * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
  * broken one gets another try), while the day's limit on companies added allows; a posting
  * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
- * dropped. Records the run, as a success. A retry, known by its `run_id`, changes nothing.
+ * dropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,
+ * known by its `run_id`, changes nothing.
  * 404 for no such Search; 422 for a host no known ATS is searched on.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
@@ -1530,7 +1531,7 @@ export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSear
  * Report Search Failure
  *
  * Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
- * found something submits those results first, under the same `run_id`, and is still one
+ * found something submits those results after, under the same `run_id`, and is still one
  * run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
  * nothing. 404 for no such Search; 422 for a host no known ATS is searched on.
  */

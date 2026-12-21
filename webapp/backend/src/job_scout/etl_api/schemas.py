@@ -226,7 +226,7 @@ class SearchResults(SearchRunReport):
 
 
 class SearchResultsFiled(BaseModel):
-    """What the results came to: all zeros for a retry of a run already recorded."""
+    """What the results came to: all zeros for a retry of results already filed."""
 
     companies_added: int  # new Watchlist entries
     companies_over_limit: int  # supported boards the day's limit left for a later run

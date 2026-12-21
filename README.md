@@ -66,7 +66,7 @@ curl -X POST localhost:8000/api/etl/adapters -H "Authorization: Bearer job-scout
   -H "Content-Type: application/json" -d '{"adapters": ["greenhouse", "ashby", "lever"]}'
 ```
 
-Discovery reads the Search Providers that have a key, with the key in full, and the active Searches, with the search hosts of the supported ATSs, from `GET /api/etl/searches`, and reports each Search Run with `POST /api/etl/searches/results`, or `POST /api/etl/searches/failures` when it failed, which the Searches page shows: `{"run_id": "...", "search_id": 1, "host": "jobs.lever.co", "provider": "serper", "kind": "full", "requests": 1, "results": [{"url": "...", "title": "..."}]}`, with `"error": "..."` in place of `results` for a failure.
+Discovery reads the Search Providers that have a key, with the key in full, and the active Searches, with the search hosts of the supported ATSs, from `GET /api/etl/searches`, and reports each Search Run with `POST /api/etl/searches/results`, or `POST /api/etl/searches/failures` when it failed, which the Searches page shows: `{"run_id": "...", "search_id": 1, "host": "jobs.lever.co", "provider": "serper", "kind": "full", "requests": 1, "results": [{"url": "...", "title": "..."}]}`, with `"error": "..."` in place of `results` for a failure. A failed run that had found something reports its failure first, then those results, with the same `run_id`.
 
 Because that answer holds keys, the frontend refuses `/api/etl/*`: only containers on the Compose network, and this machine through the API's own port, can reach it. To check the running app, ask the frontend for it, which answers `404`, and then for a user-facing endpoint, which answers `200`:
 

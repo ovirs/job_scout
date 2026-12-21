@@ -58,6 +58,7 @@ class Filed:
     companies_over_limit: int  # supported boards left for a later day by the limit
     leads: int  # results that are a posting on an unsupported ATS, new Leads or not
     dropped: int  # results neither added, left for later, already held, nor a Lead
+    left_out: frozenset[str] = frozenset()  # the ATSs of the boards over the limit, by name
 
 
 async def file_results(
@@ -67,41 +68,38 @@ async def file_results(
     reported: runs.Reported,
     results: Sequence[Result],
 ) -> Filed:
-    """File a Search Run's results, in their ranking order, and record the run as a success;
-    the caller commits. A retry of a run already recorded changes nothing, and comes to
-    nothing. Raises `searches.NoSuchSearch` and `ats_registry.UnknownSearchHost`, filing
-    nothing."""
+    """File a Search Run's results, in their ranking order, and record the run, as a success
+    unless it was reported failed; the caller commits. A retry of results already filed changes
+    nothing, and comes to nothing. Raises `searches.NoSuchSearch` and
+    `ats_registry.UnknownSearchHost`, filing nothing."""
     await _lock(session, owner_id)
-    if await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id) is not None:
+    run = await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id)
+    if run is None:
+        run = await runs.record(session, reported, owner_id=owner_id, status="ok")
+    elif run.results is not None:
         return Filed(companies_added=0, companies_over_limit=0, leads=0, dropped=0)
-    run = await runs.record(session, reported, owner_id=owner_id, status="ok")
     supported = await ats_registry.supported(session) or frozenset()
     filed = await _file(session, run, results, supported)
     run.results = len(results)
     run.companies_added = filed.companies_added
     run.companies_over_limit = filed.companies_over_limit
     await session.flush()
-    await runs.update_first_run(session, owner_id=owner_id, host=run.host, supported=supported)
+    await runs.update_first_runs(session, run, left_out=filed.left_out, supported=supported)
     return filed
 
 
 async def record_failure(
     session: AsyncSession, *, owner_id: uuid.UUID, reported: runs.Reported, error: str
 ) -> None:
-    """Record that a Search Run failed, and why; the caller commits. One whose results were
-    filed first keeps what they came to. A retry changes nothing. Raises
+    """Record that a Search Run failed, and why; the caller commits. What it had found is
+    filed after, by `file_results`. A run already recorded is left as it is. Raises
     `searches.NoSuchSearch` and `ats_registry.UnknownSearchHost`."""
     await _lock(session, owner_id)
-    run = await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id)
-    if run is None:
-        run = await runs.record(session, reported, owner_id=owner_id, status="failed", error=error)
-    elif run.status == "failed":
+    if await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id) is not None:
         return
-    else:
-        run.status, run.error = "failed", error
-        await session.flush()
+    run = await runs.record(session, reported, owner_id=owner_id, status="failed", error=error)
     supported = await ats_registry.supported(session) or frozenset()
-    await runs.update_first_run(session, owner_id=owner_id, host=run.host, supported=supported)
+    await runs.update_first_runs(session, run, left_out=(), supported=supported)
 
 
 async def _file(
@@ -110,7 +108,7 @@ async def _file(
     """File each of the run's results as its URL says."""
     owner_id, search_id = run.owner_id, run.search_id
     titled = run.search_provider in TITLED_PROVIDERS
-    first_runs_over = await runs.first_runs_over(session, owner_id=owner_id)
+    first_runs_over = await runs.first_runs_over(session, owner_id=owner_id, day=runs.utc_day(run))
 
     found: list[tuple[Result, ats_registry.Board]] = []
     dropped = 0
@@ -128,6 +126,7 @@ async def _file(
     held = await watchlist.held(session, owner_id=owner_id, boards=supported_boards)
     room = await _room_today(session, owner_id)
     added = over_limit = lead_count = 0
+    left_out: set[str] = set()
     for result, board in found:
         if board.ats.name in supported:
             key = (board.ats.name, board.ats_board)
@@ -136,6 +135,7 @@ async def _file(
             held.add(key)  # once per run, however many of its postings come up
             if room is not None and room <= 0:
                 over_limit += 1
+                left_out.add(board.ats.name)
             elif await watchlist.add_discovered(
                 session,
                 owner_id=owner_id,
@@ -164,6 +164,7 @@ async def _file(
         companies_over_limit=over_limit,
         leads=lead_count,
         dropped=dropped,
+        left_out=frozenset(left_out),
     )
 
 

@@ -61,7 +61,8 @@ class SearchProviderKey:
 
 class SearchFailed(Exception):
     """A query failed: the message says which provider's, and why. `found` holds the results
-    it can still be trusted for, if any."""
+    it can still be trusted for, if any, such as those of the pages before the one that
+    failed."""
 
     def __init__(self, message: str, *, found: Sequence[SearchResult] = ()) -> None:
         super().__init__(message)
@@ -114,20 +115,22 @@ class Serper:
     ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
-        for page in range(1, self.PAGES + 1):
-            organic = await self._page(q, page, answered)
-            if page == 1 and not organic:
-                # Serper now and then answers a first page with nothing; asked again, it
-                # answers it properly
+        try:
+            for page in range(1, self.PAGES + 1):
                 organic = await self._page(q, page, answered)
-            for item in organic:
-                url = _url(item, "link", "Serper")
-                if url is not None:
-                    title = item.get("title")
-                    title = (title.strip() or None) if isinstance(title, str) else None
-                    results.append(SearchResult(url=url, title=title))
-            if len(organic) < self.PAGE_SIZE:
-                break  # the last page
+                if page == 1 and not organic:
+                    # Serper now and then answers a first page with nothing; asked again, it
+                    # answers it properly
+                    organic = await self._page(q, page, answered)
+                results += _serper_results(organic)
+                if len(organic) < self.PAGE_SIZE:
+                    break  # the last page
+        except SearchFailed as failure:
+            try:
+                failure.found = await self._with_real_links(results, site)
+            except SearchFailed as unresolved:
+                failure.found = unresolved.found
+            raise
         return await self._with_real_links(results, site)
 
     async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
@@ -174,6 +177,18 @@ class Serper:
         return _objects(answer.get("organic"), "Serper")
 
 
+def _serper_results(organic: list[dict[str, Any]]) -> list[SearchResult]:
+    """One page's results that have a link, with their titles."""
+    results = []
+    for item in organic:
+        url = _url(item, "link", "Serper")
+        if url is not None:
+            title = item.get("title")
+            title = (title.strip() or None) if isinstance(title, str) else None
+            results.append(SearchResult(url=url, title=title))
+    return results
+
+
 class Brave:
     """Brave's web search API: up to 3 pages of 20 results, each kept as its URL alone, as
     Brave's terms ask. A page may hold fewer than 20 with more to follow, so paging stops
@@ -206,18 +221,20 @@ class Brave:
     ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
-        for offset in range(self.PAGES):
-            answer = await self._page(q, offset, answered)
-            found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
-            for item in found:
-                url = _url(item, "url", "Brave")
-                if url is not None:
-                    results.append(SearchResult(url=url, title=None))
-            more = _object(answer.get("query"), "Brave").get("more_results_available")
-            if more is not None and not isinstance(more, bool):
-                raise _unknown_shape("Brave")
-            if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
-                break  # the last page
+        try:
+            for offset in range(self.PAGES):
+                answer = await self._page(q, offset, answered)
+                found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
+                urls = [_url(item, "url", "Brave") for item in found]
+                more = _object(answer.get("query"), "Brave").get("more_results_available")
+                if more is not None and not isinstance(more, bool):
+                    raise _unknown_shape("Brave")
+                results += [SearchResult(url=url, title=None) for url in urls if url is not None]
+                if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
+                    break  # the last page
+        except SearchFailed as failure:
+            failure.found = results
+            raise
         return results
 
     async def _page(self, q: str, offset: int, answered: Answered) -> dict[str, Any]:

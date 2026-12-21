@@ -64,7 +64,7 @@ def a_day_passes(settings: Settings) -> None:
     for change in (
         "watchlist_entries SET discovered_at = discovered_at - interval '1 day'",
         "search_runs SET ran_at = ran_at - interval '1 day'",
-        "first_runs SET ended_on = ended_on - 1",
+        "first_runs SET ended_on = ended_on - 1, left_out_on = left_out_on - 1",
     ):
         run_sql(settings, f"UPDATE {change} WHERE owner_id = %(owner)s")
 
@@ -124,7 +124,7 @@ async def test_a_failed_run_is_recorded_with_the_requests_it_used_and_its_error(
     (run,) = recorded(settings)
     assert (run["status"], run["error"]) == ("failed", "Serper answered 429")
     assert (run["host"], run["search_provider"], run["requests"]) == (GREENHOUSE, "serper", 3)
-    assert (run["results"], run["companies_added"], run["companies_over_limit"]) == (0, 0, 0)
+    assert (run["results"], run["companies_added"], run["companies_over_limit"]) == (None, 0, 0)
     assert run["ran_at"] is not None
 
 
@@ -165,12 +165,14 @@ async def test_a_failed_run_that_found_something_is_one_run_whatever_is_retried(
 ) -> None:
     search_id = await a_search(api)
     run: dict[str, Any] = {"run_id": "run-1", "requests": 4}
-    await filed(api, search_id, greenhouse(1), **run)
     await report_failure(api, search_id, "Serper answered 500", **run)
+    await report_failure(api, search_id, "Serper answered 500", **run)
+    came_to = await filed(api, search_id, greenhouse(1), **run)
+    assert came_to["companies_added"] == 1
     before = recorded(settings)
 
-    await report_failure(api, search_id, "Serper answered 500", **run)
     await filed(api, search_id, greenhouse(1), **run)
+    await report_failure(api, search_id, "Serper answered 500", **run)
 
     assert recorded(settings) == before
     (only,) = before
@@ -316,17 +318,55 @@ async def test_a_first_run_goes_on_until_a_day_every_search_ran_on_every_host_of
     assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
 
 
-async def test_a_run_reported_failed_after_its_results_does_not_end_the_first_run(
+async def test_a_failed_run_does_not_end_the_first_run_with_what_it_had_found(
     api: httpx.AsyncClient, settings: Settings
 ) -> None:
     search_id = await a_search(api)
     run: dict[str, Any] = {"run_id": "run-1", "host": LEVER}
-    await filed(api, search_id, lever(1), **run)
     await report_failure(api, search_id, "None of Serper's redirects resolved", **run)
+    await filed(api, search_id, lever(1), **run)
     a_day_passes(settings)
 
     await filed(api, search_id, lever(2), host=LEVER)
 
+    assert first_run_boards(settings) == ["company-001", "company-002"]
+
+
+async def test_results_filed_after_midnight_count_on_the_day_of_their_run(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await set_limit(api, 1)
+    search_id = await a_search(api)
+    run: dict[str, Any] = {"run_id": "run-1", "host": LEVER, "provider": "brave"}
+    await report_failure(api, search_id, "Brave answered 500", **run)
+    await filed(api, search_id, lever(1), host=LEVER)  # which ends the First Run that day
+    a_day_passes(settings)
+
+    # It left a company out that day, so the First Run did not end then after all
+    await filed(api, search_id, lever(2), lever(3), **run)
+    a_day_passes(settings)
+    await filed(api, search_id, lever(3), host=LEVER)
+
+    assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
+
+
+async def test_a_company_left_out_keeps_its_own_atss_first_run_going_wherever_it_was_found(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await set_limit(api, 1)
+    search_id = await a_search(api)
+    await filed(api, search_id, greenhouse(1), host=GREENHOUSE)
+    await filed(api, search_id, host=OLD_GREENHOUSE)
+    await filed(api, search_id, greenhouse(2), host=LEVER)
+    # Greenhouse searched again, with nothing new: the company is still to be added
+    await filed(api, search_id, greenhouse(1), host=GREENHOUSE, provider="brave")
+    a_day_passes(settings)
+    await set_limit(api, None)
+
+    await filed(api, search_id, greenhouse(2), lever(3), host=LEVER)
+
+    # Lever's own First Run left nothing out, and ended
+    assert await boards(api) == ["company-001", "company-002", "company-003"]
     assert first_run_boards(settings) == ["company-001", "company-002"]
 
 

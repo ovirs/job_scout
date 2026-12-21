@@ -5,9 +5,9 @@ finds.
 
 Each Search on each host through each provider is a Search Run: one query, its results
 submitted in ranking order (Endpoint 5) under an id made here, with the number of requests the
-provider answered. A run whose query fails is reported failed (Endpoint 6), after what it
-found, if anything, is submitted under the same id. It never stops the Search's other runs,
-nor the other Searches. With no search provider to run on, or no supported ATS to search,
+provider answered. A run whose query fails is reported failed (Endpoint 6) first, and what it
+found, if anything, is then submitted under the same id. It never stops the Search's other
+runs, nor the other Searches. With no search provider to run on, or no supported ATS to search,
 nothing is searched or reported: the webapp says so itself.
 
 What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
@@ -81,11 +81,11 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, search: Search, h
         kind="full",
         requests=answered.count,
     )
-    if error is None or found:
-        await webapp.submit_search_results(run, list(found.values()))
     if error is not None:
         log.warning("Search %d failed on %s: %s", search.id, host, error)
         await webapp.report_search_failure(run, error)
+    if error is None or found:
+        await webapp.submit_search_results(run, list(found.values()))
     return error is None
 
 

@@ -3,14 +3,14 @@ what follows from it: how each Search last ran, and when each ATS's First Run en
 
 The ETL retries a report whose answer it did not get. Each names its run by an id the ETL
 made, the same on every retry, so a run reported twice is recorded once. A failed run that
-had found something reports twice too, its results and then its failure, and is one run, which
-failed.
+had found something reports twice too, its failure and then its results, and is one run, which
+failed: it never passes for a success in between.
 """
 
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
@@ -125,58 +125,80 @@ def _taken_together(search: Search, runs: list[SearchRun]) -> LastRun:
 # First Runs
 
 
-async def first_runs_over(session: AsyncSession, *, owner_id: uuid.UUID) -> set[str]:
-    """The ATSs whose First Run ended before today, by name: a company found on one now does
-    not belong to it. The day that ends a First Run still belongs to it."""
+async def first_runs_over(session: AsyncSession, *, owner_id: uuid.UUID, day: date) -> set[str]:
+    """The ATSs whose First Run ended before that UTC day, by name: a company found on one
+    that day does not belong to it. The day that ends a First Run still belongs to it."""
     ended = await session.scalars(
-        select(FirstRun.ats).where(
-            FirstRun.owner_id == owner_id, FirstRun.ended_on < datetime.now(UTC).date()
-        )
+        select(FirstRun.ats).where(FirstRun.owner_id == owner_id, FirstRun.ended_on < day)
     )
     return set(ended)
 
 
-async def update_first_run(
-    session: AsyncSession, *, owner_id: uuid.UUID, host: str, supported: Collection[str]
+async def update_first_runs(
+    session: AsyncSession, run: SearchRun, *, left_out: Collection[str], supported: Collection[str]
 ) -> None:
-    """After a run on `host` is recorded, end its ATS's First Run today if today's runs there
-    left nothing to find: every Search ran, on each of its hosts, and the limit left no
-    company out. A later run of the same day may undo that; no later day does. The caller
-    holds Discovery's lock, and commits."""
-    ats = ats_registry.on_search_host(host)
-    today = datetime.now(UTC).date()
-    # On an unsupported ATS, every company found is left out
-    complete = ats.name in supported and await _nothing_left(
-        session, owner_id, ats.search_hosts, today
+    """Take a run just recorded, or whose results were just filed, into account on its UTC
+    day. The limit leaving out companies on the ATSs `left_out` keeps those ATSs' First Runs
+    going past that day. The First Run of the ATS searched ends that day if nothing is left to
+    find there: every active Search ran on each of its hosts, through any Search Provider,
+    without failing, and no company was left out. A later run of the same day may undo that; no
+    later day does. The caller holds Discovery's lock, and commits."""
+    day = utc_day(run)
+    for ats_name in left_out:
+        await _save_first_run(session, run.owner_id, ats_name, day, ended=False, left_out=True)
+    ats = ats_registry.on_search_host(run.host)
+    left_out_on = await session.scalar(
+        select(FirstRun.left_out_on).where(
+            FirstRun.owner_id == run.owner_id, FirstRun.ats == ats.name
+        )
     )
-    ended_on = today if complete else None
+    ended = (
+        ats.name in supported  # else every company found is left out
+        and left_out_on != day
+        and await _every_search_ran(session, run.owner_id, ats.search_hosts, day)
+    )
+    await _save_first_run(session, run.owner_id, ats.name, day, ended=ended, left_out=False)
+
+
+def utc_day(run: SearchRun) -> date:
+    """The day the run counts on, though its results may be filed after midnight."""
+    return run.ran_at.astimezone(UTC).date()
+
+
+async def _save_first_run(
+    session: AsyncSession, owner_id: uuid.UUID, ats: str, day: date, *, ended: bool, left_out: bool
+) -> None:
+    """Record whether the First Run ended that day, unless an earlier day ended it, and, when
+    it is so, that the day left companies out."""
+    values: dict[str, date | None] = {"ended_on": day if ended else None}
+    if left_out:
+        values["left_out_on"] = day
     await session.execute(
         insert(FirstRun)
-        .values(owner_id=owner_id, ats=ats.name, ended_on=ended_on)
+        .values(owner_id=owner_id, ats=ats, **values)
         .on_conflict_do_update(
             index_elements=[FirstRun.owner_id, FirstRun.ats],
-            set_={"ended_on": ended_on},
-            where=FirstRun.ended_on.is_(None) | (FirstRun.ended_on == today),
+            set_=values,
+            where=FirstRun.ended_on.is_(None) | (FirstRun.ended_on == day),
         )
     )
 
 
-async def _nothing_left(
+async def _every_search_ran(
     session: AsyncSession, owner_id: uuid.UUID, hosts: Sequence[str], day: date
 ) -> bool:
-    """Whether every active Search had a run on each of the hosts that day that did not fail,
-    through any Search Provider, and no run there left a company out."""
-    runs = list(
-        await session.scalars(
-            select(SearchRun).where(
-                SearchRun.owner_id == owner_id,
-                SearchRun.host.in_(hosts),
-                SearchRun.ran_at >= datetime.combine(day, time.min, UTC),
-            )
+    """Whether every active Search had a run on each of the hosts that day that did not
+    fail."""
+    start = datetime.combine(day, time.min, UTC)
+    rows = await session.execute(
+        select(SearchRun.search_id, SearchRun.host).where(
+            SearchRun.owner_id == owner_id,
+            SearchRun.host.in_(hosts),
+            SearchRun.ran_at >= start,
+            SearchRun.ran_at < start + timedelta(days=1),
+            SearchRun.status == "ok",
         )
     )
-    if any(run.companies_over_limit for run in runs):
-        return False
-    ran = {(run.search_id, run.host) for run in runs if run.status == "ok"}
+    ran = {(search_id, host) for search_id, host in rows}
     active = await searches.active(session, owner_id=owner_id)
     return bool(active) and all((search.id, host) in ran for search in active for host in hosts)

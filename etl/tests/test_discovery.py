@@ -7,6 +7,7 @@ import itertools
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx2
@@ -503,7 +504,7 @@ async def test_a_failed_run_is_reported_and_stops_neither_its_search_nor_the_oth
     assert recorded(webapp_settings) == [
         ("job-boards.greenhouse.io", "serper", 1, 1, 1, "ok"),
         ("boards.greenhouse.io", "serper", 2, 0, 0, "ok"),
-        ("jobs.ashbyhq.com", "serper", 1, 0, 0, "failed"),
+        ("jobs.ashbyhq.com", "serper", 1, None, 0, "failed"),
         ("jobs.lever.co", "serper", 1, 1, 1, "ok"),
         *((host, "serper", 2, 0, 0, "ok") for host in hosts),
     ]
@@ -583,6 +584,52 @@ async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_sea
     assert discovered == tasks.Discovered(searches=1, failed=1)
 
 
+class BrokenOff(httpx2.AsyncByteStream):
+    """An answer's body that stops coming after its start."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'{"web": '
+        raise httpx2.ReadTimeout("Timed out")
+
+
+async def test_an_answer_that_breaks_off_counts_as_a_request_and_is_retried(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    q = query("remote", "myworkdayjobs.com")
+    brave.answer_next(q, httpx2.Response(200, stream=BrokenOff()))
+    brave.finds(q, workday(1))
+    await save_keys(user, brave="brave-key")
+
+    await discover(etl)
+
+    (run,) = submitted(etl)
+    assert run["requests"] == 2
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_what_brave_found_before_a_page_failed_is_filed(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave, webapp_settings: Settings
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    brave.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        brave_page(workday(1)["url"], more=True),
+        httpx2.Response(403, text="No credit"),
+    )
+    await save_keys(user, brave="brave-key")
+
+    await discover(etl)
+
+    assert await boards(user) == [WORKDAY_BOARD]
+    assert recorded(webapp_settings) == [("myworkdayjobs.com", "brave", 2, 1, 1, "failed")]
+    assert await last_runs(user) == {
+        "remote": ("failed", "Brave answered 403: No credit (on myworkdayjobs.com)")
+    }
+
+
 @pytest.mark.parametrize(
     "path", ["/api/etl/searches/results", "/api/etl/searches/failures"], ids=["results", "failure"]
 )
@@ -610,7 +657,7 @@ async def test_a_report_whose_answer_was_lost_is_sent_again_and_counted_once(
     (run,) = recorded(webapp_settings)
     failed = path.endswith("failures")
     assert run == (
-        ("myworkdayjobs.com", "serper", 1, 0, 0, "failed")
+        ("myworkdayjobs.com", "serper", 1, None, 0, "failed")
         if failed
         else ("myworkdayjobs.com", "serper", 1, 1, 1, "ok")
     )
@@ -1258,6 +1305,40 @@ async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_run(
     assert new_york["search_id"] == ids["New York"]
     assert [r["url"] for r in new_york["results"]] == [workday(1)["url"]]
     assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+@pytest.mark.parametrize("resolves", [True, False])
+async def test_what_serper_found_before_a_page_failed_is_filed_by_its_real_links(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    webapp_settings: Settings,
+    resolves: bool,
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    if resolves:
+        google.answer("one", leads_to(workday(1)["url"]))
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        serper_page(hit(goto("one"), "Job 1"), *[workday(n) for n in range(2, 11)]),
+        httpx2.Response(403, text="No credit"),
+    )
+    await save_keys(user, serper="serper-key")
+
+    await discover(etl)
+
+    (run,) = submitted(etl)
+    found = range(1 if resolves else 2, 11)
+    assert run["results"] == [workday(n) for n in found]
+    assert recorded(webapp_settings) == [
+        ("myworkdayjobs.com", "serper", 2, len(found), 1, "failed")
+    ]
+    # The page's failure is what is shown, not the redirect's
+    assert await last_runs(user) == {
+        "remote": ("failed", "Serper answered 403: No credit (on myworkdayjobs.com)")
+    }
 
 
 async def test_a_redirect_google_could_not_answer_is_retried(

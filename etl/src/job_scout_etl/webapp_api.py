@@ -116,7 +116,7 @@ class WebappApi:
 
     async def submit_search_results(self, run: SearchRun, results: Sequence[SearchResult]) -> None:
         """Endpoint 5: a Search Run's raw results, in the provider's ranking order. The webapp
-        files them, and records the run as a success."""
+        files them, and records the run as a success unless it was reported failed."""
         await self._call(
             "POST",
             "/api/etl/searches/results",
@@ -128,7 +128,7 @@ class WebappApi:
 
     async def report_search_failure(self, run: SearchRun, error: str) -> None:
         """Endpoint 6: a Search Run failed, and why. One that had found something submits its
-        results first."""
+        results after."""
         await self._call("POST", "/api/etl/searches/failures", json={**asdict(run), "error": error})
 
     async def _call(self, method: str, path: str, *, json: object = None) -> Any:

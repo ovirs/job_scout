@@ -44,7 +44,9 @@ class SearchRun(Base):
     kind: Mapped[RunKind] = mapped_column(String)
     ran_at: Mapped[datetime] = mapped_column(server_default=func.now())  # when first reported
     requests: Mapped[int]  # those the Search Provider answered, retries included
-    results: Mapped[int] = mapped_column(default=0)  # as submitted, whatever became of them
+    # How many were submitted, whatever became of them; None while none were, as for a run
+    # that failed with nothing found
+    results: Mapped[int | None]
     companies_added: Mapped[int] = mapped_column(default=0)
     companies_over_limit: Mapped[int] = mapped_column(default=0)  # left out by the day's limit
     status: Mapped[RunStatus] = mapped_column(String)
@@ -52,8 +54,7 @@ class SearchRun(Base):
 
 
 class FirstRun(Base):
-    """An ATS's First Run, from when Discovery first searched it. `ended_on` is the UTC day
-    that ended it, the last one it covers; None while it goes on."""
+    """An ATS's First Run. An ATS without a row has not been searched yet."""
 
     __tablename__ = "first_runs"
     __table_args__ = (UniqueConstraint("owner_id", "ats"),)
@@ -61,4 +62,8 @@ class FirstRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     ats: Mapped[str]
+    # The UTC day that ended it, the last one it covers; None while it goes on
     ended_on: Mapped[date | None]
+    # The last UTC day of it that the limit left one of the ATS's companies out, whichever
+    # host it was found on
+    left_out_on: Mapped[date | None]

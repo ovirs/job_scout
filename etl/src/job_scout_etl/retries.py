@@ -49,12 +49,9 @@ async def request(
 async def _attempt(
     http: httpx2.AsyncClient, method: str, url: str, answered: Answered, kwargs: dict[str, Any]
 ) -> httpx2.Response:
-    try:
-        response = await http.request(method, url, **kwargs)
-    except httpx2.TransportError:
-        raise
-    except httpx2.RequestError:  # an answer that could not be read
+    """One attempt, its answer read in full. An answer counts from its headers on, so one that
+    then breaks off, or cannot be read, is an answer too."""
+    async with http.stream(method, url, **kwargs) as response:
         answered.count += 1
-        raise
-    answered.count += 1
+        await response.aread()
     return response

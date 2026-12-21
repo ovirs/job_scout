@@ -3020,7 +3020,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run, as a success. A retry, known by its `run_id`, changes nothing.\n404 for no such Search; 422 for a host no known ATS is searched on.",
+        "description": "Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,\nknown by its `run_id`, changes nothing.\n404 for no such Search; 422 for a host no known ATS is searched on.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {
@@ -3064,7 +3064,7 @@
     "/api/etl/searches/failures": {
       "post": {
         "summary": "Report Search Failure",
-        "description": "Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had\nfound something submits those results first, under the same `run_id`, and is still one\nrun. Recorded for a Search the Screening Rules have since dropped too. A retry changes\nnothing. 404 for no such Search; 422 for a host no known ATS is searched on.",
+        "description": "Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had\nfound something submits those results after, under the same `run_id`, and is still one\nrun. Recorded for a Search the Screening Rules have since dropped too. A retry changes\nnothing. 404 for no such Search; 422 for a host no known ATS is searched on.",
         "operationId": "report_search_failure",
         "requestBody": {
           "content": {
@@ -6418,7 +6418,7 @@
           "dropped"
         ],
         "title": "SearchResultsFiled",
-        "description": "What the results came to: all zeros for a retry of a run already recorded."
+        "description": "What the results came to: all zeros for a retry of results already filed."
       },
       "SearchWordsRunRead": {
         "properties": {

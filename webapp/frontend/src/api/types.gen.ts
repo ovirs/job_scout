@@ -1595,7 +1595,7 @@ export type SearchResults = {
 /**
  * SearchResultsFiled
  *
- * What the results came to: all zeros for a retry of a run already recorded.
+ * What the results came to: all zeros for a retry of results already filed.
  */
 export type SearchResultsFiled = {
     /**

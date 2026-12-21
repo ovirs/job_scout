@@ -30,7 +30,7 @@ def upgrade() -> None:
             "ran_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
         ),
         sa.Column("requests", sa.Integer(), nullable=False),
-        sa.Column("results", sa.Integer(), nullable=False),
+        sa.Column("results", sa.Integer(), nullable=True),
         sa.Column("companies_added", sa.Integer(), nullable=False),
         sa.Column("companies_over_limit", sa.Integer(), nullable=False),
         sa.Column("status", sa.String(), nullable=False),
@@ -47,6 +47,7 @@ def upgrade() -> None:
         sa.Column("owner_id", sa.Uuid(), nullable=False),
         sa.Column("ats", sa.String(), nullable=False),
         sa.Column("ended_on", sa.Date(), nullable=True),
+        sa.Column("left_out_on", sa.Date(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("owner_id", "ats"),
     )
