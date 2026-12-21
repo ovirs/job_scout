@@ -119,6 +119,10 @@ _Avoid_: Company list, Sources, Subscriptions
 The app finding companies and jobs it does not yet watch, by running Searches on the web. It adds companies on a supported ATS to the Watchlist, unless they are Aggregators or IT Services Firms, and turns its other finds into Leads.
 _Avoid_: Sourcing, Crawling, Scraping
 
+**First Run**:
+Everything that follows from the first time Discovery runs all its Searches: the companies it finds, the first pull of their boards, and the Screening, extraction and Evaluation of the Job Postings on them. It may take several days to finish. All later work is ongoing.
+_Avoid_: Initial phase, Backfill, Day one
+
 **Aggregator**:
 A company whose board carries jobs that are not its own: a job aggregator reposting other employers' jobs, or a staffing or recruiting agency placing candidates with its clients. A contractor hiring its own staff to work at client sites is not an Aggregator (it may be an IT Services Firm). Discovery keeps Aggregators off the Watchlist.
 _Avoid_: Job board, Reposter, Staffing firm (alone)
