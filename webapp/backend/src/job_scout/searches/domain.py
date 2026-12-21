@@ -1,5 +1,5 @@
 """Searches: each searchable Target Title paired with each Acceptable Location's search
-word, which Discovery runs on every known ATS.
+word, which Discovery runs on every ATS it searches.
 
 The Screening Rules make them: every new version of the rules hands its pairings to `sync`,
 which adds a Search for each new one and soft-deletes those it no longer makes. Pairings are

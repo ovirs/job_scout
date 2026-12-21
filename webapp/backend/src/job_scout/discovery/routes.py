@@ -1,7 +1,8 @@
 from fastapi import APIRouter
 
+from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import domain as discovery
-from job_scout.discovery.schemas import DiscoveryOptionsBody, SearchGroupRead
+from job_scout.discovery.schemas import DiscoveryOptionsBody, SearchedAtsRead, SearchGroupRead
 from job_scout.routing import Owner, Session
 from job_scout.searches import domain as searches
 
@@ -16,6 +17,13 @@ async def list_searches(session: Session, owner: Owner) -> list[SearchGroupRead]
     active = await searches.active(session, owner_id=owner)
     yields = await discovery.yields(session, owner_id=owner, of=active)
     return SearchGroupRead.grouped(active, yields)
+
+
+@router.get("/searches/atss")
+async def list_searched_atss(session: Session) -> list[SearchedAtsRead]:
+    """The ATSs Discovery runs the Searches on: the supported ones, those the ETL's latest
+    report has an adapter for. Empty while there is none, when Discovery makes no searches."""
+    return [SearchedAtsRead.of(ats) for ats in await ats_registry.searched(session)]
 
 
 @router.get("/settings/discovery")

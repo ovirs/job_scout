@@ -1599,6 +1599,22 @@ export type SearchWordsRunRead = {
 };
 
 /**
+ * SearchedAtsRead
+ *
+ * An ATS Discovery searches.
+ */
+export type SearchedAtsRead = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Label
+     */
+    label: string;
+};
+
+/**
  * SentCoverLetterRead
  *
  * The Cover Letter sent on the latest move to Applied.
@@ -3659,6 +3675,24 @@ export type ListSearchesResponses = {
 };
 
 export type ListSearchesResponse = ListSearchesResponses[keyof ListSearchesResponses];
+
+export type ListSearchedAtssData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/searches/atss';
+};
+
+export type ListSearchedAtssResponses = {
+    /**
+     * Response List Searched Atss
+     *
+     * Successful Response
+     */
+    200: Array<SearchedAtsRead>;
+};
+
+export type ListSearchedAtssResponse = ListSearchedAtssResponses[keyof ListSearchedAtssResponses];
 
 export type GetDiscoveryOptionsData = {
     body?: never;

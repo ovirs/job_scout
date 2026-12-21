@@ -1,15 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
-import { listSearchesOptions, listSearchProvidersOptions } from './api/@tanstack/react-query.gen'
+import {
+  listSearchedAtssOptions,
+  listSearchesOptions,
+  listSearchProvidersOptions,
+} from './api/@tanstack/react-query.gen'
 import type { SearchGroupRead, SearchRead } from './api/types.gen'
 import { age } from './age'
 import { Badge } from './Badge'
 import { Loading } from './Waiting'
 
-/** The Searches Discovery runs, made from the Screening Rules, with how each last ran and
- * what it found. */
+/** The Searches Discovery runs, made from the Screening Rules, with the ATSs it runs them on,
+ * how each last ran and what it found. */
 export function SearchesPage() {
   const groups = useQuery(listSearchesOptions())
   const searchProviders = useQuery(listSearchProvidersOptions())
+  const atss = useQuery(listSearchedAtssOptions())
   const noKey = searchProviders.data?.every((each) => each.key === null) ?? false
 
   return (
@@ -17,9 +22,22 @@ export function SearchesPage() {
       <h2>Searches</h2>
       <p>
         Discovery runs one Search for each Target Title you search for, paired with each search
-        word of your Acceptable Locations, on every known ATS. They are made from your{' '}
+        word of your Acceptable Locations, on every ATS it searches. They are made from your{' '}
         <a href="#/screening-rules">Screening Rules</a>: change those to change them.
       </p>
+      {atss.isSuccess && atss.data.length > 0 && (
+        <p>
+          ATSs searched: {atss.data.map((ats) => ats.label).join(', ')}. An ATS is searched once a
+          Pipeline supports it.
+        </p>
+      )}
+      {atss.isSuccess && atss.data.length === 0 && (
+        <p role="alert">
+          Discovery makes no searches: no ATS is supported yet. An ATS is searched once a Pipeline
+          supports it.
+        </p>
+      )}
+      {atss.isError && <p role="alert">Could not load the ATSs searched.</p>}
       {noKey && (
         <p role="alert">
           Discovery makes no searches: no Search Provider has a key. Add one in{' '}

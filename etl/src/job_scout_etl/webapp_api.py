@@ -53,7 +53,7 @@ class Searches:
 
     search_providers: list[SearchProviderKey]
     searches: list[Search]
-    search_hosts: list[str]  # every known ATS's, from the webapp's registry
+    search_hosts: list[str]  # the supported ATSs'; empty while there is none
 
 
 class WebappApi:
@@ -87,7 +87,7 @@ class WebappApi:
 
     async def searches(self) -> Searches:
         """Endpoint 4: the search providers to run with their keys, the active Searches, and
-        every known ATS's search hosts."""
+        the supported ATSs' search hosts."""
         answer = await self._call("GET", "/api/etl/searches")
         return Searches(
             search_providers=[

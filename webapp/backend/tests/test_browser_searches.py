@@ -1,6 +1,6 @@
 """The Searches page in the browser: under Scouting, the Searches that saving Screening Rules
 made, grouped by Target Title, a failed run shown with its error, and a run whose results
-were filed shown with the companies and Leads it found."""
+were filed shown with the companies and Leads it found; and which ATSs are searched."""
 
 from collections.abc import Awaitable, Callable
 
@@ -85,3 +85,22 @@ async def test_saved_screening_rules_make_searches_shown_by_target_title(
     await expect(staff.get_by_role("listitem", name="United States")).to_contain_text(
         "0 companies added (0 in the last 7 days) · 0 Leads found"
     )
+
+
+async def test_the_page_shows_which_atss_are_searched(page: Page, api_url: str) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+
+    await page.goto("/#/searches")
+    none = page.get_by_text("Discovery makes no searches: no ATS is supported yet.")
+    await expect(none).to_be_visible()
+    searched = page.get_by_text("ATSs searched:")
+    await expect(searched).to_have_count(0)
+
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await report_adapters(client, "lever", "greenhouse")
+    await page.reload()
+
+    await expect(searched).to_contain_text("ATSs searched: Greenhouse, Lever.")
+    await expect(none).to_have_count(0)

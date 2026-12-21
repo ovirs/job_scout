@@ -173,7 +173,7 @@ class EtlSearches(BaseModel):
 
     search_providers: list[EtlSearchProvider]  # Serper first; empty while none has a key
     searches: list[EtlSearch]
-    search_hosts: list[str]  # every known ATS's, from the registry
+    search_hosts: list[str]  # the supported ATSs', in the registry's order
 
 
 class SearchFailure(BaseModel):

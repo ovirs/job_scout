@@ -11,7 +11,6 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
 from job_scout.ats_registry import domain as ats_registry
-from job_scout.ats_registry.registry import SEARCH_HOSTS
 from job_scout.discovery import domain as discovery
 from job_scout.etl_api import domain as etl_api
 from job_scout.etl_api import request_body
@@ -158,14 +157,16 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
 @router.get("/searches")
 async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
     """Endpoint 4: the Search Providers that have a key, with the key in full; the active
-    Searches; and every known ATS's search hosts. Discovery runs each Search on each host
-    through each of those Search Providers, and no other."""
+    Searches; and the search hosts of the supported ATSs, none while no ATS is supported.
+    Discovery runs each Search on each host through each of those Search Providers, and no
+    other."""
     keys = await search_providers.keys(session, owner_id=owner)
     active = await searches.active(session, owner_id=owner)
+    searched = await ats_registry.searched(session)
     return EtlSearches(
         search_providers=[EtlSearchProvider.of(key) for key in keys.values()],
         searches=[EtlSearch.of(search) for search in active],
-        search_hosts=list(SEARCH_HOSTS),
+        search_hosts=[host for ats in searched for host in ats.search_hosts],
     )
 
 

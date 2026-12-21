@@ -13,7 +13,7 @@ RunStatus = Literal["ok", "failed"]
 
 class Search(Base):
     """One Target Title paired with one Acceptable Location's search word, which Discovery
-    runs on every known ATS. Made from the Screening Rules, never by the user.
+    runs on every ATS it searches. Made from the Screening Rules, never by the user.
 
     A pairing the rules no longer make only stamps `deleted_at`, so whatever points at the
     Search (a Watchlist entry it found, say) still resolves; when the rules make it again,

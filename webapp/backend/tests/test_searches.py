@@ -1,15 +1,14 @@
 """Searches: made from the Screening Rules (each Target Title searched for, paired with each
-search word), handed to the ETL with every known ATS search host, and shown with how their
-last run went."""
+search word), handed to the ETL with the search hosts of the supported ATSs, and shown with
+the ATSs searched and how their last run went."""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
-from test_etl_api import ETL
+from test_etl_api import ETL, report_adapters
 from test_screening_rules import NYC, REMOTE_US, STAFF, as_saved, location, saved, title
 
-from job_scout.ats_registry.registry import KNOWN_ATS
 from job_scout.llm.fake import FakeLlm
 from job_scout.screening_rules.search_words import LocationSearchWords
 
@@ -179,15 +178,60 @@ async def test_a_search_spelt_differently_in_case_stays_the_same_search(
 # The ETL's endpoints
 
 
-async def test_the_etl_is_handed_every_known_ats_search_host(
+async def search_hosts(client: httpx.AsyncClient) -> list[str]:
+    response = await client.get("/api/etl/searches", headers=ETL)
+    assert response.status_code == 200
+    hosts: list[str] = response.json()["search_hosts"]
+    return hosts
+
+
+async def searched_atss(client: httpx.AsyncClient) -> list[dict[str, str]]:
+    """The ATSs Discovery searches, as the Searches screen shows them."""
+    response = await client.get("/api/searches/atss")
+    assert response.status_code == 200
+    atss: list[dict[str, str]] = response.json()
+    return atss
+
+
+async def test_no_ats_is_searched_until_the_etl_reports_an_adapter(
     client: httpx.AsyncClient,
 ) -> None:
-    response = await client.get("/api/etl/searches", headers=ETL)
+    assert await search_hosts(client) == []
+    assert await searched_atss(client) == []
 
-    hosts = response.json()["search_hosts"]
-    assert hosts == [host for ats in KNOWN_ATS for host in ats.search_hosts]
-    assert len(hosts) == 9
-    assert {"job-boards.greenhouse.io", "myworkdayjobs.com"} <= set(hosts)
+    await report_adapters(client)  # an ETL that ships none
+
+    assert await search_hosts(client) == []
+    assert await searched_atss(client) == []
+
+
+async def test_only_the_supported_atss_are_searched(client: httpx.AsyncClient) -> None:
+    await report_adapters(client, "lever", "greenhouse")
+
+    assert await search_hosts(client) == [
+        "job-boards.greenhouse.io",
+        "boards.greenhouse.io",
+        "jobs.lever.co",
+    ]
+    assert await searched_atss(client) == [
+        {"name": "greenhouse", "label": "Greenhouse"},
+        {"name": "lever", "label": "Lever"},
+    ]
+
+
+async def test_an_ats_is_searched_from_the_report_of_its_adapter_and_not_after_one_without_it(
+    client: httpx.AsyncClient,
+) -> None:
+    greenhouse = ["job-boards.greenhouse.io", "boards.greenhouse.io"]
+    await report_adapters(client, "greenhouse")
+    assert await search_hosts(client) == greenhouse
+
+    await report_adapters(client, "greenhouse", "workday")
+    assert await search_hosts(client) == [*greenhouse, "myworkdayjobs.com"]
+
+    await report_adapters(client, "workday")
+    assert await search_hosts(client) == ["myworkdayjobs.com"]
+    assert await searched_atss(client) == [{"name": "workday", "label": "Workday"}]
 
 
 async def test_a_failed_run_is_shown_on_the_searches_screen_with_its_error(
