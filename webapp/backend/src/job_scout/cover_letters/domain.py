@@ -353,12 +353,14 @@ async def _letter(session: AsyncSession, application: Application) -> CoverLette
         .order_by(CoverLetterGeneration.id.desc())
         .limit(1)
     )
+    # Before the drafts, since it may find the request done: its draft is then among them
+    generation_stuck = generation is not None and await llm_runs.stuck(session, generation)
     return CoverLetter(
         application=application,
         drafts=list(await session.scalars(_live_drafts(application))),
         sent=await _sent(session, application),
         generation=generation,
-        generation_stuck=generation is not None and await llm_runs.stuck(session, generation),
+        generation_stuck=generation_stuck,
         flags_source=await _flags_source(session, application),
     )
 

@@ -574,3 +574,19 @@ async def test_a_run_that_finished_since_it_was_read_is_not_failed_as_stuck(
 
     stored = await a_run(sessions, run_id)
     assert (stored.status, stored.failure_kind) == ("done", None)
+
+
+async def test_a_waiting_run_is_not_stuck_the_moment_it_has_waited_for_long(
+    sessions: async_sessionmaker[AsyncSession],
+    queue_runs: Callable[..., Awaitable[list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [run_id] = await queue_runs("a pasted posting")
+    run = await a_run(sessions, run_id)
+    just_long = run.queued_at + llm_runs.STUCK_AFTER
+    clock = iter(just_long + timedelta(microseconds=n) for n in range(10))
+    monkeypatch.setattr(llm_runs, "_now", lambda: next(clock))
+
+    async with sessions() as session:
+        for _ in range(3):
+            assert not await llm_runs.stuck(session, run)

@@ -300,11 +300,13 @@ async def queued_unless_evaluated(session: AsyncSession, posting: JobPosting) ->
     and still waiting, or stuck, is replaced."""
     await job_postings.lock(session, posting)
     runs = await history(session, owner_id=posting.owner_id, job_posting_id=posting.id)
-    if any(run.status == "done" for run in runs):
+    if current(runs) is not None:
         return None
     try:
         await llm_runs.clear_the_way(session, runs)
     except llm_runs.RunUnderWay:
+        return None
+    if current(runs) is not None:  # one finished meanwhile
         return None
     run = queued(posting)
     session.add(run)

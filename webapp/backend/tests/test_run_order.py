@@ -153,6 +153,32 @@ async def test_user_started_runs_start_before_automatic_ones_queued_earlier(
     assert evaluated(fake_llm) == ["first", "second", "automatic"]
 
 
+async def test_of_runs_queued_together_the_users_reach_the_queue_first(
+    api: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    ids = await board(api, automatic=NEWEST, first=OLD, second=NEWER)
+    async with runtime.sessions() as session:
+        runs = [
+            evaluations.queued(
+                await session.get_one(JobPosting, ids[title]), automatic=title == "automatic"
+            )
+            for title in ["automatic", "first", "second"]
+        ]
+        session.add_all(runs)
+        await llm_runs.commit_and_enqueue(
+            session, runtime.task_queue, FakeModelLister(), EVALUATION, *runs
+        )
+
+    # An idle worker takes each as soon as it is there
+    tasks = await runtime.task_queue.job_manager.list_jobs_async(status="todo")
+    automatic, first, second = [run.id for run in runs]
+    assert [task.task_kwargs["run_id"] for task in sorted(tasks, key=lambda t: t.id or 0)] == [
+        first,
+        second,
+        automatic,
+    ]
+
+
 async def test_automatic_runs_start_with_the_newest_published_posting(
     api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
 ) -> None:

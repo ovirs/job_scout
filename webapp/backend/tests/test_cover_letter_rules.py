@@ -2,20 +2,24 @@
 needs, the Evaluation case the user confirms, and what a revision revises."""
 
 from collections.abc import AsyncIterator, Callable
+from datetime import timedelta
 from typing import Any, get_args
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_applications import edit_posting_text, move, start, started_application
 from test_cover_letters import RunTasks
 from test_evaluations import write_career_profile
 from test_triage import add_posting
 
+from job_scout import queue
 from job_scout.config import Settings
 from job_scout.cover_letters import domain as cover_letters
 from job_scout.cover_letters.models import CoverLetterGeneration, EvaluationCase
 from job_scout.llm import Failure
 from job_scout.llm.fake import FakeLlm, FakeModelLister
+from job_scout.llm_runs import domain as llm_runs
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.runtime import Runtime, open_runtime
 
@@ -229,6 +233,29 @@ async def test_a_request_is_refused_while_another_is_under_way_unless_it_is_stuc
     async with runtime.sessions() as session:
         stuck = await session.get_one(CoverLetterGeneration, under_way.id)
     assert stuck.failure_kind == "stuck"
+
+
+async def test_a_draft_finished_while_the_letter_is_read_comes_with_its_request(
+    runtime: Runtime,
+    application: dict[str, Any],
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await generate(runtime, application["id"])
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))  # as if it had waited for long
+    holds = queue.holds
+
+    async def holds_once_it_finished(session: AsyncSession, task_name: str, run_id: int) -> bool:
+        await run_queued_tasks()
+        return await holds(session, task_name, run_id)
+
+    monkeypatch.setattr(queue, "holds", holds_once_it_finished)
+
+    letter = await read(runtime, application["id"])
+
+    assert letter.generation is not None and letter.draft is not None
+    assert (letter.generation.status, letter.generation_stuck) == ("done", False)
+    assert letter.generation.draft_id == letter.draft.id
 
 
 async def test_an_unknown_or_deleted_application_has_no_cover_letter(

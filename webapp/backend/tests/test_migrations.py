@@ -1,11 +1,12 @@
 """Data migrations keep what the user sees of the data already stored."""
 
+from datetime import timedelta
 from typing import Any
 
 import httpx
 import psycopg
 import pytest
-from clipping_helpers import save_manual_entry
+from clipping_helpers import PASTED_TEXT, save_manual_entry
 from test_applications import move
 from test_cover_letter_drafts import delete_draft, generated_application, save_draft
 from test_cover_letters import RunTasks, cover_letter
@@ -14,6 +15,7 @@ from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, title
 from job_scout import migrations
 from job_scout.config import Settings
 from job_scout.llm.fake import FakeLlm
+from job_scout.llm_runs import domain as llm_runs
 
 
 async def an_application_sent_then_its_draft_deleted(
@@ -179,3 +181,43 @@ def without_ids(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {**group, "searches": [{**s, "id": None} for s in group["searches"]]} for group in groups
     ]
+
+
+def clippings_and_tasks(settings: Settings) -> list[tuple[Any, ...]]:
+    """Each Clipping's status and start, with what its task was queued with."""
+    with psycopg.connect(settings.database_url) as conn:
+        return conn.execute(
+            "SELECT c.status, c.queued_at, c.started_at, job.args"
+            " FROM clippings AS c, procrastinate_jobs AS job"
+        ).fetchall()
+
+
+async def test_a_reading_waiting_to_be_retried_before_tasks_said_when_they_were_queued_runs_once(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
+    migrations.downgrade(settings.database_url, "0025")
+    with psycopg.connect(settings.database_url) as conn:
+        # Its first attempt failed 90 minutes ago; it was left running until the next one
+        conn.execute(
+            "UPDATE clippings SET status = 'running', started_at = now() - interval '90 minutes'"
+        )
+    as_it_was = clippings_and_tasks(settings)
+    assert as_it_was[0][-1] == {"run_id": clipping["id"]}
+
+    migrations.upgrade(settings.database_url)
+    migrations.downgrade(settings.database_url, "0025")
+    assert clippings_and_tasks(settings) == as_it_was
+    migrations.upgrade(settings.database_url)
+
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))
+    waiting = (await client.get(f"/api/clippings/{clipping['id']}")).json()
+    assert (waiting["status"], waiting["stuck"]) == ("queued", False)
+    assert (await client.post(f"/api/clippings/{clipping['id']}/retry")).status_code == 409
+    await run_queued_tasks()
+    assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
+    assert len(fake_llm.manual_entry_extraction.calls) == 1
