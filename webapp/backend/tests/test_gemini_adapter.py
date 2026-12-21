@@ -262,6 +262,17 @@ async def test_a_continuation_that_fails_keeps_the_tokens_already_used() -> None
 
     assert isinstance(outcome.result, Failure)
     assert outcome.result.kind == "error"
+    assert outcome.model == "gemini-2.5-pro-002"  # as the answered request named it
     assert outcome.usage == Usage(
         input_tokens=500, cache_read_tokens=3000, cache_write_tokens=None, output_tokens=900
     )
+
+
+async def test_an_empty_continuation_token_ends_the_answer() -> None:
+    letter = json.dumps(LETTER)
+    google = GoogleInTurn((200, unfinished(letter, "")))
+
+    outcome = await write_letter(google)
+
+    assert len(google.requests) == 1
+    assert isinstance(outcome.result, Failure)  # stopped early, not continued

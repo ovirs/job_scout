@@ -118,31 +118,33 @@ class GeminiLlm:
                     hops.append(response)
                     continuation = _continuation(response)
         except genai.errors.ClientError as error:
-            # The tokens of the requests answered before it were used all the same
-            usage = _usage(hops)
+            # The requests answered before it used tokens all the same, on the model they named
+            model, usage = self._answered_by(hops), _usage(hops)
             if error.code in TRANSIENT_CLIENT_ERRORS:
                 reason = f"The Gemini API call failed: {error.message or error}"
-                return self._outcome(
-                    Failure("error", reason), self._choice.model, prompt, usage=usage
-                )
+                return self._outcome(Failure("error", reason), model, prompt, usage=usage)
             reason = f"Google rejected the request: {error.message or error}"
-            return self._outcome(
-                Failure("rejected", reason), self._choice.model, prompt, usage=usage
-            )
+            return self._outcome(Failure("rejected", reason), model, prompt, usage=usage)
         except genai.errors.APIError as error:
             reason = f"The Gemini API call failed: {error.message or error}"
             return self._outcome(
-                Failure("error", reason), self._choice.model, prompt, usage=_usage(hops)
+                Failure("error", reason), self._answered_by(hops), prompt, usage=_usage(hops)
             )
         except TRANSPORT_ERRORS as error:
             reason = f"The Gemini API call failed: {error!r}"
             return self._outcome(
-                Failure("error", reason), self._choice.model, prompt, usage=_usage(hops)
+                Failure("error", reason), self._answered_by(hops), prompt, usage=_usage(hops)
             )
-        last = hops[-1]
-        model = last.model_version or self._choice.model
         text = "".join(hop.text or "" for hop in hops)
-        return self._outcome(_result(last, text, schema), model, prompt, usage=_usage(hops))
+        return self._outcome(
+            _result(hops[-1], text, schema), self._answered_by(hops), prompt, usage=_usage(hops)
+        )
+
+    def _answered_by(self, hops: list[types.GenerateContentResponse]) -> str:
+        """The model the latest request that named one reported; the one asked for when none
+        did."""
+        named = [hop.model_version for hop in hops if hop.model_version]
+        return named[-1] if named else self._choice.model
 
     def _outcome[T](
         self, result: T | Failure, model: str, prompt: Prompt, *, usage: Usage | None = None
@@ -162,7 +164,8 @@ def _continuation(response: types.GenerateContentResponse) -> bytes | None:
         return None
     candidate = response.candidates[0]
     unfinished = candidate.finish_reason in (types.FinishReason.CONTINUATION, None)
-    return candidate.continuation_token if unfinished else None
+    # An empty token continues nothing
+    return candidate.continuation_token if unfinished and candidate.continuation_token else None
 
 
 def _usage(hops: list[types.GenerateContentResponse]) -> Usage | None:
