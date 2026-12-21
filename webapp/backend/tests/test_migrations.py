@@ -221,3 +221,44 @@ async def test_a_reading_waiting_to_be_retried_before_tasks_said_when_they_were_
     await run_queued_tasks()
     assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
     assert len(fake_llm.manual_entry_extraction.calls) == 1
+
+
+async def test_a_reading_retried_before_tasks_said_when_they_were_queued_runs_once(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
+    migrations.downgrade(settings.database_url, "0025")
+    with psycopg.connect(settings.database_url) as conn:
+        # Retried while its first task still waited: the retry queued a second one
+        conn.execute(
+            "INSERT INTO procrastinate_jobs (queue_name, task_name, args)"
+            " SELECT queue_name, task_name, args FROM procrastinate_jobs"
+            " WHERE task_name = 'extract_clipping'"
+        )
+    as_it_was = clippings_and_tasks(settings)
+    assert len(as_it_was) == 2
+
+    migrations.upgrade(settings.database_url)
+    migrations.downgrade(settings.database_url, "0025")
+    assert clippings_and_tasks(settings) == as_it_was
+    migrations.upgrade(settings.database_url)
+
+    # Only the newest task is the run's: the older one leaves it alone
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "UPDATE procrastinate_jobs SET scheduled_at = now() + interval '1 day'"
+            " WHERE id = (SELECT max(id) FROM procrastinate_jobs"
+            " WHERE task_name = 'extract_clipping')"
+        )
+    await run_queued_tasks()
+    assert fake_llm.manual_entry_extraction.calls == []
+    waiting = (await client.get(f"/api/clippings/{clipping['id']}")).json()
+    assert waiting["status"] == "queued"
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE procrastinate_jobs SET scheduled_at = NULL")
+    await run_queued_tasks()
+    assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
+    assert len(fake_llm.manual_entry_extraction.calls) == 1
