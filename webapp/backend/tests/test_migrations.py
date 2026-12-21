@@ -262,3 +262,40 @@ async def test_a_reading_retried_before_tasks_said_when_they_were_queued_runs_on
     await run_queued_tasks()
     assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
     assert len(fake_llm.manual_entry_extraction.calls) == 1
+
+
+async def test_a_reading_retried_before_tasks_said_when_they_were_queued_is_recovered(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
+    migrations.downgrade(settings.database_url, "0025")
+    with psycopg.connect(settings.database_url) as conn:
+        # Its older task waits for a later attempt; a worker took the newer one, then died
+        conn.execute(
+            "INSERT INTO procrastinate_jobs (queue_name, task_name, args, scheduled_at)"
+            " SELECT queue_name, task_name, args, now() + interval '20 hours'"
+            " FROM procrastinate_jobs WHERE task_name = 'extract_clipping'"
+        )
+        conn.execute(
+            "WITH dead AS (INSERT INTO procrastinate_workers (last_heartbeat)"
+            " VALUES (now() - interval '2 hours') RETURNING id)"
+            " UPDATE procrastinate_jobs SET status = 'doing', worker_id = (SELECT id FROM dead)"
+            " WHERE id = (SELECT max(id) FROM procrastinate_jobs"
+            " WHERE task_name = 'extract_clipping')"
+        )
+    migrations.upgrade(settings.database_url)
+
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))
+    lost = (await client.get(f"/api/clippings/{clipping['id']}")).json()
+    assert (lost["status"], lost["stuck"]) == ("queued", True)
+    assert (await client.post(f"/api/clippings/{clipping['id']}/retry")).status_code == 200
+
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE procrastinate_jobs SET scheduled_at = NULL")
+    await run_queued_tasks()
+    assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
+    assert len(fake_llm.manual_entry_extraction.calls) == 1

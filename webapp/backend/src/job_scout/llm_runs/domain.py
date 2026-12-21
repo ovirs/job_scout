@@ -405,7 +405,7 @@ async def stuck(session: AsyncSession, run: LlmRun) -> bool:
         return False
     if run.status == "running":
         return True
-    if await queue.holds(session, run.task_name, run.id):
+    if await queue.holds(session, run.task_name, run.id, run.queued_at):
         return False
     # Its task may have ended since the run was read, after storing what became of it
     await session.refresh(run)

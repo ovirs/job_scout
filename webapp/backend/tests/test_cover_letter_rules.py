@@ -2,7 +2,7 @@
 needs, the Evaluation case the user confirms, and what a revision revises."""
 
 from collections.abc import AsyncIterator, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, get_args
 
 import httpx
@@ -245,9 +245,11 @@ async def test_a_draft_finished_while_the_letter_is_read_comes_with_its_request(
     monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))  # as if it had waited for long
     holds = queue.holds
 
-    async def holds_once_it_finished(session: AsyncSession, task_name: str, run_id: int) -> bool:
+    async def holds_once_it_finished(
+        session: AsyncSession, task_name: str, run_id: int, queued_at: datetime
+    ) -> bool:
         await run_queued_tasks()
-        return await holds(session, task_name, run_id)
+        return await holds(session, task_name, run_id, queued_at)
 
     monkeypatch.setattr(queue, "holds", holds_once_it_finished)
 

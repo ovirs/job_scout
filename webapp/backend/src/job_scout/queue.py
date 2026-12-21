@@ -53,18 +53,25 @@ def automatic_priority(published_at: datetime | None) -> int:
     return min(max(_LOWEST + seconds, _LOWEST), USER_STARTED_PRIORITY - 1)
 
 
-async def holds(session: AsyncSession, task_name: str, run_id: int) -> bool:
-    """Whether the queue still has this run's task: waiting for a worker, or taken by one
-    that is alive. A task whose worker died never runs again."""
+async def holds(session: AsyncSession, task_name: str, run_id: int, queued_at: datetime) -> bool:
+    """Whether the queue still has the task of this run queued then: waiting for a worker,
+    or taken by one that is alive. A task whose worker died never runs again, and one for an
+    earlier queueing of the run leaves it alone."""
     found = await session.scalar(
         text(
             "SELECT EXISTS (SELECT FROM procrastinate_jobs AS job"
             " LEFT JOIN procrastinate_workers AS worker ON worker.id = job.worker_id"
             " WHERE job.task_name = :task_name"
             " AND job.args @> jsonb_build_object('run_id', CAST(:run_id AS bigint))"
+            " AND CAST(job.args->>'queued_at' AS timestamptz) = :queued_at"
             " AND (job.status = 'todo' OR (job.status = 'doing'"
             " AND worker.last_heartbeat > now() - :dead_after)))"
         ),
-        {"task_name": task_name, "run_id": run_id, "dead_after": _WORKER_DEAD_AFTER},
+        {
+            "task_name": task_name,
+            "run_id": run_id,
+            "queued_at": queued_at,
+            "dead_after": _WORKER_DEAD_AFTER,
+        },
     )
     return bool(found)

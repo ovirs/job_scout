@@ -6,7 +6,7 @@ Nothing queues automatic Evaluations yet, so these tests queue them directly."""
 import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -374,9 +374,11 @@ async def test_a_run_that_finishes_while_it_is_read_is_not_taken_for_stuck(
     any_wait_is_long(monkeypatch)
     holds = queue.holds
 
-    async def holds_once_it_finished(session: AsyncSession, task_name: str, run_id: int) -> bool:
+    async def holds_once_it_finished(
+        session: AsyncSession, task_name: str, run_id: int, queued_at: datetime
+    ) -> bool:
         await run_queued_tasks()
-        return await holds(session, task_name, run_id)
+        return await holds(session, task_name, run_id, queued_at)
 
     monkeypatch.setattr(queue, "holds", holds_once_it_finished)
 
