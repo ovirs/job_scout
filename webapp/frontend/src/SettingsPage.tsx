@@ -4,6 +4,7 @@ import { age } from './age'
 import {
   getDiscoveryOptionsOptions,
   getDiscoveryOptionsQueryKey,
+  getLlmUsageOptions,
   getSetupQueryKey,
   hideModelMutation,
   listDefaultsOptions,
@@ -27,6 +28,7 @@ import {
   unhideModelMutation,
 } from './api/@tanstack/react-query.gen'
 import type {
+  CallStep,
   DefaultRead,
   DefaultsSave,
   ModelChoiceBody,
@@ -37,9 +39,10 @@ import type {
   ProviderModelsRead,
   ProviderRead,
   SearchProviderRead,
+  TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
-import { ModelChoiceFields, offeredModel, validChoice } from './ModelChoiceFields'
+import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
 
@@ -53,6 +56,7 @@ export function SettingsPage() {
       <DefaultsSection />
       <SearchProvidersSection />
       <DiscoverySection />
+      <UsageSection />
     </section>
   )
 }
@@ -511,6 +515,73 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
       </div>
       {save.isError && <p role="alert">{refusal(save.error) ?? 'Could not save. Try again.'}</p>}
     </form>
+  )
+}
+
+/** The steps whose calls are recorded, as the usage table names them. */
+const STEP_NAMES: Record<CallStep, string> = {
+  extraction: 'Extraction',
+  evaluation: 'Evaluation',
+  cover_letter: 'Cover Letter',
+  location_search_words: 'Location search words',
+  screening: 'Screening',
+  board_check: 'Board check',
+}
+
+function UsageSection() {
+  const usage = useQuery(getLlmUsageOptions())
+
+  return (
+    <>
+      <h3>Usage this month</h3>
+      <p>
+        The tokens your LLM calls used since the 1st of this month (UTC), per Provider, model and
+        step. Every call a Provider answered counts, refused and retried ones included. Cached
+        input is counted apart, as it costs less.
+      </p>
+      {usage.isPending && <Loading />}
+      {usage.isError && <p role="alert">Could not load this month's usage.</p>}
+      {usage.data &&
+        (usage.data.tokens.length === 0 ? (
+          <p className="hint">No LLM calls yet this month.</p>
+        ) : (
+          <table aria-label="Tokens used this month">
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Model</th>
+                <th>Step</th>
+                <th>Calls</th>
+                <th>Input</th>
+                <th>Cache read</th>
+                <th>Cache write</th>
+                <th>Output</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.data.tokens.map((row) => (
+                <UsageRow key={`${row.provider} ${row.model} ${row.step}`} row={row} />
+              ))}
+            </tbody>
+          </table>
+        ))}
+    </>
+  )
+}
+
+function UsageRow({ row }: { row: TokensUsedRead }) {
+  const count = (value: number | null) => (value === null ? '–' : value.toLocaleString())
+  return (
+    <tr>
+      <td>{PROVIDER_NAMES[row.provider]}</td>
+      <td>{row.model}</td>
+      <td>{STEP_NAMES[row.step]}</td>
+      <td>{count(row.calls)}</td>
+      <td>{count(row.input_tokens)}</td>
+      <td>{count(row.cache_read_tokens)}</td>
+      <td>{count(row.cache_write_tokens)}</td>
+      <td>{count(row.output_tokens)}</td>
+    </tr>
   )
 }
 

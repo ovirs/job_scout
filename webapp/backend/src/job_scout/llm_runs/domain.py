@@ -23,6 +23,9 @@ the result. This module owns the rest:
 - the Provider: every attempt calls the run's model choice with the run owner's key for
   its Provider, read afresh, so a replaced key takes effect on the next attempt; a run
   whose owner has no key is failed without a retry;
+- usage: every call a Provider answered is recorded with the tokens it used (see
+  `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its
+  run stopped being under way;
 - one policy for runs under way: a feature never starts a second run of the same thing
   while one is under way, unless that one is an automatic run still waiting, which the
   user's replaces, or is stuck: its worker died, say. A run waiting in the queue is not
@@ -58,6 +61,8 @@ from job_scout.llm.interface import (
     Step,
 )
 from job_scout.llm_runs.models import LlmRun, RunFailureKind
+from job_scout.llm_usage import domain as llm_usage
+from job_scout.llm_usage.domain import CallContext
 from job_scout.settings import domain as provider_settings
 
 logger = logging.getLogger(__name__)
@@ -290,12 +295,12 @@ async def execute[R: LlmRun, I, T](
 
 @dataclass(frozen=True)
 class _Attempt[I]:
-    """An attempt under way: what it calls the LLM with."""
+    """An attempt under way: what it calls the LLM with, and what its call is made for."""
 
     inputs: I
     choice: ModelChoice
     api_key: str
-    owner_id: uuid.UUID
+    call: CallContext
 
 
 async def _start[R: LlmRun, I, T](
@@ -310,11 +315,10 @@ async def _start[R: LlmRun, I, T](
         run = await _locked_if_under_way(session, task, run_id, queued_at)
         if run is None:
             return None
-        if run.automatic:
-            posting = await task.posting(session, run)
-            if posting is not None and posting.closed_at is not None:
-                _skip(run)
-                return None
+        posting = await task.posting(session, run)
+        if run.automatic and posting is not None and posting.closed_at is not None:
+            _skip(run)
+            return None
         run.status = "running"
         run.started_at = _now()
         gathered = await task.gather(session, run)
@@ -331,7 +335,15 @@ async def _start[R: LlmRun, I, T](
         if isinstance(api_key, Refusal):
             _refuse(run, api_key)
             return None
-        return _Attempt(gathered, choice, api_key, run.owner_id)
+        call = CallContext(
+            owner_id=run.owner_id,
+            step=task.step,
+            job_posting_id=None if posting is None else posting.id,
+            automatic=run.automatic,
+            # Only automatic work counts toward a First Run
+            first_run=run.automatic and posting is not None and posting.in_first_run,
+        )
+        return _Attempt(gathered, choice, api_key, call)
 
 
 async def _finish[R: LlmRun, I, T](
@@ -343,10 +355,13 @@ async def _finish[R: LlmRun, I, T](
     attempt: _Attempt[I],
     last_attempt: bool,
 ) -> None:
-    """Call the LLM and record what it answered. Raises `LlmCallFailed` for a failure to
-    retry."""
-    llm = connect(attempt.choice, attempt.api_key, attempt.owner_id)
+    """Call the LLM, record the call, and record what it answered on the run. Raises
+    `LlmCallFailed` for a failure to retry."""
+    llm = connect(attempt.choice, attempt.api_key, attempt.call.owner_id)
+    called_at = _now()
     outcome = await task.call(llm, attempt.inputs)
+    # Before anything else, in a transaction of its own, so that nothing undoes it
+    await _record_call(sessions, attempt, outcome, called_at)
     result = outcome.result
     if isinstance(result, Failure) and result.kind not in NOT_RETRIED and not last_attempt:
         raise LlmCallFailed(result.reason)
@@ -367,6 +382,29 @@ async def _finish[R: LlmRun, I, T](
         run.status = "done"
         run.finished_at = _now()
         run.failure_kind = run.failure_reason = None
+
+
+async def _record_call(
+    sessions: async_sessionmaker[AsyncSession],
+    attempt: _Attempt[Any],
+    outcome: Outcome[Any],
+    called_at: datetime,
+) -> None:
+    """Record the attempt's call, if the Provider answered it: with no response, there is no
+    usage to record."""
+    if outcome.usage is None:
+        return
+    result = outcome.result
+    async with sessions.begin() as session:
+        llm_usage.record(
+            session,
+            attempt.call,
+            choice=attempt.choice,
+            model=outcome.model,
+            called_at=called_at,
+            outcome=result.kind if isinstance(result, Failure) else "ok",
+            usage=outcome.usage,
+        )
 
 
 async def _api_key(session: AsyncSession, owner_id: uuid.UUID, provider: Provider) -> str | Refusal:

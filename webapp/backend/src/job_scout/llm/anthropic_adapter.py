@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
-from job_scout.llm.interface import Failure, ModelChoice, Outcome
+from job_scout.llm.interface import Failure, ModelChoice, Outcome, Usage
 from job_scout.prompts import (
     COVER_LETTER,
     EVALUATION,
@@ -117,12 +117,30 @@ class AnthropicLlm:
         except anthropic.APIError as error:
             reason = f"The Anthropic API call failed: {error}"
             return self._outcome(Failure("error", reason), self._choice.model, prompt)
-        return self._outcome(_result(response, schema), response.model, prompt)
-
-    def _outcome[T](self, result: T | Failure, model: str, prompt: Prompt) -> Outcome[T]:
-        return Outcome(
-            result=result, provider="anthropic", model=model, prompt_version=prompt.version
+        return self._outcome(
+            _result(response, schema), response.model, prompt, usage=_usage(response.usage)
         )
+
+    def _outcome[T](
+        self, result: T | Failure, model: str, prompt: Prompt, *, usage: Usage | None = None
+    ) -> Outcome[T]:
+        return Outcome(
+            result=result,
+            provider="anthropic",
+            model=model,
+            prompt_version=prompt.version,
+            usage=usage,
+        )
+
+
+def _usage(usage: anthropic.types.Usage) -> Usage:
+    """Anthropic counts the input read from and written to the cache apart from the rest."""
+    return Usage(
+        input_tokens=usage.input_tokens,
+        cache_read_tokens=usage.cache_read_input_tokens or 0,
+        cache_write_tokens=usage.cache_creation_input_tokens or 0,
+        output_tokens=usage.output_tokens,
+    )
 
 
 def _result[T: BaseModel](response: anthropic.types.Message, schema: type[T]) -> T | Failure:

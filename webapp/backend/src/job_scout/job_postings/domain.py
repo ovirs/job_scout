@@ -187,11 +187,13 @@ def store_pulled(
     ats_board: str,
     company: str,
     now: datetime,
+    in_first_run: bool = False,
 ) -> Stored:
     """Store the postings pulled from a board, given those it has `stored`, locked. A new one
-    is added; one whose content hash changed has its Envelope overwritten; an unchanged one
-    is only seen again, with its latest raw payload. A closed one that reappears is
-    reopened. None is evaluated: that waits for Screening (ADR 0002). The caller commits."""
+    is added, belonging to a First Run when `in_first_run`; one whose content hash changed
+    has its Envelope overwritten; an unchanged one is only seen again, with its latest raw
+    payload. A closed one that reappears is reopened. None is evaluated: that waits for
+    Screening (ADR 0002). The caller commits."""
     by_id = {posting.ats_posting_id: posting for posting in stored}
     new = changed = unchanged = reopened = 0
     for seen in {posting.ats_posting_id: posting for posting in pulled}.values():
@@ -206,6 +208,7 @@ def store_pulled(
                 ats_board=ats_board,
                 ats_posting_id=seen.ats_posting_id,
                 created_at=now,
+                in_first_run=in_first_run,
             )
             _set_envelope(posting, seen)
             session.add(posting)

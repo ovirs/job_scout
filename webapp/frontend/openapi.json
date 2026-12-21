@@ -2299,6 +2299,25 @@
         }
       }
     },
+    "/api/settings/llm-usage": {
+      "get": {
+        "summary": "Get Llm Usage",
+        "description": "The tokens the owner's LLM calls used this calendar month in UTC, per Provider, model\nand step: every call a Provider answered, failed ones and retries included.",
+        "operationId": "get_llm_usage",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmUsageRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/search-providers": {
       "get": {
         "summary": "List Search Providers",
@@ -3399,6 +3418,20 @@
           "state"
         ],
         "title": "ApplicationStateSet"
+      },
+      "CallStep": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Step"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "screening",
+              "board_check"
+            ]
+          }
+        ]
       },
       "CheckedFlag": {
         "properties": {
@@ -5557,6 +5590,29 @@
         "title": "LlmRunStart",
         "description": "The model choice of a run the user starts. Left out, the run takes the step's default\n(a Clipping retry, the one it was read with); refused when the model cannot be used."
       },
+      "LlmUsageRead": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/TokensUsedRead"
+            },
+            "type": "array",
+            "title": "Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "since",
+          "tokens"
+        ],
+        "title": "LlmUsageRead",
+        "description": "This calendar month's tokens in UTC, from its start, per Provider, model and step."
+      },
       "ModelChoiceBody": {
         "properties": {
           "provider": {
@@ -6688,6 +6744,60 @@
           "alternative_group"
         ],
         "title": "Technology"
+      },
+      "TokensUsedRead": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "step": {
+            "$ref": "#/components/schemas/CallStep"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "cache_read_tokens": {
+            "type": "integer",
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "step",
+          "calls",
+          "input_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "output_tokens"
+        ],
+        "title": "TokensUsedRead",
+        "description": "The tokens one Provider's model used for one step this month, and in how many calls.\n`cache_write_tokens` is null when the Provider counts none, as Gemini does not."
       },
       "TriageRead": {
         "properties": {

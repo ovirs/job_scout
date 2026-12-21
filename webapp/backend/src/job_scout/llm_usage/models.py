@@ -1,0 +1,49 @@
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from sqlalchemy import Index, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from job_scout.db import Base
+from job_scout.llm.interface import FailureKind, Provider, Step
+
+# Every step whose calls are recorded: the LLM steps, and the Decisions calls of Screening
+# and the Discovery board check
+type CallStep = Step | Literal["screening", "board_check"]
+
+# How the call went: an answer the step took, or why it was a failure. A result a check in
+# code failed counts as malformed, though the Provider answered.
+type CallOutcome = Literal["ok"] | FailureKind
+
+
+class LlmCall(Base):
+    """One call to a Provider that answered, with the tokens it reported: retries, refusals
+    and malformed answers included, since they are used all the same. A call that got no
+    response reports no usage, so it is left out. Never changed once recorded."""
+
+    __tablename__ = "llm_calls"
+    __table_args__ = (Index("ix_llm_calls_owner_id_called_at", "owner_id", "called_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID]
+    provider: Mapped[Provider] = mapped_column(String)
+    model: Mapped[str]  # the id the Provider reported back
+    effort: Mapped[str | None]  # in the Provider's own names; null for its default, or none
+    step: Mapped[CallStep] = mapped_column(String)
+    called_at: Mapped[datetime]  # when it was sent
+    outcome: Mapped[CallOutcome] = mapped_column(String)
+    # The Job Posting it was about, if any: not a Clipping, nor a location's search words.
+    # Not a foreign key: recording a call never waits for a lock someone holds on the
+    # posting, as the user starting an Application does while the LLM answers
+    job_posting_id: Mapped[int | None] = mapped_column(index=True)
+    # Whether the app started its work by itself (see Automatic work in the glossary)
+    automatic: Mapped[bool]
+    # Whether it was automatic work on a posting of a First Run company's first pull
+    first_run: Mapped[bool]
+
+    # As the Provider reported them; `input_tokens` without what was read from the cache
+    input_tokens: Mapped[int]
+    cache_read_tokens: Mapped[int]
+    cache_write_tokens: Mapped[int | None]  # null when the Provider does not count them
+    output_tokens: Mapped[int]

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 from clipping_helpers import an_extraction
 from conftest import TEST_KEY
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -19,6 +19,7 @@ from job_scout.llm.fake import FakeLlm, FakeModelLister
 from job_scout.llm.interface import STEPS, Failure, Llm, ModelChoice, Outcome, Step
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.models import LlmRun, RunStatus, failure_complete
+from job_scout.llm_usage.models import LlmCall
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.settings import domain as provider_settings
 
@@ -149,6 +150,12 @@ def run_worker(
 async def a_run(sessions: async_sessionmaker[AsyncSession], run_id: int) -> ExampleRun:
     async with sessions() as session:
         return await session.get_one(ExampleRun, run_id)
+
+
+async def recorded_calls(sessions: async_sessionmaker[AsyncSession]) -> list[str]:
+    """The outcome of every LLM call recorded, in order."""
+    async with sessions() as session:
+        return list(await session.scalars(select(LlmCall.outcome).order_by(LlmCall.id)))
 
 
 async def test_a_run_the_llm_answers_is_done_with_its_result_choice_model_and_times(
@@ -315,6 +322,7 @@ async def test_a_result_refused_after_the_call_is_not_stored_and_is_not_retried(
     assert run.answer is None
     assert run.model == "claude-opus-5-5"
     assert len(fake_llm.manual_entry_extraction.calls) == 1
+    assert await recorded_calls(sessions) == ["ok"]  # the call used tokens all the same
 
 
 async def test_a_run_no_longer_under_way_is_left_as_it_is(
@@ -419,6 +427,7 @@ async def test_a_run_replaced_as_stuck_while_the_llm_answered_keeps_its_failure(
 
     run = await a_run(sessions, run_id)
     assert (run.status, run.failure_kind, run.answer) == ("failed", "stuck", None)
+    assert await recorded_calls(sessions) == ["ok"]  # the late answer used tokens all the same
 
 
 async def test_a_run_whose_enqueue_fails_is_failed_at_once_so_it_can_be_retried(

@@ -14,6 +14,7 @@ from job_scout.llm.interface import (
     ModelChoice,
     Outcome,
     Provider,
+    Usage,
 )
 from job_scout.llm.providers import ADAPTERS
 from job_scout.prompts import (
@@ -25,6 +26,14 @@ from job_scout.prompts import (
 )
 from job_scout.screening_rules.search_words import LocationSearchWords
 
+# The tokens each fake call reports using, unless a test sets its step's own
+A_CALLS_USAGE = Usage(
+    input_tokens=1200, cache_read_tokens=3000, cache_write_tokens=400, output_tokens=500
+)
+
+# The failures of a call the Provider never answered
+UNANSWERED = frozenset({"error", "rejected"})
+
 
 class FakeStep[I, T]:
     """One step of the fake LLM.
@@ -34,7 +43,8 @@ class FakeStep[I, T]:
     exception given as a response is raised, as an unexpected error would be.
     A hook given to `while_answering` runs during each call, before it answers, as
     the user acting while the LLM works would. It reports the Provider and model of
-    the choice it was called with, as answering them.
+    the choice it was called with, as answering them, and `usage` as the tokens used,
+    except for a failure of a call that got no answer (`error` or `rejected`).
     """
 
     def __init__(self, *, default: T, prompt: Prompt) -> None:
@@ -42,6 +52,7 @@ class FakeStep[I, T]:
         self._responses: list[T | Failure | Exception] = [default]
         self._prompt = prompt
         self._while_answering: Callable[[I], Awaitable[None]] | None = None
+        self.usage = A_CALLS_USAGE
 
     def respond_with(self, *responses: T | Failure | Exception) -> None:
         self._responses = list(responses)
@@ -56,11 +67,13 @@ class FakeStep[I, T]:
         result = self._responses.pop(0) if len(self._responses) > 1 else self._responses[0]
         if isinstance(result, Exception):
             raise result
+        unanswered = isinstance(result, Failure) and result.kind in UNANSWERED
         return Outcome(
             result=result,
             provider=choice.provider,
             model=choice.model,
             prompt_version=self._prompt.version,
+            usage=None if unanswered else self.usage,
         )
 
 

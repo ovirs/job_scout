@@ -59,14 +59,40 @@ class Failure:
 
 
 @dataclass(frozen=True)
+class Usage:
+    """The tokens one call used, as its Provider reported them. `input_tokens` counts only
+    the input read without the cache, so the four never overlap. Cache writes are None when
+    the Provider does not count them: Gemini, which caches on its own, or OpenAI in an answer
+    from before it counted them."""
+
+    input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int | None
+    output_tokens: int
+
+
+@dataclass(frozen=True)
 class Outcome[T]:
     """What one LLM call produced, and with what Provider, model and prompt version; the
-    model is the id the Provider reports back."""
+    model is the id the Provider reports back. `usage` is the tokens the call used, when the
+    Provider answered: a refused or malformed answer has some; a call that failed before any
+    answer, or was never sent, has none."""
 
     result: T | Failure
     provider: Provider
     model: str
     prompt_version: str
+    usage: Usage | None = None
+
+    def with_result[U](self, result: U | Failure) -> Outcome[U]:
+        """The same call, with its result replaced: by a check in code, say."""
+        return Outcome(
+            result=result,
+            provider=self.provider,
+            model=self.model,
+            prompt_version=self.prompt_version,
+            usage=self.usage,
+        )
 
 
 class Llm(Protocol):
