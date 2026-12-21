@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 
-Tracking parent issue: [#114](https://github.com/ovirs/job_scout/issues/114). Synthesised from the wayfinder map [Phase 2: automated discovery](https://github.com/ovirs/job_scout/issues/87), its 18 resolved tickets ([#88](https://github.com/ovirs/job_scout/issues/88), [#89](https://github.com/ovirs/job_scout/issues/89), [#90](https://github.com/ovirs/job_scout/issues/90), [#91](https://github.com/ovirs/job_scout/issues/91), [#92](https://github.com/ovirs/job_scout/issues/92), [#93](https://github.com/ovirs/job_scout/issues/93), [#94](https://github.com/ovirs/job_scout/issues/94), [#95](https://github.com/ovirs/job_scout/issues/95), [#96](https://github.com/ovirs/job_scout/issues/96), [#98](https://github.com/ovirs/job_scout/issues/98), [#99](https://github.com/ovirs/job_scout/issues/99), [#100](https://github.com/ovirs/job_scout/issues/100), [#101](https://github.com/ovirs/job_scout/issues/101), [#102](https://github.com/ovirs/job_scout/issues/102), [#106](https://github.com/ovirs/job_scout/issues/106), [#107](https://github.com/ovirs/job_scout/issues/107), [#108](https://github.com/ovirs/job_scout/issues/108), [#111](https://github.com/ovirs/job_scout/issues/111)), the [glossary](../../GLOSSARY.md), and ADRs [0001](../../docs/adr/0001-etl-and-webapp-as-separate-subsystems-joined-by-the-api.md)–[0006](../../docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md).
+Tracking parent issue: [#114](https://github.com/ovirs/job_scout/issues/114). Synthesised from the wayfinder map [Phase 2: automated discovery](https://github.com/ovirs/job_scout/issues/87), its 18 resolved tickets ([#88](https://github.com/ovirs/job_scout/issues/88), [#89](https://github.com/ovirs/job_scout/issues/89), [#90](https://github.com/ovirs/job_scout/issues/90), [#91](https://github.com/ovirs/job_scout/issues/91), [#92](https://github.com/ovirs/job_scout/issues/92), [#93](https://github.com/ovirs/job_scout/issues/93), [#94](https://github.com/ovirs/job_scout/issues/94), [#95](https://github.com/ovirs/job_scout/issues/95), [#96](https://github.com/ovirs/job_scout/issues/96), [#98](https://github.com/ovirs/job_scout/issues/98), [#99](https://github.com/ovirs/job_scout/issues/99), [#100](https://github.com/ovirs/job_scout/issues/100), [#101](https://github.com/ovirs/job_scout/issues/101), [#102](https://github.com/ovirs/job_scout/issues/102), [#106](https://github.com/ovirs/job_scout/issues/106), [#107](https://github.com/ovirs/job_scout/issues/107), [#108](https://github.com/ovirs/job_scout/issues/108), [#111](https://github.com/ovirs/job_scout/issues/111)), the cost controls planning session of 2026-12-20 ([findings](research/discovery-repeat-and-freshness-check.md)), the [glossary](../../GLOSSARY.md), and ADRs [0001](../../docs/adr/0001-etl-and-webapp-as-separate-subsystems-joined-by-the-api.md)–[0006](../../docs/adr/0006-provider-keys-are-stored-per-owner-unencrypted.md).
 
 ## Problem Statement
 
@@ -14,7 +14,7 @@ Phase 2 adds automated Discovery, ATS Pipelines, Screening, a Watchlist, and Lea
 
 The user states what they want once as versioned **Screening Rules**: plain **Target Titles** (each with an optional list of **Focuses** describing what the work centres on and what it is not, plus a toggle for whether Discovery searches for it) and **Acceptable Locations** (each with up to two editable search words written once by an LLM on save). The webapp automatically generates **Searches** from those rules.
 
-Each day, an Airflow DAG reports its active ATS adapters to the webapp, runs every active Search across all known ATS hosts via Serper (default) and Brave (optional second source), and submits the raw result URLs. The webapp classifies every URL in one place: companies on supported ATSs join the **Watchlist** (capped per run by a Setting, default 50), and posting URLs on known unsupported ATSs become **Leads** on their own screen, where the user can open them, convert them to Manual Entries via the prefilled Clipping flow, dismiss them, or ignore a company—while seeing which unsupported ATSs have the most distinct companies found.
+Each day, an Airflow DAG reports its active ATS adapters to the webapp, asks it which Search Runs are due, runs them via Serper (default) and Brave (optional second source), and submits the raw result URLs with the requests it used. The user sets how often each Target Title, ATS and Search Provider is searched, and a Monthly Cap for each Search Provider and LLM Provider. The webapp classifies every URL in one place: companies on supported ATSs join the **Watchlist**, and posting URLs on known unsupported ATSs become **Leads** on their own screen, where the user can open them, convert them to Manual Entries via the prefilled Clipping flow, dismiss them, or ignore a company—while seeing which unsupported ATSs have the most distinct companies found.
 
 The same daily DAG then pulls every watched board through two non-blocking adapter waves: **Wave 1** pulls full boards in one request from **Greenhouse**, **Ashby**, and **Lever**; **Wave 2** adds a generic two-pass flow for thin-list ATSs, starting with **Workday** (Pass 1 reads paged job lists; a periodic hourly DAG runs Pass 2 to fetch public job pages' JSON-LD only for postings that pass initial Screening). Newly discovered boards pass an Aggregator, IT Services Firm, and test-board check before any postings enter the database.
 
@@ -25,7 +25,7 @@ The webapp stores every Job Posting from watched boards (ADR 0002), excludes boa
 ### Screening Rules and generated Searches
 
 1. As the user, I want to define my **Target Titles** as plain job titles (such as `Staff Software Engineer` or `Data Engineer`) in one place, so that both Discovery and Screening use the same criteria without repeating myself.
-2. As the user, I want a `"search for this"` switch on each Target Title (on by default), so that I can keep screening for a title on watched boards without spending search queries on it.
+2. As the user, I want to set how often Discovery searches for each Target Title (off, weekly, every 3 days or daily; daily by default), so that I can spend fewer searches on a title, or none, while still screening for it on watched boards.
 3. As the user, I want to add one or more **Focuses** to a broad Target Title, stating both what the work centres on (required) and what it is not (optional, prompted), so that generic titles like Senior or Staff Software Engineer are narrowed by their description before costly Evaluation.
 4. As the user, I want a Target Title with no Focuses to screen on title and location alone, and a Target Title with several Focuses to screen in when any Focus fits, so that narrow titles need no extra rules and multi-focus roles stay easy to express.
 5. As the user, I want to define my **Acceptable Locations** stating way of working and place together (such as `"remote in US"` or `"remote, hybrid or on-site in New York City"`), so that Screening tells US-eligible remote roles apart from non-US remote roles.
@@ -38,9 +38,9 @@ The webapp stores every Job Posting from watched boards (ADR 0002), excludes boa
 
 ### Discovery and the Watchlist
 
-12. As the user, I want Discovery to run daily in Airflow before the board pulls, so that a company discovered in the morning has its postings pulled, screened, and evaluated the same day.
-13. As the user, I want Discovery to search every known ATS host (one query per Target Title, search word, and host, with no `OR` chains and no freshness filter, up to 60 results per query) using Serper by default and Brave as an optional second source, so that coverage is high without missing older live postings.
-14. As the user, I want a Setting `"Limit companies added per run"` (checkbox + number, on at 50 by default, stored as empty when off), so that a first-day flood of hundreds of companies spreads smoothly over days and keeps daily Evaluation spend bounded.
+12. As the user, I want Discovery to run what is due each day in Airflow before the board pulls, so that a company discovered in the morning has its postings pulled, screened, and evaluated the same day.
+13. As the user, I want Discovery to run one query per Target Title, search word and host of each ATS I have it search (no `OR` chains), using Serper by default and Brave as an optional second source, with cheap **Fresh Runs** at the frequency I set and an occasional **Full Sweep**, so that coverage is high at a low cost.
+14. As the user, I want every company Discovery finds added at once, with spending held by Monthly Caps and the First Run Budget instead of a limit on companies per day, so that no find is dropped only to be paid for again later.
 15. As the user, I want newly discovered companies on a supported ATS to be checked for Aggregators, IT Services Firms, and ATS test/sandbox boards after their first pull and before their snapshot is ingested, so that staffing agencies, consultancies, and demo boards never pollute my database or spend Evaluations.
 16. As the user, I want companies rejected by Discovery kept in a **Rejected by discovery** list on the Watchlist screen with the reason (rule or score) and an `"Add anyway"` override, so that false positives are transparent and recoverable, and Discovery never wastes work re-checking them.
 17. As the user, I want every Watchlist entry to record its origin (added manually by me, or discovered by a named Search on a date) and start unverified until its first successful pull, so that I can see where every watched company came from and whether its board works.
@@ -81,7 +81,7 @@ The webapp stores every Job Posting from watched boards (ADR 0002), excludes boa
 
 ### Leads
 
-46. As the user, I want a top-level **Leads** screen under **Scouting** showing postings found on known unsupported ATSs (never mixing them into Job Postings tabs), so that unsupported finds stay cleanly separated from full Job Postings.
+46. As the user, I want a top-level **Leads** screen under **Scouting** showing postings found on known unsupported ATSs (never mixing them into Job Postings tabs), so that unsupported finds stay cleanly separated from full Job Postings. An unsupported ATS is searched only once I turn it on, so the screen says so while none is.
 47. As the user, I want a top summary on the Leads screen listing currently unsupported ATSs ordered by all-time distinct companies found alongside each ATS's current open Leads count—clicking an ATS to filter—so that real data tells me which ATS adapter to build next.
 48. As the user, I want Leads deduplicated on parsed `(ats, company, posting_id)` from posting URLs only (dropping bare board root URLs), keeping Serper's result title when available and backfilling it if Serper later finds a Brave-only Lead, without the ETL ever scraping Lead pages.
 49. As the user, I want **Open**, **Saved**, **Dismissed**, and **Expired** tabs on the Leads screen with infinite scroll (50 per batch, newest first) and filters for company/title, ATS, and first-seen date range, so that I can scan Leads quickly without pagination clutter.
@@ -93,6 +93,23 @@ The webapp stores every Job Posting from watched boards (ADR 0002), excludes boa
 ### Operating and documentation
 
 54. As a self-hoster or open-source user, I want Docker Compose to start the Airflow ETL alongside the webapp with configuration via environment variables, and the README to document Google AI Studio key setup (including free vs paid tier limits and data-use terms, and what data is sent), the known-ATS registry, and the US/global host limitation, so that anyone can run or extend phase 2 cleanly.
+
+### Search Providers, costs and limits
+
+55. As the user, I want to add, replace and remove my Serper and Brave keys in Settings, as I do for LLM Providers, so that I can set up and change Discovery on my home server without editing files or restarting anything.
+56. As the user, I want to set how often each ATS and each Search Provider is searched (off, weekly, every 3 days or daily), with the least frequent of title, ATS and Search Provider winning and "off" always winning, so that I control search cost at each level and can pause Brave without removing its key.
+57. As the user, I want a new Target Title or location searched on the next daily run whatever its frequency, so that a change takes effect at once.
+58. As the user, I want to set the freshness filter of Fresh Runs, how often Full Sweeps run, and the pages read per Search Provider, so that I can tune cost against coverage without a code change.
+59. As the user, I want a Monthly Cap in requests for each Search Provider, and an estimate of what my current settings will use that updates as I change them, so that search never costs more than I decided. When a cap is reached, Discovery on that Search Provider stops until the next month and says so.
+60. As the user, I want a Monthly Cap in dollars for each LLM Provider, so that automatic Screening, Extraction and Evaluation cannot run away with my credit.
+61. As the user, I want a separate one-off First Run Budget, so that the first flood of postings from an ATS does not use up the Monthly Cap of ongoing work.
+62. As the user, I want postings that a cap, the First Run Budget or an empty Provider account holds back to wait, never be dropped or marked failed, with a banner naming the reason, how many wait and when work resumes, so that I always know what is happening and lose nothing.
+63. As the user, I want work I start myself to go ahead of automatic work and never be blocked by a cap, so that the app stays responsive during a First Run.
+64. As the user, I want waiting postings evaluated newest published first, so that fresh postings are not stuck behind old ones.
+65. As the user, I want a **Costs** page showing this month's use against each cap, First Run spending, daily Evaluation cost, and each step's cost split into automatic and user-started work, so that I know what the app costs me and why.
+66. As the user, I want to see requests spent, companies added, and companies with at least one screened-in posting per ATS, per Search Provider, and for Fresh Runs against Full Sweeps, so that I can turn off what does not find me anything.
+67. As the user, I want a price table shipped with the app that I can edit, and each call's cost kept as it was when the call ran, so that costs stay right when prices or models change.
+68. As the user, I want `"Re-run all I have not acted on"` to show how many postings it will run and the estimated cost before it starts, so that one click never costs me a surprise.
 
 ## Implementation Decisions
 
@@ -114,16 +131,16 @@ Every endpoint below requires the ETL service credential and is idempotent on re
 | 1 | `GET` Watchlist | Returns active (non-deleted, non-broken) Watchlist entries (filterable by `ats`): `ats`, `ats_board`, `verified`, `company_name`. |
 | 2 | `POST` board snapshot | Accepts gzip-compressed JSON up to 50 MB uncompressed: `{ats, ats_board, complete, includes_descriptions, board_name?, postings[]}` where each posting has `ats_posting_id`, `title`, `location_text`, `workplace_type`, `description` (nullable when `includes_descriptions=false`), `url`, `ats_published_at`, `raw_payload`. When `includes_descriptions=false`, never wipes previously fetched descriptions on existing postings. |
 | 3 | `POST` board pull outcome | Reports a non-snapshot pull outcome: `{ats, ats_board, outcome: "failed" \| "rate_limited", error}`. `"failed"` increments the consecutive failure counter toward the 7-day broken-board rule; `"rate_limited"` records status without incrementing failures or closing postings. |
-| 4 | `GET` Searches | Returns active generated Searches (`id`, `target_title`, `location_word`) plus the list of all known ATS search hosts from the webapp's registry. |
-| 5 | `POST` Search results | Submits one Search run's raw result list: `{search_id, provider, results: [{url, title?}]}` (`title` populated for Serper, `null` for Brave). Webapp classifies every URL into Watchlist entry, Lead, ignored, or dropped. |
-| 6 | `POST` Search failure | Reports a failed Search run (`{search_id, error}`), displayed on the Searches screen. |
+| 4 | `GET` due Search Runs | Returns the Search Providers in use with their keys, and the Search Runs that are due, in order: `{search_id, target_title, location_word, host, provider, kind: "fresh" \| "full", freshness, max_pages}`. Until the frequency settings exist (delivery stage 3), it returns the active Searches and the search hosts of the supported ATSs. |
+| 5 | `POST` Search results | Submits one Search Run's raw result list: `{run_id, search_id, host, provider, kind, requests, results: [{url, title?}]}`; `run_id` is made by the ETL, so a retried submission is counted once (`title` populated for Serper, `null` for Brave). Webapp classifies every URL into Watchlist entry, Lead, ignored, or dropped. |
+| 6 | `POST` Search failure | Reports a failed Search Run (`{run_id, search_id, host, provider, kind, requests, error}`), displayed on the Searches screen. |
 | 7 | `POST` adapter report | ETL reports its active adapter names (`{adapters: [...]}`) at the start of each run. Replaces the webapp's last-reported supported-ATS set and transitions **Open** Leads on any newly supported ATS to **Superseded**. |
 | 8 | `GET` postings needing details | Returns open postings with `detail_fetch_status == "pending"` (filterable by `ats`): `ats`, `ats_board`, `ats_posting_id`, `url`. |
 | 9 | `POST` posting details | Accepts a batch of Pass 2 outcomes per posting: either fetched details (`ats`, `ats_board`, `ats_posting_id`, `description`, optional `title`, `location_text`, `workplace_type`, `ats_published_at`, `board_name`, `raw_detail_payload`) or a fetch outcome (`not_found`, `parse_error`, `transient_error`, `rate_limited`, `error`). |
 
 ### Known-ATS registry and URL classification
 
-- Single declarative registry in webapp code (no "supported" flag; no Settings UI to toggle hosts in phase 2), shipping with **8 ATSs (9 search hosts)**:
+- Single declarative registry in webapp code (no "supported" flag), shipping with **8 ATSs (9 search hosts)**:
   1. **Greenhouse**: `job-boards.greenhouse.io`, `boards.greenhouse.io` (plus `?for=` embed URLs)
   2. **Ashby**: `jobs.ashbyhq.com`
   3. **Lever**: `jobs.lever.co`
@@ -135,16 +152,54 @@ Every endpoint below requires the ETL service credential and is idempotent on re
 - **Supported derivation**: an ATS is supported iff its name appeared in the latest Endpoint 7 report. Before the first report, zero ATSs are supported and manual Watchlist paste informs the user that Pipelines have not reported yet.
 - **EU host recognition**: `job-boards.eu.greenhouse.io` and `jobs.eu.lever.co` are recognized by the URL parser solely to return a clear *"EU Greenhouse / EU Lever boards are not supported yet"* message on manual paste (and are not searched or pulled in phase 2).
 - **URL classification rules**:
-  - Supported ATS board or posting URL → extract `(ats, ats_board)` and create an unverified Watchlist entry (subject to the daily cap Setting), unless the board is already on the Watchlist, was soft-deleted by the user, or was rejected by Discovery.
+  - Supported ATS board or posting URL → extract `(ats, ats_board)` and create an unverified Watchlist entry unless the board is already on the Watchlist, was soft-deleted by the user, or was rejected by Discovery.
   - Known unsupported ATS **posting** URL → extract `(ats, company, posting_id)` and upsert a **Lead** (unless `(ats, company)` is ignored). Bare board root URLs are dropped.
   - Any other URL → dropped.
 
 ### Discovery and Search providers
 
-- **Swappable search provider interface** in the ETL with two adapters: **Serper** (default) and **Brave** (optional second source, runs whenever its key is configured). Both API keys are ETL environment secrets.
-- **Query shape**: for each active Search and each known ATS host, run one query (`"<target_title>" "<location_word>" site:<host>` or equivalent provider syntax), no `OR` chains, no freshness filter, reading up to 60 results (~6 pages) per query.
+- **Swappable Search Provider interface** in the ETL with two adapters: **Serper** (default) and **Brave** (optional second source).
+- **Keys**: entered in Settings, stored per owner like LLM Provider keys and masked in the user-facing API (ADR 0006). Saving a key checks it with one search request, which counts as use; a refused key is not saved. The ETL gets the keys from Endpoint 4 and keeps them in memory only. The frontend's proxy refuses `/api/etl/*`. `SERPER_API_KEY` and `BRAVE_API_KEY` in the environment are no longer read. With no key set, Discovery runs nothing and Settings and the Searches screen say so.
+- **Query shape**: one query per Search, host and Search Provider (`"<target_title>" "<location_word>" site:<host>`), no `OR` chains.
+- **Real links**: since October 2026, Serper may return a result's link as a Google redirect (`https://www.google.com/goto?url=…`). On 2026-12-20 this was 751 of 1,064 results. The ETL replaces each redirect with the link it leads to before submitting; the webapp never fetches (ADR 0001).
+- **Which ATSs are searched**: each ATS has a frequency. A supported ATS (one with an adapter) starts on; an unsupported one starts **off**, and the user turns it on when they want its Leads. Greenhouse's two hosts share one setting. Until the frequency settings exist, exactly the supported ATSs are searched.
+- **Frequencies** (off, weekly, every 3 days, daily) are set per Target Title, per ATS and per Search Provider. For each combination of title, ATS and Search Provider the **least frequent wins**, and off always wins:
+
+  | Title | ATS | Search Provider | Runs |
+  |---|---|---|---|
+  | daily | Ashby, daily | Serper, daily | daily |
+  | daily | iCIMS, weekly | Serper, daily | weekly |
+  | daily | Ashby, daily | Brave, weekly | weekly |
+  | weekly | Ashby, daily | Serper, daily | weekly |
+  | any | Workable, off | any | never |
+
+- **What is due**: the webapp decides, from the Search Runs it has recorded (ADR 0001). A combination of Search, host and Search Provider is due when its last successful run is at least its frequency old, counted in UTC days, or when it never ran, so a new title or location is searched on the next daily run. A run that failed is not handed out again the same UTC day. The ETL repeats "ask what is due, run it, report" until nothing is due.
+- **Fresh Runs and Full Sweeps**: the first run of a combination is a Full Sweep. On Serper, later runs are Fresh Runs with a freshness filter (past day, past week, past month or none; past week by default, sent as `tbs=qdr:…`), plus a Full Sweep every 1, 2, 4 or 8 weeks or never (4 by default). A filter shorter than a frequency in use is refused, since days would be missed. When both are due, only the Full Sweep runs. Brave's filter hides most ATS results (#90), so all its runs are Full Sweeps at its own frequency. Only the past-week filter has been tested.
+- **Pages**: at most 6 of 10 results on Serper (it returned 4 at most on 2026-12-20) and 2 of 20 on Brave by default, each a Setting.
+- **Default frequencies**: Greenhouse, Ashby, Lever and Workday every 3 days once supported; other ATSs weekly when turned on; Serper daily; Brave weekly; each Target Title daily.
+- **Search Runs are recorded** in the webapp: Search, host, Search Provider, kind, filter, when, requests answered, status and error. Each Watchlist entry keeps the Search Run that found it first, next to its Search.
+- **Monthly Cap per Search Provider**, in requests: Serper 2,000 and Brave 900 by default, each can be changed or turned off. The webapp hands out only Search Runs whose maximum pages fit in what is left of the month. A First Run's searches count.
+- **Estimate**: Settings shows this month's requests so far and a full month's estimate for the settings on screen, before saving. It uses the average pages of past Search Runs for the same host, Search Provider and kind, or the maximum pages where there are none.
 - **Terms compliance**: Brave results are submitted as URLs only (`title: null`, no snippets); Serper results include optional `title` for Leads. Neither provider's snippets are stored, and raw search results are transient.
-- **Daily company cap**: a Setting (`limit_companies_per_run: int | None`, default `50`, `None` when unchecked). Applied across a daily Discovery run in providers' ranking order; remaining boards are naturally picked up on subsequent daily runs.
+- **No limit on companies added**: `limit_companies_per_run` and its form are removed in delivery stage 3. Until then it stays, as a way to keep the first tests small.
+
+### Usage, costs and limits
+
+- **What is recorded**: every LLM and Decisions call, failed ones and retries included, with its Provider, model, effort, step, tokens (input, cache read, cache write, output, where reported), whether it was automatic or user-started, whether it belongs to a First Run, and its time. Steps are Screening, the Discovery board check, extraction, Evaluation, Cover Letter and location search words.
+- **Automatic or user-started**: user-started work is the direct result of a user's action on one item or an explicit re-run: a Manual Entry's extraction and Evaluation, a location's search words, `Evaluate anyway`, `Evaluate now`, any re-run or retry, and Cover Letters. Everything else is automatic, including what follows from saving Screening Rules, a threshold or a screening model.
+- **First Run**: an ATS's First Run covers the companies Discovery adds from the first time it searches that ATS, until the first UTC day on which every Search ran there and the company limit, while it exists, left none out. All automatic work on the postings of those companies' first pull belongs to it, however late it runs.
+- **Cost**: tokens times price, in dollars, saved with the call. Prices ship in a dated table in the code (per model: input, cache read, cache write, output) and can be overridden in Settings. Saving a price never changes the cost of past calls that have one. A model with no price cannot be chosen as the default of a step that runs automatically until the user enters its price. Calls recorded before prices existed get their cost once, from the first price table.
+- **Monthly Cap per LLM Provider**, in dollars: 25 by default for each, can be changed or turned off. It counts the calendar month in UTC and all of the Provider's calls except a First Run's.
+- **First Run Budget**, in dollars: one amount for all First Runs, 75 by default, can be changed or turned off. It counts First Runs' calls to all LLM Providers.
+- **When a limit is reached** or a Provider refuses calls because of its account (no credit, a spending limit, a bad key), automatic work on it **waits**:
+  - Nothing fails or is dropped: postings stay unscreened, not extracted or not evaluated. User-started work still runs.
+  - Calls already under way finish, so spending can pass a cap slightly.
+  - A banner names the Provider or budget, the reason, how many postings wait, and what resumes work: the next month, a higher limit, or credit. For an account refusal the app tries one call again every 15 minutes, and at once when the user saves a key or presses `Try again`.
+  - Each waiting posting offers `Evaluate now`.
+  - A newly discovered company whose board check cannot run waits for its next pull, and nothing of its board is stored.
+- **Order**: user-started work goes ahead of all automatic work, and several tasks run at once (`WORKER_CONCURRENCY`, 4 by default). Automatic Extraction and Evaluation take the newest published posting first. A posting that closed while waiting is skipped. Waiting in the queue never counts as a stuck run.
+- **Costs page**: this month's use and cap per LLM Provider and Search Provider, First Run spending against its budget, daily Evaluation cost, each step's cost split into automatic and user-started, and Discovery results: requests, companies added, and companies with at least one screened-in posting, per ATS, per Search Provider, and per kind of Search Run. Companies rejected by Discovery do not count, and the Search Run that found a company first gets the credit. Limits, frequencies and prices are edited in Settings.
+- **Re-run all**: `"Re-run all I have not acted on"` asks for confirmation, with the number of postings and an estimated cost from the average cost of recent Evaluations on the chosen model.
 
 ### Watchlist, Aggregator / IT Services Firm / Test-Board filtering, and broken boards
 
@@ -287,12 +342,14 @@ Every endpoint below requires the ETL service credential and is idempotent on re
   - Covers both the **user-facing HTTP API** and all **9 ETL-facing contract endpoints** (including service-credential auth and gzipped snapshot payloads up to 50 MB):
     - adapter report deriving supported ATSs, "Pipelines have not reported yet" paste error, EU Greenhouse/Lever paste error, and Open → Superseded Lead transitions;
     - Screening Rules CRUD + versioning, LLM search-word generation on location save, automatic Search generation and soft-deletion, and Search yield metrics (first-adding-Search attribution);
-    - URL classification (Watchlist vs Lead vs ignored vs dropped), daily company cap (on/off/ranking order), manual Watchlist paste (skipping Aggregator check), soft-delete sticking against rediscovery, and Manual Entry URL offering Watchlist addition;
+    - URL classification (Watchlist vs Lead vs ignored vs dropped), manual Watchlist paste (skipping Aggregator check), soft-delete sticking against rediscovery, and Manual Entry URL offering Watchlist addition;
     - Aggregator / IT Services Firm / agency-wording / test-board rejection gate (Wave 1 full summary and Wave 2 list-only summary), `"Add anyway"` override, and 7-day broken-board rule with 429 isolation;
     - Wave 1 boilerplate hysteresis hashing (≥ 5 postings, ≥ 80 chars, 50%-enter / 30%-exit), boilerplate-only description update + Evidence Match offset re-location (and unmatchable-quote warning), substantive edit on unacted vs Acted-on postings, reopen rules, 2-consecutive-empty-snapshots guard, same-board repost auto-linking, and Manual Entry ↔ Pipeline duplicate flagging & confirmation;
     - Wave 2 two-pass lifecycle: Pass 1 `includes_descriptions=false` (never wiping existing descriptions), deferred location screening on blank / `"N Locations"`, Endpoint 8 queue membership, Endpoint 9 detail delivery, 404/410 closing, 429 keeping `pending` without incrementing attempts, 3-retry transient failures, immediate JSON-LD parse failure, Pass 1 stable-field change detection, and manual retry of failed fetches;
     - Screening on `gemini-decision-2`: title v3 + location + `choice` attribution (`other` fallback) + Focuses, full `[0, 1]` scores, threshold live-preview counts and zero-API-call re-evaluation on save, screening model switch resetting defaults and re-screening, Screened out filtering/near-miss sorting, `Evaluate anyway` persistence (including description-less postings), missing Google key banner + unscreened waiting, and explicit effort propagation;
     - Leads: `(ats, company, posting_id)` dedup, dropping bare board URLs, Serper title backfill on Brave-only Leads, infinite-scroll pagination & filters, unsupported-ATS distinct-company summary, Dismiss / Restore / Dismiss company / Ignored companies, 14-day expiry, and Clipping conversion (both from Lead action and global `+ Add posting`).
+    - Search Runs: what is due for each mix of frequencies, a new title or location, a failed run, Fresh Run against Full Sweep, freshness validation, Monthly Caps (never handed out past the cap, resumed next month), a retried submission counted once, and the estimate;
+    - Usage and limits: calls recorded with their tokens and who started them, failed calls included; First Run attribution; waiting and resuming on a cap, the First Run Budget and an account refusal; user-started work running past a cap and ahead of the queue; newest published first; cost kept when a price changes; the Costs page's totals.
   - Keeps the existing architecture tests (`lint-imports` downward-only package contract and model table registry verification).
 - **Seam 2 — ETL task entrypoints against mocked external HTTP + real in-process webapp API (new seam for `etl`)**:
   - Injects a fake HTTP transport serving canned Serper, Brave, Greenhouse, Ashby, Lever, and Workday (`cxs` + public HTML JSON-LD) responses into the ETL task entrypoints pointed at the real FastAPI app and Postgres.
@@ -311,16 +368,22 @@ Every endpoint below requires the ETL service credential and is idempotent on re
 - **EU host variants** for Greenhouse (`job-boards.eu.greenhouse.io`) and Lever (`jobs.eu.lever.co`): recognized only to show a clear not-supported-yet message on manual paste; documented in the README for open-source contributors.
 - **Rich HTML or Markdown rendering** of Job Posting descriptions (sanitization and DOM text-node Evidence Match highlighting): phase 2 ships clean plain text while keeping `raw_ats_payload` so rich rendering can be added later.
 - **Automated conversion of a Lead into a Job Posting** bypassing the Manual Entry Clipping workflow.
-- **Settings UI to toggle individual known ATS hosts**, per-Search schedules, or frequency Settings.
+- **Updating model prices automatically**: planned after phase 2 as a low-priority feature; until then the shipped table and the user's edits hold them.
+- **Encrypting stored keys**: still deferred (ADR 0006).
 - **Tuning UI plotting Screening Scores against Triages**, and the Evaluation agreement report / 30- and 100-Triage test-set runner (still deferred until enough Triages accumulate).
 - **Updating the Career Profile from Applications** and **restoring soft-deleted records** (carried over from the phase 1 architecture map).
 - **Keyword search over stored postings** and filtering Job Posting lists by extracted fields.
 
 ## Further Notes
 
-- **Non-blocking delivery waves**: Wave 1 (Greenhouse, Ashby, Lever + Discovery + Screening + Leads) ships and runs end-to-end independently of Wave 2 (Workday + generic two-pass Endpoints 8–9 + DAG 2). Until Wave 2 lands, Workday finds naturally accumulate as Leads and automatically transition (`Open` → `Superseded`, then Watchlist on the next Discovery run) the moment the ETL reports the `workday` adapter.
+- **Non-blocking delivery waves**: Wave 1 (Greenhouse, Ashby, Lever + Discovery + Screening + Leads) ships and runs end-to-end independently of Wave 2 (Workday + generic two-pass Endpoints 8–9 + DAG 2). Until Wave 2 lands, Workday is searched only if the user turns it on, and its finds are then Leads; they transition automatically (`Open` → `Superseded`, then Watchlist on the next Discovery run) the moment the ETL reports the `workday` adapter.
+- **Delivery stages for costs and limits** (decided 2026-12-21), so that the app can be tested end to end early:
+  1. **First test, Greenhouse only**: board ingestion, Screening, Extraction and Evaluation, the rejection gate and the Greenhouse Pipeline, with real links, Search Provider keys in Settings, only supported ATSs searched, usage recorded, user-started work first, and automatic work waiting when an account is out of credit. Usage recording comes first, because past usage cannot be recovered. Until stage 4, spending is limited on the Providers' own sites and by the existing company limit.
+  2. **More ATSs**: Ashby and Lever, each searched as soon as its adapter ships.
+  3. **Discovery controls**: frequencies, Fresh Runs and Full Sweeps, pages, request caps and the estimate; the company limit goes.
+  4. **Costs**: prices, the Costs page, dollar caps, the First Run Budget and the re-run confirmation.
 - **Calls made while synthesising this spec** (consistent with prior architecture decisions, worth a quick glance before splitting into tickets):
   - Navigation placement for the new pages: **Leads** under **Scouting** (settled in `#94`); **Watchlist** and **Searches** under **Scouting** (or a **Discovery** group) and **Screening Rules** under **About you**.
   - **Manual Entry ↔ Pipeline duplicate detection** (`duplicate_of_id`) is carried forward from the phase 1 architecture ingestion decision and explicitly preserved alongside same-board `repost_of_id`.
   - **14-day Lead expiry** can be enforced seamlessly on read (filtering/transitioning expired rows) plus a lightweight daily sweep so Leads never appear Open past 14 days even between DAG runs.
-- **ADR check**: no existing ADR is contradicted. ADRs 0001 and 0002 were already updated during wayfinding to record Discovery in the ETL, the adapter report, Screening Rules versioning/re-screening, and the generic two-pass contract.
+- **ADR check**: no existing ADR is contradicted. ADRs 0001 and 0006 were updated on 2026-12-21 for the schedule and the Search Provider keys. ADRs 0001 and 0002 were already updated during wayfinding to record Discovery in the ETL, the adapter report, Screening Rules versioning/re-screening, and the generic two-pass contract.

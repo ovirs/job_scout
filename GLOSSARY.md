@@ -61,12 +61,28 @@ What the user writes and maintains for the LLM to work from: the Career Profile,
 _Avoid_: Settings, Config, Profile data
 
 **Settings**:
-How the user has set up the app to run, rather than what the LLM reads: which Providers they use, the default model for each LLM step, and the threshold each Screening Score must reach. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
+How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, and the Monthly Caps. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
 _Avoid_: User Input (which the LLM reads, and is versioned), Preferences (which is a User Input), Config
 
 **Provider**:
 A company whose models the app can call, such as Anthropic, OpenAI or Google. The user sets up at least one; the models offered are those their Providers make available.
-_Avoid_: Vendor, Backend, Platform
+_Avoid_: Vendor, Backend, Platform, Search Provider (which runs Searches, not models)
+
+**Search Provider**:
+A company whose web search Discovery runs Searches on, such as Serper or Brave.
+_Avoid_: Provider (alone), Search engine, Search API
+
+**Automatic work**:
+Work the app starts by itself, such as Discovery, Screening, and the Evaluation of a posting that screened in. Everything else is user-started: the direct result of something the user asked for, such as a Manual Entry, a Cover Letter, or evaluating a screened-out posting anyway. User-started work goes first, and no cap ever blocks it.
+_Avoid_: Background work (user-started work runs there too), System work
+
+**Monthly Cap**:
+The most the user lets one Provider (in dollars) or one Search Provider (in requests) use in a calendar month. All work counts toward it except a First Run's use of a Provider, but reaching it stops only automatic work, which waits for the next month or a higher cap.
+_Avoid_: Budget (alone), Quota, Limit
+
+**First Run Budget**:
+A one-off amount in dollars for what First Runs spend on Providers, separate from the Monthly Caps.
+_Avoid_: Initial cap, Setup cost
 
 **Document**:
 A User Input written as one piece of free text: the Career Profile, Preferences or Writing Guide. Deal Breakers are not a Document, since they are a list of separate one-sentence items.
@@ -105,8 +121,8 @@ A place and way of working the user would take, stated together, such as remote 
 _Avoid_: Location filter, Region
 
 **Search**:
-One Target Title paired with one Acceptable Location's search word, which discovery runs on every known ATS. The app makes Searches from the Screening Rules; the user never writes or edits one. A Watchlist entry that discovery added records the Search that found it.
-_Avoid_: Query (one Search on one ATS site), Saved search, Search criteria
+One Target Title paired with one Acceptable Location's search word, which discovery runs on each ATS the user has it search. The app makes Searches from the Screening Rules; the user never writes or edits one. A Watchlist entry that discovery added records the Search that found it.
+_Avoid_: Query, Saved search, Search criteria
 
 **Pipeline**:
 An automated ingestion mechanism to pull Job Postings from specific ATS platforms (like Greenhouse).
@@ -119,8 +135,20 @@ _Avoid_: Company list, Sources, Subscriptions
 The app finding companies and jobs it does not yet watch, by running Searches on the web. It adds companies on a supported ATS to the Watchlist, unless they are Aggregators or IT Services Firms, and turns its other finds into Leads.
 _Avoid_: Sourcing, Crawling, Scraping
 
+**Search Run**:
+One Search run on one ATS site through one Search Provider, at one time. It is a Fresh Run or a Full Sweep.
+_Avoid_: Query, Execution, Sweep (alone)
+
+**Fresh Run**:
+A Search Run that asks only for recently published pages, such as those of the past week. It finds companies when they publish something new.
+_Avoid_: Incremental run, Filtered search
+
+**Full Sweep**:
+A Search Run with no limit on how old a page may be. It also finds companies whose matching jobs were published long ago. The first run of any Search on an ATS site is a Full Sweep.
+_Avoid_: Full run, Backfill, Initial search
+
 **First Run**:
-Everything that follows from the first time Discovery runs all its Searches: the companies it finds, the first pull of their boards, and the Screening, extraction and Evaluation of the Job Postings on them. It may take several days to finish. All later work is ongoing.
+Everything that follows from the first time Discovery searches an ATS: the companies it finds there, the first pull of their boards, and the Screening, extraction and Evaluation of the Job Postings on them. Each ATS has one First Run, which may take several days to finish. All other work is ongoing, including what a Target Title or location added later brings in.
 _Avoid_: Initial phase, Backfill, Day one
 
 **Aggregator**:
