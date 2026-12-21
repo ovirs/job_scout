@@ -2,6 +2,7 @@
 host through the search providers whose keys are configured, and submits each run's raw
 results to the webapp, which files them into the Watchlist and Leads."""
 
+import asyncio
 import itertools
 import json
 import logging
@@ -666,3 +667,282 @@ async def test_an_answer_that_cannot_be_decoded_fails_only_its_search(
     assert runs["New York"] == ("ok", None)
     assert await boards(user) == ["acme"]
     assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+# Google's redirect links, which Serper may give instead of a result's own
+
+
+def goto(token: str) -> str:
+    """A result's link as Serper may give it: a Google redirect, which does not say where it
+    leads."""
+    return f"https://www.google.com/goto?url={token}&gsessionid=abc"
+
+
+def leads_to(url: str) -> httpx2.Response:
+    return httpx2.Response(302, headers={"Location": url}, text="<HTML>302 Moved</HTML>")
+
+
+class FakeGoogle:
+    """Google's redirects: each link's answer, by its token. A link given none is answered
+    400, as Google answers one it did not make."""
+
+    def __init__(self, etl: Etl) -> None:
+        self.answers: dict[str, list[Scripted]] = {}
+        self.asked: list[str] = []
+        self.under_way = 0
+        self.most_under_way = 0
+        etl.outside.serve("www.google.com", self._handle)
+
+    def answer(self, token: str, *answers: Scripted) -> None:
+        """Answer the link's requests with these, in order, and any later one with the last."""
+        self.answers[token] = list(answers)
+
+    async def _handle(self, request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path) == ("GET", "/goto")
+        self.under_way += 1
+        self.most_under_way = max(self.most_under_way, self.under_way)
+        await asyncio.sleep(0.01)
+        self.under_way -= 1
+        token = request.url.params.get("url", "")
+        self.asked.append(token)
+        answers = self.answers.get(token, [httpx2.Response(400, text="Bad Request")])
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, httpx2.TransportError):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def google(etl: Etl) -> FakeGoogle:
+    return FakeGoogle(etl)
+
+
+async def test_google_redirects_are_replaced_with_the_links_they_lead_to(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, google: FakeGoogle
+) -> None:
+    await searches_for(user, "remote")
+    # Two results appear both ways: Job 1 by its own link and then as a redirect, Job 2 as a
+    # redirect and then by its own link
+    google.answer("two", leads_to(workday(2)["url"]))
+    google.answer("one", leads_to(workday(1)["url"]))
+    google.answer("four", leads_to(workday(4)["url"]))
+    serper.finds(
+        query("remote", "myworkdayjobs.com"),
+        workday(1),
+        hit(goto("two"), "Two"),
+        workday(3),
+        hit(goto("one"), "One again"),
+        hit(goto("four"), "Four"),
+        workday(2),
+    )
+
+    await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert run["results"] == [
+        {"url": workday(1)["url"], "title": "Job 1"},
+        {"url": workday(2)["url"], "title": "Two"},
+        {"url": workday(3)["url"], "title": "Job 3"},
+        {"url": workday(4)["url"], "title": "Four"},
+    ]
+    assert sorted(google.asked) == ["four", "one", "two"]
+    # The pages the links lead to are never fetched
+    assert {request.url.host for request in etl.outside.requests} == {SERPER, "www.google.com"}
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (httpx2.Response(400, text="Bad Request"), "Google answered 400"),
+        (httpx2.Response(503, text="Unavailable"), "Google answered 503"),
+        (httpx2.Response(200, text="<html>Click here</html>"), "Google answered 200"),
+        (httpx2.ReadTimeout("Timed out"), "Google could not be reached: ReadTimeout"),
+        (httpx2.Response(302), "Google did not give the real link"),
+        (leads_to("https://[acme"), "Google did not give the real link"),
+        (leads_to("https://acme.com:bad/jobs/1"), "Google did not give the real link"),
+        (leads_to("/goto?url=again"), "Google did not give the real link"),
+        # What Google answers when it takes the ETL for a robot
+        (
+            leads_to("https://www.google.com/sorry/index?continue=x"),
+            "Google did not give the real link",
+        ),
+    ],
+    ids=[
+        "400",
+        "503",
+        "no-redirect",
+        "timeout",
+        "no-location",
+        "malformed-location",
+        "malformed-port",
+        "relative-location",
+        "robot-check",
+    ],
+)
+async def test_a_redirect_that_does_not_resolve_is_left_out_and_logged(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    answer: Scripted,
+    why: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    google.answer("bad", answer)
+    google.answer("good", leads_to(workday(2)["url"]))
+    serper.finds(
+        query("remote", "myworkdayjobs.com"),
+        hit(goto("bad"), "Bad"),
+        workday(1),
+        hit(goto("good"), "Good"),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == [workday(1)["url"], workday(2)["url"]]
+    assert (
+        f"Left out 1 of 2 Google redirects from Serper on myworkdayjobs.com: {why} (1)"
+        in caplog.text
+    )
+    assert await last_runs(user) == {"remote": ("ok", None)}
+    assert discovered == tasks.Discovered(searches=1, failed=0)
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "https://www.google.com/goto",
+        "https://www.google.com/goto?url=",
+        "https://www.google.com/goto?url=not-one-google-made",
+        "https://www.google.com/goto?url=a\x00b",
+    ],
+    ids=["no-query", "empty", "unknown", "unparseable"],
+)
+async def test_a_malformed_redirect_is_left_out_and_a_malformed_real_link_changes_nothing(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    malformed: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    google.answer("good", leads_to(workday(2)["url"]))
+    serper.finds(
+        query("remote", "myworkdayjobs.com"),
+        hit(malformed),
+        hit("https://[acme"),
+        hit(goto("good")),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        await discover(with_keys(etl, serper="serper-key"))
+
+    # What is not a redirect is the webapp's to judge: it drops the malformed link
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == ["https://[acme", workday(2)["url"]]
+    assert list(await leads(user)) == [workday(2)["url"]]
+    assert "Left out 1 of 2 Google redirects" in caplog.text
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_a_redirect_that_cannot_be_encoded_is_left_out(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    google.answer("good", leads_to(workday(1)["url"]))
+    # Half of a surrogate pair, which JSON can escape but no URL can hold
+    links = [goto("half\ud800"), goto("good")]
+    body = json.dumps({"organic": [{"title": "Job", "link": link} for link in links]})
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"), httpx2.Response(200, content=body.encode())
+    )
+
+    with caplog.at_level(logging.WARNING):
+        await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == [workday(1)["url"]]
+    assert "Left out 1 of 2 Google redirects" in caplog.text
+    assert "malformed link (1)" in caplog.text
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_search(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, google: FakeGoogle
+) -> None:
+    await support(user, "greenhouse")
+    ids = await searches_for(user, "remote", "New York")
+    serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1))
+    serper.finds(
+        query("remote", "jobs.ashbyhq.com"),
+        hit("https://jobs.ashbyhq.com/initech/0b4f6d3e-1111-2222-3333-444455556666", "Real"),
+        hit(goto("bad")),
+        hit(goto("worse")),
+        hit(goto("worst")),
+    )
+    google.answer("bad", httpx2.Response(429))
+    google.answer("worse", httpx2.Response(429))
+    google.answer("good", leads_to(workday(1)["url"]))
+    serper.finds(query("New York", "myworkdayjobs.com"), hit(goto("good")))
+
+    discovered = await discover(with_keys(etl, serper="serper-key"))
+
+    assert await last_runs(user) == {
+        "remote": (
+            "failed",
+            "None of Serper's 3 Google redirects resolved: Google answered 429 (2),"
+            " Google answered 400 (1) (on jobs.ashbyhq.com)",
+        ),
+        "New York": ("ok", None),
+    }
+    # The run stopped there; the real links it found, that query's included, are still filed
+    assert [q for q in queries(serper.asked) if '"remote"' in q][-1] == query(
+        "remote", "jobs.ashbyhq.com"
+    )
+    remote, new_york = submitted(etl)
+    assert (remote["search_id"], new_york["search_id"]) == (ids["remote"], ids["New York"])
+    assert [r["title"] for r in remote["results"]] == ["Greenhouse job 1", "Real"]
+    assert [r["url"] for r in new_york["results"]] == [workday(1)["url"]]
+    assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+async def test_a_redirect_google_could_not_answer_is_retried(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, google: FakeGoogle
+) -> None:
+    await searches_for(user, "remote")
+    google.answer(
+        "one", httpx2.Response(429), httpx2.ConnectError("Refused"), leads_to(workday(1)["url"])
+    )
+    serper.finds(query("remote", "myworkdayjobs.com"), hit(goto("one"), "One"))
+
+    await discover(with_keys(etl, serper="serper-key"))
+
+    assert google.asked == ["one", "one", "one"]
+    assert await leads(user) == {workday(1)["url"]: "One"}
+
+
+async def test_redirects_are_resolved_a_few_at_a_time_without_the_providers_key(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, google: FakeGoogle
+) -> None:
+    await searches_for(user, "remote")
+    for n in range(25):
+        google.answer(str(n), leads_to(workday(n)["url"]))
+    serper.finds(query("remote", "myworkdayjobs.com"), *[hit(goto(str(n))) for n in range(25)])
+
+    await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(25)]
+    assert len(google.asked) == 25
+    assert 1 < google.most_under_way <= 5
+    to_google = [r for r in etl.outside.requests if r.url.host == "www.google.com"]
+    assert all("serper-key" not in str(r.headers.raw) for r in to_google)

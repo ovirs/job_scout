@@ -18,7 +18,7 @@ atexit.register(shutil.rmtree, _airflow_home, ignore_errors=True)
 os.environ["AIRFLOW_HOME"] = _airflow_home
 
 import uuid  # noqa: E402
-from collections.abc import AsyncIterator, Callable, Iterator  # noqa: E402
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 
 import httpx2  # noqa: E402
@@ -43,7 +43,7 @@ ETL_TOKEN = "etl-test-credential"
 # Where the ETL finds the webapp in tests; the harness routes this host to the in-process app
 WEBAPP = "http://webapp.test"
 
-Handler = Callable[[httpx2.Request], httpx2.Response]
+Handler = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
 
 
 class LiveInternetRefused(AssertionError):
@@ -68,7 +68,8 @@ class OutsideServices(httpx2.AsyncBaseTransport):
         handler = self._hosts.get(request.url.host)
         if handler is None:
             raise LiveInternetRefused(f"No test serves {request.url.host}: {request.url}")
-        return handler(request)
+        answer = handler(request)
+        return answer if isinstance(answer, httpx2.Response) else await answer
 
 
 # How a call to the webapp fails: answered with this status code without reaching the app;

@@ -4,9 +4,9 @@ search provider, and hand the raw results to the webapp, which decides what each
 
 A Search's run on one provider is one query per search host, in the hosts' order, its
 results submitted together in that order (Endpoint 5). When a query fails, the provider's run
-of that Search stops there: what its earlier queries found is still submitted, and the
-Search is reported failed (Endpoint 6), after every provider's results, so its last run
-shows the failure. A failed Search never stops the others.
+of that Search stops there: what it found until then is still submitted, and the Search is
+reported failed (Endpoint 6), after every provider's results, so its last run shows the
+failure. A failed Search never stops the others.
 """
 
 import logging
@@ -58,13 +58,17 @@ async def _run_on(
     """The Search's results on every host, through `provider`, each URL once, in ranking
     order; and why the run failed, if it did, with what it found before then."""
     found: dict[str, SearchResult] = {}
+    error: str | None = None
     for host in hosts:
+        results: Sequence[SearchResult]
         try:
             results = await provider.search([search.target_title, search.location_word], host)
         except SearchFailed as failure:
-            return list(found.values()), f"{failure} (on {host})"
+            results, error = failure.found, f"{failure} (on {host})"
         for result in results:
             url = result.url.strip()
             if url and url not in found:
                 found[url] = SearchResult(url=url, title=result.title)
-    return list(found.values()), None
+        if error is not None:
+            break
+    return list(found.values()), error
