@@ -87,16 +87,18 @@ class Webapp(httpx2.AsyncBaseTransport):
 
     def __init__(self, app: FastAPI) -> None:
         self._app = httpx2.ASGITransport(app=app)
-        self._failures: list[Failure] = []
+        self._failures: list[tuple[str | None, Failure]] = []
         self.requests: list[httpx2.Request] = []
 
-    def fail_next(self, *failures: Failure) -> None:
-        """Fail the next calls, one failure each, in order."""
-        self._failures.extend(failures)
+    def fail_next(self, *failures: Failure, path: str | None = None) -> None:
+        """Fail the next calls, to `path` only when given, one failure each, in order."""
+        self._failures.extend((path, failure) for failure in failures)
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        failure = self._failures.pop(0) if self._failures else None
+        failure = None
+        if self._failures and self._failures[0][0] in (None, request.url.path):
+            _, failure = self._failures.pop(0)
         if isinstance(failure, int):
             return httpx2.Response(failure, json={"detail": "Failed by the test"})
         if isinstance(failure, _UNCONNECTED):

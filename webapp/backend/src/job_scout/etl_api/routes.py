@@ -174,35 +174,41 @@ async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
 async def submit_search_results(
     body: SearchResults, session: Session, owner: Owner
 ) -> SearchResultsFiled:
-    """Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
+    """Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL
     is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
     unverified (unless the Watchlist already holds it, watched, removed or rejected; a
     broken one gets another try), while the day's limit on companies added allows; a posting
     on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
-    dropped. Records the run as a success. Idempotent on retry. 404 for no such Search."""
+    dropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,
+    known by its `run_id`, changes nothing.
+    404 for no such Search; 422 for a host no known ATS is searched on."""
     try:
         filed = await discovery.file_results(
             session,
             owner_id=owner,
-            search_id=body.search_id,
-            provider=body.provider,
+            reported=body.reported(),
             results=body.to_file(),
         )
     except searches.NoSuchSearch:
         raise HTTPException(status_code=404, detail="No such Search") from None
+    except ats_registry.UnknownSearchHost as unknown:
+        raise HTTPException(status_code=422, detail=str(unknown)) from unknown
     await session.commit()
     return SearchResultsFiled.of(filed)
 
 
 @router.post("/searches/failures", status_code=204)
 async def report_search_failure(body: SearchFailure, session: Session, owner: Owner) -> None:
-    """Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last
-    run. Recorded for a Search the Screening Rules have since dropped too. 404 for no such
-    Search."""
+    """Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
+    found something submits those results after, under the same `run_id`, and is still one
+    run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
+    nothing. 404 for no such Search; 422 for a host no known ATS is searched on."""
     try:
-        await searches.record_failure(
-            session, owner_id=owner, search_id=body.search_id, error=body.error
+        await discovery.record_failure(
+            session, owner_id=owner, reported=body.reported(), error=body.error
         )
     except searches.NoSuchSearch:
         raise HTTPException(status_code=404, detail="No such Search") from None
+    except ats_registry.UnknownSearchHost as unknown:
+        raise HTTPException(status_code=422, detail=str(unknown)) from unknown
     await session.commit()

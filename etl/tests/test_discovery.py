@@ -7,11 +7,14 @@ import itertools
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx2
+import psycopg
 import pytest
 from conftest import ETL_TOKEN, WEBAPP, Etl
+from job_scout.config import Settings
 from pydantic import SecretStr
 
 from job_scout_etl import tasks
@@ -305,13 +308,32 @@ def greenhouse(n: int) -> dict[str, Any]:
     return hit(f"https://job-boards.greenhouse.io/acme/jobs/{4000000 + n}", f"Greenhouse job {n}")
 
 
-def submitted(etl: Etl) -> list[dict[str, Any]]:
-    """The Search results the ETL submitted to the webapp, one body per run, in order."""
+def posted(etl: Etl, path: str) -> list[dict[str, Any]]:
     return [
-        json.loads(request.content)
-        for request in etl.webapp.requests
-        if request.url.path == "/api/etl/searches/results"
+        json.loads(request.content) for request in etl.webapp.requests if request.url.path == path
     ]
+
+
+def submitted(etl: Etl, *, empty: bool = False) -> list[dict[str, Any]]:
+    """The Search Runs' results the ETL submitted to the webapp, one body per run, in order;
+    those of runs that found nothing only when `empty`."""
+    runs = posted(etl, "/api/etl/searches/results")
+    return [run for run in runs if empty or run["results"]]
+
+
+def reported_failed(etl: Etl) -> list[dict[str, Any]]:
+    """The Search Runs the ETL reported failed to the webapp, in order."""
+    return posted(etl, "/api/etl/searches/failures")
+
+
+def recorded(settings: Settings) -> list[tuple[Any, ...]]:
+    """The Search Runs the webapp recorded, in order, which no API shows yet: each one's
+    host, search provider, requests, results, companies added and status."""
+    with psycopg.connect(settings.database_url) as conn:
+        return conn.execute(
+            "SELECT host, search_provider, requests, results, companies_added, status"
+            " FROM search_runs ORDER BY id"
+        ).fetchall()
 
 
 async def test_serper_is_read_up_to_six_pages_of_ten_results(
@@ -351,28 +373,44 @@ async def test_an_empty_first_page_from_serper_is_asked_for_again(
     assert await boards(user) == ["acme"]
 
 
-async def test_each_run_submits_urls_and_serper_titles_only_in_ranking_order(
+async def test_each_host_is_one_run_of_urls_and_serper_titles_only_in_ranking_order(
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
 ) -> None:
     await support(user, "greenhouse", "lever")
     ids = await searches_for(user, "remote")
     serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1), greenhouse(2))
-    # The same posting again, on a later page of another host's query: submitted once
-    serper.finds(query("remote", "jobs.lever.co"), greenhouse(3), greenhouse(1))
+    # The same posting twice in one run: submitted once
+    serper.finds(
+        query("remote", "jobs.lever.co"), greenhouse(3), greenhouse(1), hit(greenhouse(3)["url"])
+    )
     await save_keys(user, serper="serper-key")
 
     await discover(etl)
 
-    assert submitted(etl) == [
+    runs = submitted(etl, empty=True)
+    assert len({run.pop("run_id") for run in runs}) == 3
+    a_run = {"search_id": ids["remote"], "provider": "serper", "kind": "full"}
+    assert runs == [
         {
-            "search_id": ids["remote"],
-            "provider": "serper",
+            **a_run,
+            "host": "job-boards.greenhouse.io",
+            "requests": 1,
             "results": [
                 {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
                 {"url": greenhouse(2)["url"], "title": "Greenhouse job 2"},
-                {"url": greenhouse(3)["url"], "title": "Greenhouse job 3"},
             ],
-        }
+        },
+        # An empty first page is asked for again
+        {**a_run, "host": "boards.greenhouse.io", "requests": 2, "results": []},
+        {
+            **a_run,
+            "host": "jobs.lever.co",
+            "requests": 1,
+            "results": [
+                {"url": greenhouse(3)["url"], "title": "Greenhouse job 3"},
+                {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
+            ],
+        },
     ]
 
 
@@ -393,8 +431,12 @@ async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
     serper_run, brave_run = submitted(etl)
     assert (serper_run["search_id"], serper_run["provider"]) == (ids["remote"], "serper")
     assert brave_run == {
+        "run_id": brave_run["run_id"],
         "search_id": ids["remote"],
+        "host": "myworkdayjobs.com",
         "provider": "brave",
+        "kind": "full",
+        "requests": 1,
         "results": [{"url": workday(2)["url"], "title": None}, {"url": both["url"], "title": None}],
     }
     assert await boards(user) == [WORKDAY_BOARD]
@@ -419,8 +461,8 @@ async def test_brave_runs_alone_and_is_read_up_to_three_pages_of_twenty(
     assert all(r["title"] is None for r in run["results"])
 
 
-async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
-    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+async def test_a_failed_run_is_reported_and_stops_neither_its_search_nor_the_others(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, webapp_settings: Settings
 ) -> None:
     await support(user, "greenhouse", "ashby", "lever")
     ids = await searches_for(user, "remote", "New York")
@@ -430,7 +472,7 @@ async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
         httpx2.Response(400, json={"message": "Not enough credits", "statusCode": 400}),
     )
     serper.finds(
-        query("New York", "jobs.lever.co"),
+        query("remote", "jobs.lever.co"),
         hit("https://jobs.lever.co/initech/0b4f6d3e-1111-2222-3333-444455556666"),
     )
     await save_keys(user, serper="serper-key")
@@ -446,16 +488,30 @@ async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
     assert "Not enough credits" in error
     assert error.endswith("(on jobs.ashbyhq.com)")
     assert "serper-key" not in error
-    # The failed run stopped at the failing host; what it found before then is still filed
-    remote = [q for q in queries(serper.asked) if '"remote"' in q]
-    assert remote[-1] == query("remote", "jobs.ashbyhq.com")
-    assert len(queries(serper.asked)) == len(remote) + 4
-    assert [run["search_id"] for run in submitted(etl)] == [ids["remote"], ids["New York"]]
+    # The Search still ran on the other hosts, the one after the failure included
+    hosts = [
+        "job-boards.greenhouse.io",
+        "boards.greenhouse.io",
+        "jobs.ashbyhq.com",
+        "jobs.lever.co",
+    ]
+    assert queries(serper.asked) == [
+        query(word, host) for word in ("remote", "New York") for host in hosts
+    ]
     assert await boards(user) == ["acme", "initech"]
+    (failure,) = reported_failed(etl)
+    assert (failure["search_id"], failure["host"]) == (ids["remote"], "jobs.ashbyhq.com")
+    assert recorded(webapp_settings) == [
+        ("job-boards.greenhouse.io", "serper", 1, 1, 1, "ok"),
+        ("boards.greenhouse.io", "serper", 2, 0, 0, "ok"),
+        ("jobs.ashbyhq.com", "serper", 1, None, 0, "failed"),
+        ("jobs.lever.co", "serper", 1, 1, 1, "ok"),
+        *((host, "serper", 2, 0, 0, "ok") for host in hosts),
+    ]
     assert discovered == tasks.Discovered(searches=2, failed=1)
 
 
-async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_both_runs(
+async def test_a_search_that_failed_on_one_provider_only_is_shown_failed(
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
 ) -> None:
     await support(user, "greenhouse", "workday")
@@ -468,8 +524,7 @@ async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_bot
 
     await discover(etl)
 
-    # Brave's results are filed, and Serper's failure, though it came first, is the Search's
-    # last run
+    # Brave's results are filed, and Serper's failure, though it came first, is shown
     assert [run["provider"] for run in submitted(etl)] == ["brave"]
     assert await boards(user) == [WORKDAY_BOARD]
     assert await last_runs(user) == {
@@ -502,6 +557,9 @@ async def test_a_query_the_provider_could_not_answer_is_retried(
     assert [page for asked, page in serper.asked if asked == q] == [1, 1, 1]
     assert await boards(user) == ["acme"]
     assert await last_runs(user) == {"remote": ("ok", None)}
+    # Every attempt the provider answered counts, whatever it answered
+    unanswered = isinstance(failure, httpx2.TransportError)
+    assert submitted(etl)[0]["requests"] == (1 if unanswered else 3)
 
 
 async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_search(
@@ -522,7 +580,87 @@ async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_sea
             "Serper could not be reached: ConnectError (on job-boards.greenhouse.io)",
         )
     }
+    assert reported_failed(etl)[0]["requests"] == 0
     assert discovered == tasks.Discovered(searches=1, failed=1)
+
+
+class BrokenOff(httpx2.AsyncByteStream):
+    """An answer's body that stops coming after its start."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'{"web": '
+        raise httpx2.ReadTimeout("Timed out")
+
+
+async def test_an_answer_that_breaks_off_counts_as_a_request_and_is_retried(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    q = query("remote", "myworkdayjobs.com")
+    brave.answer_next(q, httpx2.Response(200, stream=BrokenOff()))
+    brave.finds(q, workday(1))
+    await save_keys(user, brave="brave-key")
+
+    await discover(etl)
+
+    (run,) = submitted(etl)
+    assert run["requests"] == 2
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_what_brave_found_before_a_page_failed_is_filed(
+    etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave, webapp_settings: Settings
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    brave.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        brave_page(workday(1)["url"], more=True),
+        httpx2.Response(403, text="No credit"),
+    )
+    await save_keys(user, brave="brave-key")
+
+    await discover(etl)
+
+    assert await boards(user) == [WORKDAY_BOARD]
+    assert recorded(webapp_settings) == [("myworkdayjobs.com", "brave", 2, 1, 1, "failed")]
+    assert await last_runs(user) == {
+        "remote": ("failed", "Brave answered 403: No credit (on myworkdayjobs.com)")
+    }
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/etl/searches/results", "/api/etl/searches/failures"], ids=["results", "failure"]
+)
+async def test_a_report_whose_answer_was_lost_is_sent_again_and_counted_once(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    webapp_settings: Settings,
+    path: str,
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    q = query("remote", "myworkdayjobs.com")
+    if path.endswith("results"):
+        serper.finds(q, workday(1))
+    else:
+        serper.answer_next(q, httpx2.Response(403, text="bad key"))
+    await save_keys(user, serper="serper-key")
+    etl.webapp.fail_next(httpx2.ReadTimeout("The answer was lost"), path=path)
+
+    await discover(etl)
+
+    first, again = posted(etl, path)
+    assert first == again
+    (run,) = recorded(webapp_settings)
+    failed = path.endswith("failures")
+    assert run == (
+        ("myworkdayjobs.com", "serper", 1, None, 0, "failed")
+        if failed
+        else ("myworkdayjobs.com", "serper", 1, 1, 1, "ok")
+    )
 
 
 async def test_with_no_key_nothing_is_searched_and_no_search_is_reported_failed(
@@ -640,8 +778,13 @@ async def test_brave_reads_on_past_a_short_page_while_it_says_more_results_follo
     assert [page for asked, page in brave.asked if asked == q] == [0, 1, 2]
     assert [page for asked, page in brave.asked if asked == short] == [0]
     assert [page for asked, page in brave.asked if asked == unsaid] == [0]
-    (run,) = submitted(etl)
-    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(1, 7)]
+    found = [[r["url"] for r in run["results"]] for run in submitted(etl)]
+    assert found == [
+        [workday(n)["url"] for n in range(1, 5)],
+        [workday(5)["url"]],
+        [workday(6)["url"]],
+    ]
+    assert [run["requests"] for run in submitted(etl)] == [3, 1, 1]
 
 
 async def test_brave_requests_are_spaced_apart_even_after_a_retry(
@@ -772,6 +915,7 @@ async def test_an_answer_that_cannot_be_decoded_fails_only_its_search(
         "failed",
         f"{label}'s answer could not be read: DecodingError (on job-boards.greenhouse.io)",
     )
+    assert reported_failed(etl)[0]["requests"] == 1
     assert runs["New York"] == ("ok", None)
     assert await boards(user) == ["acme"]
     assert discovered == tasks.Discovered(searches=2, failed=1)
@@ -1118,8 +1262,12 @@ async def test_a_querys_only_redirect_does_not_fail_its_search_when_it_cannot_be
     assert discovered == tasks.Discovered(searches=1, failed=0)
 
 
-async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_search(
-    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, google: FakeGoogle
+async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_run(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    webapp_settings: Settings,
 ) -> None:
     await support(user, "greenhouse", "ashby", "workday")
     ids = await searches_for(user, "remote", "New York")
@@ -1147,15 +1295,50 @@ async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_search(
         ),
         "New York": ("ok", None),
     }
-    # The run stopped there; the real links it found, that query's included, are still filed
-    assert [q for q in queries(serper.asked) if '"remote"' in q][-1] == query(
-        "remote", "jobs.ashbyhq.com"
-    )
-    remote, new_york = submitted(etl)
-    assert (remote["search_id"], new_york["search_id"]) == (ids["remote"], ids["New York"])
-    assert [r["title"] for r in remote["results"]] == ["Greenhouse job 1", "Real"]
+    # The real link it found is still filed, as the same run's
+    before, failed, new_york = submitted(etl)
+    assert [r["title"] for r in before["results"]] == ["Greenhouse job 1"]
+    assert [r["title"] for r in failed["results"]] == ["Real"]
+    (failure,) = reported_failed(etl)
+    assert failure["run_id"] == failed["run_id"]
+    assert recorded(webapp_settings)[2] == ("jobs.ashbyhq.com", "serper", 1, 1, 1, "failed")
+    assert new_york["search_id"] == ids["New York"]
     assert [r["url"] for r in new_york["results"]] == [workday(1)["url"]]
     assert discovered == tasks.Discovered(searches=2, failed=1)
+
+
+@pytest.mark.parametrize("resolves", [True, False])
+async def test_what_serper_found_before_a_page_failed_is_filed_by_its_real_links(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    webapp_settings: Settings,
+    resolves: bool,
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    if resolves:
+        google.answer("one", leads_to(workday(1)["url"]))
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"),
+        serper_page(hit(goto("one"), "Job 1"), *[workday(n) for n in range(2, 11)]),
+        httpx2.Response(403, text="No credit"),
+    )
+    await save_keys(user, serper="serper-key")
+
+    await discover(etl)
+
+    (run,) = submitted(etl)
+    found = range(1 if resolves else 2, 11)
+    assert run["results"] == [workday(n) for n in found]
+    assert recorded(webapp_settings) == [
+        ("myworkdayjobs.com", "serper", 2, len(found), 1, "failed")
+    ]
+    # The page's failure is what is shown, not the redirect's
+    assert await last_runs(user) == {
+        "remote": ("failed", "Serper answered 403: No credit (on myworkdayjobs.com)")
+    }
 
 
 async def test_a_redirect_google_could_not_answer_is_retried(

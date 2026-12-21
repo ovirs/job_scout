@@ -2555,7 +2555,7 @@
     "/api/searches": {
       "get": {
         "summary": "List Searches",
-        "description": "The Searches the Screening Rules make now, grouped by Target Title in the rules'\norder, each with how its last run went, the companies it added to the Watchlist (in all\nand in the last 7 days) and the Leads it found.",
+        "description": "The Searches the Screening Rules make now, grouped by Target Title in the rules'\norder, each with how it last ran (failed if any of its latest runs did), the companies it\nadded to the Watchlist (in all and in the last 7 days) and the Leads it found.",
         "operationId": "list_searches",
         "responses": {
           "200": {
@@ -2618,7 +2618,7 @@
       },
       "put": {
         "summary": "Save Discovery Options",
-        "description": "Set the most companies a day's Discovery run adds to the Watchlist, or null for no\nlimit. It applies from the next Search run's results.",
+        "description": "Set the most companies a day's Discovery run adds to the Watchlist, or null for no\nlimit. It applies from the next Search Run's results.",
         "operationId": "save_discovery_options",
         "requestBody": {
           "content": {
@@ -3020,7 +3020,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run as a success. Idempotent on retry. 404 for no such Search.",
+        "description": "Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,\nknown by its `run_id`, changes nothing.\n404 for no such Search; 422 for a host no known ATS is searched on.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {
@@ -3064,7 +3064,7 @@
     "/api/etl/searches/failures": {
       "post": {
         "summary": "Report Search Failure",
-        "description": "Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last\nrun. Recorded for a Search the Screening Rules have since dropped too. 404 for no such\nSearch.",
+        "description": "Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had\nfound something submits those results after, under the same `run_id`, and is still one\nrun. Recorded for a Search the Screening Rules have since dropped too. A retry changes\nnothing. 404 for no such Search; 422 for a host no known ATS is searched on.",
         "operationId": "report_search_failure",
         "requestBody": {
           "content": {
@@ -6118,9 +6118,40 @@
       },
       "SearchFailure": {
         "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Run Id",
+            "examples": [
+              "0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"
+            ]
+          },
           "search_id": {
             "type": "integer",
             "title": "Search Id"
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Host",
+            "examples": [
+              "job-boards.greenhouse.io"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "kind": {
+            "type": "string",
+            "const": "full",
+            "title": "Kind"
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Requests"
           },
           "error": {
             "type": "string",
@@ -6133,10 +6164,16 @@
         },
         "type": "object",
         "required": [
+          "run_id",
           "search_id",
+          "host",
+          "provider",
+          "kind",
+          "requests",
           "error"
         ],
-        "title": "SearchFailure"
+        "title": "SearchFailure",
+        "description": "A Search Run that failed, and why."
       },
       "SearchGroupRead": {
         "properties": {
@@ -6297,17 +6334,40 @@
       },
       "SearchResults": {
         "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Run Id",
+            "examples": [
+              "0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"
+            ]
+          },
           "search_id": {
             "type": "integer",
             "title": "Search Id"
           },
-          "provider": {
+          "host": {
             "type": "string",
             "minLength": 1,
-            "title": "Provider",
+            "pattern": "^[^\\x00]*$",
+            "title": "Host",
             "examples": [
-              "serper"
+              "job-boards.greenhouse.io"
             ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "kind": {
+            "type": "string",
+            "const": "full",
+            "title": "Kind"
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Requests"
           },
           "results": {
             "items": {
@@ -6320,12 +6380,16 @@
         },
         "type": "object",
         "required": [
+          "run_id",
           "search_id",
+          "host",
           "provider",
+          "kind",
+          "requests",
           "results"
         ],
         "title": "SearchResults",
-        "description": "One Search run's raw results, from one search provider, in its ranking order: every\nquery of the Search, one per search host."
+        "description": "A Search Run's raw results, in the provider's ranking order."
       },
       "SearchResultsFiled": {
         "properties": {
@@ -6354,7 +6418,7 @@
           "dropped"
         ],
         "title": "SearchResultsFiled",
-        "description": "What the results came to."
+        "description": "What the results came to: all zeros for a retry of results already filed."
       },
       "SearchWordsRunRead": {
         "properties": {

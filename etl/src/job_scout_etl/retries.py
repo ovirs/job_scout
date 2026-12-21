@@ -12,6 +12,13 @@ import httpx2
 RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
+class Answered:
+    """How many requests the other side answered, whatever it answered: each attempt counts."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+
 async def request(
     http: httpx2.AsyncClient,
     method: str,
@@ -19,18 +26,32 @@ async def request(
     *,
     attempts: int,
     wait_seconds: float,
+    answered: Answered | None = None,
     **kwargs: Any,
 ) -> httpx2.Response:
     """Make the call, up to `attempts` times while it goes unanswered: the first retry waits
     `wait_seconds`, and each later one twice as long as the one before. Returns the last
-    answer, whatever its status, or raises the last attempt's transport error."""
+    answer, whatever its status, or raises the last attempt's transport error. Counts the
+    answers in `answered`, when given."""
+    answered = answered or Answered()
     for attempt in range(attempts - 1):
         try:
-            response = await http.request(method, url, **kwargs)
+            response = await _attempt(http, method, url, answered, kwargs)
         except httpx2.TransportError:
             pass  # no answer: retried
         else:
             if response.status_code not in RETRIED_STATUSES:
                 return response
         await asyncio.sleep(wait_seconds * 2**attempt)
-    return await http.request(method, url, **kwargs)
+    return await _attempt(http, method, url, answered, kwargs)
+
+
+async def _attempt(
+    http: httpx2.AsyncClient, method: str, url: str, answered: Answered, kwargs: dict[str, Any]
+) -> httpx2.Response:
+    """One attempt, its answer read in full. An answer counts from its headers on, so one that
+    then breaks off, or cannot be read, is an answer too."""
+    async with http.stream(method, url, **kwargs) as response:
+        answered.count += 1
+        await response.aread()
+    return response

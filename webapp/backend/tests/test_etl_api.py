@@ -22,12 +22,21 @@ async def etl_watchlist(client: httpx.AsyncClient, **params: str) -> httpx.Respo
     return await client.get("/api/etl/watchlist", params=params, headers=ETL)
 
 
+A_SEARCH_RUN = {
+    "run_id": "1",
+    "search_id": 1,
+    "host": "jobs.lever.co",
+    "provider": "serper",
+    "kind": "full",
+    "requests": 1,
+}
+
 ETL_CALLS = [
     ("POST", "/api/etl/adapters", {"adapters": ["greenhouse"]}),
     ("GET", "/api/etl/watchlist", None),
     ("GET", "/api/etl/searches", None),
-    ("POST", "/api/etl/searches/failures", {"search_id": 1, "error": "Timed out"}),
-    ("POST", "/api/etl/searches/results", {"search_id": 1, "provider": "serper", "results": []}),
+    ("POST", "/api/etl/searches/failures", {**A_SEARCH_RUN, "error": "Timed out"}),
+    ("POST", "/api/etl/searches/results", {**A_SEARCH_RUN, "results": []}),
     ("POST", "/api/etl/boards/snapshots", {"ats": "lever", "ats_board": "acme", "postings": []}),
     (
         "POST",

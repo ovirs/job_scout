@@ -41,7 +41,7 @@ def daily() -> None:
     def discovery() -> dict[str, int]:
         """Run every active Search on every search host of the supported ATSs through the
         search providers the user has given a key for, and submit the results to the webapp
-        (Endpoints 4 to 6). A failed Search is reported to the webapp and does not fail the task."""
+        (Endpoints 4 to 6). A failed run is reported to the webapp and does not fail the task."""
         return asdict(asyncio.run(tasks.discovery(EtlSettings())))
 
     report_adapters() >> discovery()

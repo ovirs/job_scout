@@ -26,6 +26,7 @@ from pydantic import SecretStr
 
 from job_scout_etl import google_redirects, retries, unstorable
 from job_scout_etl.config import EtlSettings
+from job_scout_etl.retries import Answered
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +61,8 @@ class SearchProviderKey:
 
 class SearchFailed(Exception):
     """A query failed: the message says which provider's, and why. `found` holds the results
-    it can still be trusted for, if any."""
+    it can still be trusted for, if any, such as those of the pages before the one that
+    failed."""
 
     def __init__(self, message: str, *, found: Sequence[SearchResult] = ()) -> None:
         super().__init__(message)
@@ -73,9 +75,12 @@ class SearchProvider(Protocol):
     # The provider's name, as the webapp reads it with each run's results
     name: str
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         """The results, in ranking order, for pages on `site` (and its subdomains) holding
-        each of `phrases` exactly. Raises `SearchFailed`."""
+        each of `phrases` exactly. Counts in `answered` the requests the provider answered,
+        retries included, whether the query fails or not. Raises `SearchFailed`."""
         ...
 
 
@@ -105,23 +110,27 @@ class Serper:
         self._api_key = api_key
         self._retry_wait_seconds = retry_wait_seconds
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
-        for page in range(1, self.PAGES + 1):
-            organic = await self._page(q, page)
-            if page == 1 and not organic:
-                # Serper now and then answers a first page with nothing; asked again, it
-                # answers it properly
-                organic = await self._page(q, page)
-            for item in organic:
-                url = _url(item, "link", "Serper")
-                if url is not None:
-                    title = item.get("title")
-                    title = (title.strip() or None) if isinstance(title, str) else None
-                    results.append(SearchResult(url=url, title=title))
-            if len(organic) < self.PAGE_SIZE:
-                break  # the last page
+        try:
+            for page in range(1, self.PAGES + 1):
+                organic = await self._page(q, page, answered)
+                if page == 1 and not organic:
+                    # Serper now and then answers a first page with nothing; asked again, it
+                    # answers it properly
+                    organic = await self._page(q, page, answered)
+                results += _serper_results(organic)
+                if len(organic) < self.PAGE_SIZE:
+                    break  # the last page
+        except SearchFailed as failure:
+            try:
+                failure.found = await self._with_real_links(results, site)
+            except SearchFailed as unresolved:
+                failure.found = unresolved.found
+            raise
         return await self._with_real_links(results, site)
 
     async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
@@ -153,7 +162,7 @@ class Serper:
             )
         return real
 
-    async def _page(self, q: str, page: int) -> list[dict[str, Any]]:
+    async def _page(self, q: str, page: int, answered: Answered) -> list[dict[str, Any]]:
         answer = await _ask(
             "Serper",
             self._http,
@@ -161,10 +170,23 @@ class Serper:
             self.URL,
             key=self._api_key,
             retry_wait_seconds=self._retry_wait_seconds,
+            answered=answered,
             headers={"X-API-KEY": self._api_key.get_secret_value()},
             json={"q": q, "num": self.PAGE_SIZE, "page": page},
         )
         return _objects(answer.get("organic"), "Serper")
+
+
+def _serper_results(organic: list[dict[str, Any]]) -> list[SearchResult]:
+    """One page's results that have a link, with their titles."""
+    results = []
+    for item in organic:
+        url = _url(item, "link", "Serper")
+        if url is not None:
+            title = item.get("title")
+            title = (title.strip() or None) if isinstance(title, str) else None
+            results.append(SearchResult(url=url, title=title))
+    return results
 
 
 class Brave:
@@ -194,24 +216,28 @@ class Brave:
         self._interval = request_interval_seconds
         self._next_request_at = 0.0
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
-        for offset in range(self.PAGES):
-            answer = await self._page(q, offset)
-            found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
-            for item in found:
-                url = _url(item, "url", "Brave")
-                if url is not None:
-                    results.append(SearchResult(url=url, title=None))
-            more = _object(answer.get("query"), "Brave").get("more_results_available")
-            if more is not None and not isinstance(more, bool):
-                raise _unknown_shape("Brave")
-            if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
-                break  # the last page
+        try:
+            for offset in range(self.PAGES):
+                answer = await self._page(q, offset, answered)
+                found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
+                urls = [_url(item, "url", "Brave") for item in found]
+                more = _object(answer.get("query"), "Brave").get("more_results_available")
+                if more is not None and not isinstance(more, bool):
+                    raise _unknown_shape("Brave")
+                results += [SearchResult(url=url, title=None) for url in urls if url is not None]
+                if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
+                    break  # the last page
+        except SearchFailed as failure:
+            failure.found = results
+            raise
         return results
 
-    async def _page(self, q: str, offset: int) -> dict[str, Any]:
+    async def _page(self, q: str, offset: int, answered: Answered) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         wait = self._next_request_at - loop.time()
         if wait > 0:
@@ -224,6 +250,7 @@ class Brave:
                 self.URL,
                 key=self._api_key,
                 retry_wait_seconds=self._retry_wait_seconds,
+                answered=answered,
                 headers={
                     "X-Subscription-Token": self._api_key.get_secret_value(),
                     "Accept": "application/json",
@@ -273,13 +300,21 @@ async def _ask(
     *,
     key: SecretStr,
     retry_wait_seconds: float,
+    answered: Answered,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    """The provider's JSON answer to one request. Raises `SearchFailed`, quoting the
+    """The provider's JSON answer to one request, each attempt it answered counted in
+    `answered`. Raises `SearchFailed`, quoting the
     provider's error answer with `key` left out."""
     try:
         response = await retries.request(
-            http, method, url, attempts=ATTEMPTS, wait_seconds=retry_wait_seconds, **kwargs
+            http,
+            method,
+            url,
+            attempts=ATTEMPTS,
+            wait_seconds=retry_wait_seconds,
+            answered=answered,
+            **kwargs,
         )
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error

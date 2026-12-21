@@ -3,6 +3,8 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
 
 from job_scout.discovery import domain as discovery
+from job_scout.discovery import runs
+from job_scout.discovery.models import RunKind
 from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
 from job_scout.job_postings.domain import PulledPosting
@@ -176,9 +178,36 @@ class EtlSearches(BaseModel):
     search_hosts: list[str]  # the supported ATSs', in the registry's order
 
 
-class SearchFailure(BaseModel):
+# Names one Search Run: made by the ETL, and the same on every retry of its report, so that a
+# run reported twice counts once
+RunId = Annotated[_Identifier, Field(examples=["0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"])]
+
+
+class SearchRunReport(BaseModel):
+    """A Search Run: one Search, on one search host, through one Search Provider."""
+
+    run_id: RunId
     search_id: int
-    error: NonBlank = Field(examples=["Serper answered 429 Too Many Requests"])
+    host: _Identifier = Field(examples=["job-boards.greenhouse.io"])
+    provider: SearchProvider
+    kind: RunKind  # a Full Sweep, the only kind yet
+    requests: Annotated[int, Field(ge=0)]  # those the provider answered, retries included
+
+    def reported(self) -> runs.Reported:
+        return runs.Reported(
+            run_id=self.run_id,
+            search_id=self.search_id,
+            host=self.host,
+            search_provider=self.provider,
+            kind=self.kind,
+            requests=self.requests,
+        )
+
+
+class SearchFailure(SearchRunReport):
+    """A Search Run that failed, and why."""
+
+    error: Annotated[NonBlank, _Stored] = Field(examples=["Serper answered 429 Too Many Requests"])
 
 
 class SearchResult(BaseModel):
@@ -187,12 +216,9 @@ class SearchResult(BaseModel):
     title: str | None = None
 
 
-class SearchResults(BaseModel):
-    """One Search run's raw results, from one search provider, in its ranking order: every
-    query of the Search, one per search host."""
+class SearchResults(SearchRunReport):
+    """A Search Run's raw results, in the provider's ranking order."""
 
-    search_id: int
-    provider: NonBlank = Field(examples=["serper"])
     results: Annotated[list[SearchResult], Field(max_length=10_000)]
 
     def to_file(self) -> list[discovery.Result]:
@@ -200,7 +226,7 @@ class SearchResults(BaseModel):
 
 
 class SearchResultsFiled(BaseModel):
-    """What the results came to."""
+    """What the results came to: all zeros for a retry of results already filed."""
 
     companies_added: int  # new Watchlist entries
     companies_over_limit: int  # supported boards the day's limit left for a later run

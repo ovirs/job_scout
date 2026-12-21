@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from test_etl_api import ETL, etl_watchlist, report_adapters
 from test_screening_rules import REMOTE_US, STAFF, as_saved, location, saved, title
-from test_searches import ids, report_failure, screen
+from test_searches import ids, report_failure, screen, search_run
 from test_watchlist import WAVE_1, watched, watchlist
 
 from job_scout.config import Settings
@@ -43,19 +43,19 @@ async def submit(
     client: httpx.AsyncClient,
     search_id: int,
     *results: dict[str, Any],
-    provider: str = "serper",
+    **run: Any,
 ) -> httpx.Response:
     return await client.post(
         "/api/etl/searches/results",
-        json={"search_id": search_id, "provider": provider, "results": list(results)},
+        json={**search_run(search_id, **run), "results": list(results)},
         headers=ETL,
     )
 
 
 async def filed(
-    client: httpx.AsyncClient, search_id: int, *results: dict[str, Any], provider: str = "serper"
+    client: httpx.AsyncClient, search_id: int, *results: dict[str, Any], **run: Any
 ) -> dict[str, int]:
-    response = await submit(client, search_id, *results, provider=provider)
+    response = await submit(client, search_id, *results, **run)
     assert response.status_code == 200, response.text
     summary: dict[str, int] = response.json()
     return summary
@@ -155,9 +155,9 @@ async def test_submitting_the_same_results_again_changes_nothing(
     await filed(api, search_id, *results)
     entries_before, leads_before = await watchlist(api), await leads(api)
 
-    retried = await filed(api, search_id, *results)
+    again = await filed(api, search_id, *results)
 
-    assert retried["companies_added"] == 0
+    assert again["companies_added"] == 0
     assert await watchlist(api) == entries_before
     assert await leads(api) == leads_before
 

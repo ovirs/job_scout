@@ -1288,8 +1288,8 @@ export const listSearchesQueryKey = (options?: Options<ListSearchesData>) => cre
  * List Searches
  *
  * The Searches the Screening Rules make now, grouped by Target Title in the rules'
- * order, each with how its last run went, the companies it added to the Watchlist (in all
- * and in the last 7 days) and the Leads it found.
+ * order, each with how it last ran (failed if any of its latest runs did), the companies it
+ * added to the Watchlist (in all and in the last 7 days) and the Leads it found.
  */
 export const listSearchesOptions = (options?: Options<ListSearchesData>) => queryOptions<ListSearchesResponse, DefaultError, ListSearchesResponse, ReturnType<typeof listSearchesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1350,7 +1350,7 @@ export const getDiscoveryOptionsOptions = (options?: Options<GetDiscoveryOptions
  * Save Discovery Options
  *
  * Set the most companies a day's Discovery run adds to the Watchlist, or null for no
- * limit. It applies from the next Search run's results.
+ * limit. It applies from the next Search Run's results.
  */
 export const saveDiscoveryOptionsMutation = (options?: Partial<Options<SaveDiscoveryOptionsData>>): UseMutationOptions<SaveDiscoveryOptionsResponse, SaveDiscoveryOptionsError, Options<SaveDiscoveryOptionsData>> => {
     const mutationOptions: UseMutationOptions<SaveDiscoveryOptionsResponse, SaveDiscoveryOptionsError, Options<SaveDiscoveryOptionsData>> = {
@@ -1504,12 +1504,14 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
 /**
  * Submit Search Results
  *
- * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
+ * Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
  * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
  * broken one gets another try), while the day's limit on companies added allows; a posting
  * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
- * dropped. Records the run as a success. Idempotent on retry. 404 for no such Search.
+ * dropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,
+ * known by its `run_id`, changes nothing.
+ * 404 for no such Search; 422 for a host no known ATS is searched on.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
     const mutationOptions: UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> = {
@@ -1528,9 +1530,10 @@ export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSear
 /**
  * Report Search Failure
  *
- * Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last
- * run. Recorded for a Search the Screening Rules have since dropped too. 404 for no such
- * Search.
+ * Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
+ * found something submits those results after, under the same `run_id`, and is still one
+ * run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
+ * nothing. 404 for no such Search; 422 for a host no known ATS is searched on.
  */
 export const reportSearchFailureMutation = (options?: Partial<Options<ReportSearchFailureData>>): UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> => {
     const mutationOptions: UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> = {
