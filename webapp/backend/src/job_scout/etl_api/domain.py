@@ -51,12 +51,14 @@ async def ingest_snapshot(
 ) -> Ingested:
     """Store every posting of a pulled board (ADR 0002), close those it no longer contains
     when the snapshot allows, and record the pull as a success; the caller commits. New
-    postings are left unscreened. Raises `pulls.NotWatched`, storing nothing. Idempotent:
-    ingested again, the same snapshot changes nothing more."""
+    postings are left unscreened. Raises `pulls.NotWatched`, storing nothing. A retry
+    of a pull already stored changes nothing, so it cannot undo what the user did since."""
     now = datetime.now(UTC)
     entry = await pulls.active_entry(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    if pulls.already_stored(entry, pull_id):
+        return Ingested(stored=Stored(new=0, changed=0, unchanged=0, reopened=0), closed=0)
     before = await job_postings.lock_board(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
-    await pulls.record_success(session, entry, board_name=board_name, now=now)
+    await pulls.record_success(session, entry, pull_id=pull_id, board_name=board_name, now=now)
     open_before = [posting for posting in before if posting.closed_at is None]
     stored = job_postings.store_pulled(
         session,
@@ -72,7 +74,6 @@ async def ingest_snapshot(
     missing = [posting for posting in open_before if posting.ats_posting_id not in contained]
     if not pulls.closes_missing(
         entry,
-        pull_id=pull_id,
         complete=complete,
         empty=not postings,
         open_postings=len(open_before),

@@ -65,7 +65,7 @@ Each pull of a watched board ends in one of two calls, and the Watchlist page sh
 - `POST /api/etl/boards/snapshots`: every posting the pull read, as JSON up to 50 MB, normally gzip-compressed (`Content-Encoding: gzip`). The app stores all of them ([ADR 0002](docs/adr/0002-every-job-posting-is-stored-screening-only-gates-extraction.md)), overwrites those whose title, location or description changed, and reopens closed ones that are back. A `complete` snapshot also closes the open postings it does not contain; when it is empty, a board with 5 or more open postings closes only on the second pull in a row that comes back empty. A successful pull marks the company verified, and the name the board gives (`board_name`) becomes the company's unless you renamed it.
 - `POST /api/etl/boards/outcomes`: a pull that produced no snapshot, and why. `failed` seven pulls in a row marks the company **broken**: it is no longer pulled, and its open postings close. Pasting its URL again, or Discovery finding it again, gives it another try. `rate_limited` is only recorded.
 
-Both refuse (409) a board that is not an active Watchlist entry. Each call names its pull by a `pull_id` the ETL makes and repeats on every retry, so a pull reported twice counts once.
+Both refuse (409) a board that is not an active Watchlist entry. Each call names its pull by a `pull_id` the ETL makes and repeats on every retry, so a retry changes nothing.
 
 To try it by hand, watch `https://jobs.lever.co/acme`, then:
 

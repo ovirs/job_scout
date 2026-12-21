@@ -2645,7 +2645,7 @@
     "/api/etl/boards/snapshots": {
       "post": {
         "summary": "Submit Board Snapshot",
-        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. Idempotent on retry, by its `pull_id`.",
+        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by\nits `pull_id`, changes nothing.",
         "operationId": "submit_board_snapshot",
         "requestBody": {
           "content": {
@@ -2824,7 +2824,7 @@
     "/api/etl/boards/outcomes": {
       "post": {
         "summary": "Report Pull Outcome",
-        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a `failed` one already broken changes\nnothing. Idempotent on retry, by its `pull_id`.",
+        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a `failed` one already broken changes\nnothing. A retry, known by its `pull_id`, changes nothing.",
         "operationId": "report_pull_outcome",
         "requestBody": {
           "content": {
@@ -6280,7 +6280,7 @@
           "closed"
         ],
         "title": "SnapshotIngested",
-        "description": "What a snapshot came to."
+        "description": "What a snapshot came to: all zeros for a retry of one already stored."
       },
       "Step": {
         "type": "string",

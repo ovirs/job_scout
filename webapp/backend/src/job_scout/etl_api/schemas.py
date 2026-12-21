@@ -112,7 +112,7 @@ class BoardSnapshot(BaseModel):
 
 
 class SnapshotIngested(BaseModel):
-    """What a snapshot came to."""
+    """What a snapshot came to: all zeros for a retry of one already stored."""
 
     new: int
     changed: int  # already stored, with another title, location or description

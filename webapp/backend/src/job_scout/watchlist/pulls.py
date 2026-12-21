@@ -2,10 +2,10 @@
 a board's postings close and when a board that keeps failing is given up on.
 
 The ETL retries a call whose answer it did not get, so a report may arrive twice. Each names
-its pull by an id the ETL made, the same on every retry, and a pull counts once toward each
-rule, even when the board was given another try in between.
+its pull by an id the ETL made, the same on every retry, and one that repeats a report already
+recorded changes nothing, whatever the user did in between.
 
-Remembering the last pull each rule counted is enough: a board's pulls run one at a time, so
+Remembering the last pull of each kind is enough: a board's pulls run one at a time, so
 none is retried once a later one has reported.
 """
 
@@ -62,14 +62,25 @@ async def _entry(
     )
 
 
+def already_stored(entry: WatchlistEntry, pull_id: str) -> bool:
+    """Whether the pull's snapshot was stored before, so that this one is a retry."""
+    return entry.last_snapshot_pull_id == pull_id
+
+
 async def record_success(
-    session: AsyncSession, entry: WatchlistEntry, *, board_name: str | None, now: datetime
+    session: AsyncSession,
+    entry: WatchlistEntry,
+    *,
+    pull_id: str,
+    board_name: str | None,
+    now: datetime,
 ) -> None:
-    """The pull produced a snapshot: the entry is verified and its failures forgotten. The
-    board's own name for the company replaces the entry's, on its postings too, unless the
-    user renamed it. The caller commits."""
+    """The pull produced a snapshot, stored by the caller: the entry is verified and its
+    failures forgotten. The board's own name for the company replaces the entry's, on its
+    postings too, unless the user renamed it. The caller commits."""
     entry.last_pull_at = now
     entry.last_pull_status = "ok"
+    entry.last_snapshot_pull_id = pull_id
     entry.last_pull_error = None
     entry.verified = True
     entry.consecutive_failures = 0
@@ -78,7 +89,7 @@ async def record_success(
 
 
 def closes_missing(
-    entry: WatchlistEntry, *, pull_id: str, complete: bool, empty: bool, open_postings: int
+    entry: WatchlistEntry, *, complete: bool, empty: bool, open_postings: int
 ) -> bool:
     """Whether the open postings a snapshot does not contain are closed: only by a complete
     one, and by an empty one of a board with `GUARDED_FROM` or more open only when it is not
@@ -88,9 +99,7 @@ def closes_missing(
         return complete
     if not complete:
         return False
-    if entry.last_empty_pull_id != pull_id:
-        entry.consecutive_empty_snapshots += 1
-        entry.last_empty_pull_id = pull_id
+    entry.consecutive_empty_snapshots += 1
     return (
         open_postings < GUARDED_FROM
         or entry.consecutive_empty_snapshots >= EMPTY_SNAPSHOTS_TO_CLOSE
@@ -115,12 +124,13 @@ async def record_failure(
         return
     if entry is None or entry.status != "active":
         raise NotWatched(ats, ats_board)
+    if pull_id in (entry.last_failed_pull_id, entry.last_snapshot_pull_id):
+        return  # a retry, or a pull whose snapshot was stored though its answer was lost
     entry.last_pull_at = now
     entry.last_pull_status = "failed"
     entry.last_pull_error = error
-    if entry.last_failed_pull_id != pull_id:
-        entry.consecutive_failures += 1
-        entry.last_failed_pull_id = pull_id
+    entry.consecutive_failures += 1
+    entry.last_failed_pull_id = pull_id
     if entry.consecutive_failures >= BROKEN_AFTER:
         entry.status = "broken"
         for posting in await job_postings.lock_board(

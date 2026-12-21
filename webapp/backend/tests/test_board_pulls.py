@@ -390,6 +390,39 @@ async def test_a_failed_pull_between_two_empty_snapshots_neither_counts_nor_rese
     assert (await ingested(api))["closed"] == 5
 
 
+async def test_an_empty_snapshot_retried_after_the_user_closed_a_posting_closes_nothing(
+    api: httpx.AsyncClient,
+) -> None:
+    await ingested(api, *many(5))
+    await ingested(api, pull_id="monday")
+    await close_by_hand(api, "p0")  # under the guard's 5 now
+
+    assert (await ingested(api, pull_id="monday"))["closed"] == 0
+    assert await open_ids(api) == {"p1", "p2", "p3", "p4"}
+
+    assert (await ingested(api, pull_id="tuesday"))["closed"] == 4
+
+
+async def test_a_retried_snapshot_does_not_undo_what_the_user_did_since(
+    api: httpx.AsyncClient,
+) -> None:
+    await ingested(api, *many(2), pull_id="monday")
+    await close_by_hand(api, "p0")
+    before = (await board_postings(api), await entry(api))
+
+    retried = await ingested(api, *many(2), pull_id="monday")
+
+    assert retried == {"new": 0, "changed": 0, "unchanged": 0, "reopened": 0, "closed": 0}
+    assert (await board_postings(api), await entry(api)) == before
+    # The next pull still finds it on the board
+    assert (await ingested(api, *many(2), pull_id="tuesday"))["reopened"] == 1
+
+
+async def close_by_hand(client: httpx.AsyncClient, ats_posting_id: str) -> None:
+    posting = (await board_postings(client))[ats_posting_id]
+    assert (await client.post(f"/api/job-postings/{posting['id']}/close")).status_code == 200
+
+
 async def test_only_open_postings_count_toward_the_guard(api: httpx.AsyncClient) -> None:
     await ingested(api, *many(6))
     await ingested(api, *many(4))  # two closed
@@ -599,6 +632,16 @@ async def test_the_failure_that_broke_a_board_does_not_count_again_after_another
     assert (await entry(api))["status"] == "active"
     await fail(api, 1)
     assert (await entry(api))["status"] == "broken"
+
+
+async def test_a_pull_whose_snapshot_was_stored_cannot_also_fail(api: httpx.AsyncClient) -> None:
+    # The snapshot's answer was lost, so the ETL took the pull for a failed one
+    await ingested(api, pulled("p1"), pull_id="monday")
+    stored = await entry(api)
+
+    assert (await report(api, pull_id="monday")).status_code == 204
+
+    assert await entry(api) == stored
 
 
 async def test_a_pull_that_fails_then_succeeds_when_retried_is_a_success(

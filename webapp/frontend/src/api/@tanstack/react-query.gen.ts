@@ -1355,7 +1355,8 @@ export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => quer
  * contain, except that a board with 5 or more open closes on an empty one only from the
  * second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
  * the board is not an active Watchlist entry. A snapshot without descriptions is refused
- * (422) for now. Idempotent on retry, by its `pull_id`.
+ * (422) for now. A retry, known by
+ * its `pull_id`, changes nothing.
  */
 export const submitBoardSnapshotMutation = (options?: Partial<Options<SubmitBoardSnapshotData>>): UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> => {
     const mutationOptions: UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> = {
@@ -1378,7 +1379,7 @@ export const submitBoardSnapshotMutation = (options?: Partial<Options<SubmitBoar
  * marks the entry broken: it is no longer pulled, and its open postings close.
  * `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
  * not an active Watchlist entry, except that a `failed` one already broken changes
- * nothing. Idempotent on retry, by its `pull_id`.
+ * nothing. A retry, known by its `pull_id`, changes nothing.
  */
 export const reportPullOutcomeMutation = (options?: Partial<Options<ReportPullOutcomeData>>): UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> => {
     const mutationOptions: UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> = {
