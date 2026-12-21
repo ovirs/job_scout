@@ -597,6 +597,7 @@ async def test_the_keys_stay_out_of_the_logs_and_the_tasks_result(
 async def test_with_no_searches_nothing_is_searched(
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
 ) -> None:
+    await support(user, "greenhouse")
     await save_keys(user, serper="serper-key")
     discovered = await discover(etl)
 
