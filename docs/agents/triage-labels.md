@@ -71,3 +71,15 @@ At most one lifecycle label should be active on an issue at a time.
 | `needs-human` | Escalated to human (review deadlock, round cap, ambiguity, CI failure, or safety tripwire) |
 | `awaiting-review` | Legacy `/work-ready` state: draft PR waiting for human review |
 | `approved` | Legacy `/work-ready` state: human approved merge |
+
+## Backlog / intake labels
+
+| Label | Meaning |
+| --- | --- |
+| `idea` | Raw idea or improvement to explore later |
+
+- **Capture:** Apply `--label idea` alone — do not add `needs-triage`, `ready-for-agent`, or autonomy mode labels. A short title and 1–2 sentence body is enough; no acceptance criteria or contract sections are required.
+- **Dispatch & triage:** Never dispatched by autonomous workflows and excluded from `/triage`. Browse with `gh issue list --state open --label idea`.
+- **Graduation:**
+  - **Small idea:** Flesh out acceptance criteria on the same issue, then swap `idea` → `ready-for-agent` (plus a mode label if appropriate).
+  - **Larger idea:** Brainstorm and spec (e.g. `/grill-me` → `/to-spec`), link `.scratch/<slug>/spec.md` in the issue body, remove `idea`, and attach implementation tickets as sub-issues (or convert it into a `wayfinder:map`).
