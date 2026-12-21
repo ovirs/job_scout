@@ -35,6 +35,19 @@ jobs:
       - run: uv run mypy .
       - run: npm ci
         working-directory: webapp/frontend
+      - name: Check generated API client is up to date
+        working-directory: webapp/frontend
+        run: |
+          rm -rf src/api
+          rm -f openapi.json
+          npm run generate-api
+
+          if [ -n "$(git status --porcelain -- openapi.json src/api)" ]; then
+            echo "::error::Run npm run generate-api and commit the result."
+            git status --short -- openapi.json src/api
+            git diff -- openapi.json src/api
+            exit 1
+          fi
       - run: uv run playwright install --with-deps chromium
       - run: uv run pytest
 
