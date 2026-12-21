@@ -258,8 +258,8 @@ async def rerun_unacted(
 ) -> list[Evaluation]:
     """Queue a new Evaluation, with the current user inputs, of every open posting the
     user has not acted on, committed; returns them. A posting whose Evaluation is under
-    way is left to it, and a Pipeline posting that has not screened in is left out (ADR
-    0002)."""
+    way is left to it, unless that one is automatic and still waiting; a Pipeline posting
+    that has not screened in is left out (ADR 0002)."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))

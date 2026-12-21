@@ -59,6 +59,7 @@ const STATUSES: Record<EvaluationRead['status'], string> = {
   running: 'Evaluating',
   done: 'Done',
   failed: 'Not evaluated',
+  skipped: 'Skipped',
 }
 
 /** Shows one quote in the posting; null while the quotes cannot be placed there. */
@@ -93,6 +94,11 @@ export function currentOf(runs: EvaluationRead[]): EvaluationRead | undefined {
   return runs.find((run) => run.status === 'done')
 }
 
+/** The latest of a posting's runs, the latest first; one that was skipped does not count. */
+export function latestOf(runs: EvaluationRead[]): EvaluationRead | undefined {
+  return runs.find((run) => run.status !== 'skipped')
+}
+
 const verdictKey = (verdict: DealBreakerVerdictRead) => `verdict${verdict.deal_breaker_id}`
 const flagKey = (colour: 'red' | 'green', index: number) => `${colour}${index}`
 
@@ -113,7 +119,7 @@ export function EvaluationPanel({
   triaged: boolean
   showQuote: ShowQuote
 }) {
-  const latest = runs.at(0)
+  const latest = latestOf(runs)
 
   return (
     <section className="evaluation panel">

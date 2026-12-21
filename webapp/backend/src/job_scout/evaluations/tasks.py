@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.domain import CheckedResult, Inputs
 from job_scout.evaluations.models import Evaluation
+from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
 from job_scout.llm_runs.domain import Refusal
 
@@ -16,9 +17,11 @@ from job_scout.llm_runs.domain import Refusal
 class EvaluationTask:
     """Judges the posting against the current user inputs and stores the gated result."""
 
-    task_name = "evaluate"
     run_type = Evaluation
     step: Step = "evaluation"
+
+    async def posting(self, session: AsyncSession, run: Evaluation) -> JobPosting | None:
+        return await session.get_one(JobPosting, run.job_posting_id)
 
     async def gather(self, session: AsyncSession, run: Evaluation) -> Inputs | Refusal:
         inputs = await evaluations.gather(session, run)

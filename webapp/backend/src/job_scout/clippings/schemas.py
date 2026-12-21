@@ -8,7 +8,6 @@ from job_scout.clippings.models import Clipping, ClippingStatus
 from job_scout.fields import NonBlank
 from job_scout.job_postings.extraction import ExtractedFields, WorkplaceType
 from job_scout.llm.interface import Provider
-from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.schemas import LlmRunFailureRead, LlmRunStart, model_choice_read
 from job_scout.settings.schemas import ModelChoiceBody
 
@@ -40,7 +39,7 @@ class ClippingExtractionRead(BaseModel):
 class ClippingRead(BaseModel):
     id: int
     status: ClippingStatus
-    stuck: bool  # queued or running for too long: retry it
+    stuck: bool  # its worker died, say, and it will never be read: retry it
     pasted_text: str
     url: str | None
     created_at: datetime
@@ -55,11 +54,11 @@ class ClippingRead(BaseModel):
     job_posting_id: int | None  # the Manual Entry it was confirmed as
 
     @classmethod
-    def of(cls, clipping: Clipping) -> "ClippingRead":
+    def of(cls, clipping: Clipping, *, stuck: bool) -> "ClippingRead":
         return cls(
             id=clipping.id,
             status=clipping.status,
-            stuck=llm_runs.stuck(clipping),
+            stuck=stuck,
             pasted_text=clipping.pasted_text,
             url=clipping.url,
             created_at=clipping.created_at,

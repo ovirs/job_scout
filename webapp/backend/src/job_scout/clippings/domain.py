@@ -78,7 +78,7 @@ async def retry(
     changing nothing, when the choice cannot be used."""
     found = await clipping(session, owner_id=owner_id, clipping_id=clipping_id, for_update=True)
     try:
-        llm_runs.requeue(found)
+        await llm_runs.requeue(session, found)
     except (llm_runs.RunUnderWay, llm_runs.NotRetryable):
         raise WrongStatus(
             "Only a failed Clipping, or one stuck being read, can be retried"

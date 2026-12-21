@@ -19,7 +19,9 @@ async def list_evaluations(
     """Every Evaluation of the posting, the latest first, each with what it was made with."""
     posting = await job_posting_or_404(session, owner, job_posting_id)
     runs = await evaluations.history(session, owner_id=owner, job_posting_id=posting.id)
-    return [EvaluationRead.of(run, posting) for run in runs]
+    return [
+        EvaluationRead.of(run, posting, stuck=await llm_runs.stuck(session, run)) for run in runs
+    ]
 
 
 @router.get("/job-postings/{job_posting_id}/evaluations/current")
@@ -45,7 +47,8 @@ async def rerun_evaluation(
     """Queue a new Evaluation of the posting, with the current user inputs and the model
     choice given, or else the step's default; earlier ones are kept as history. Also the
     retry of one that failed. Refused when that model cannot be used, and while another
-    is under way, unless that one is stuck: it is then failed and replaced."""
+    is under way, unless that one is stuck, or is an automatic one still waiting its turn:
+    it is then replaced."""
     posting = await job_posting_or_404(session, owner, job_posting_id)
     try:
         run = await evaluations.rerun(session, posting)

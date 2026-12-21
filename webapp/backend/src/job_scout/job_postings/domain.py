@@ -92,6 +92,12 @@ def close(posting: JobPosting, *, at: datetime | None = None) -> None:
         posting.closed_at = at or datetime.now(UTC)
 
 
+def published_at(posting: JobPosting) -> datetime:
+    """When the posting was published, as far as is known: when its ATS says, or else when
+    Job Scout first saw it."""
+    return posting.ats_published_at or posting.created_at
+
+
 def reopen(posting: JobPosting) -> None:
     posting.closed_at = None
 

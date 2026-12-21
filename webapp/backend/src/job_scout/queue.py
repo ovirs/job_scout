@@ -1,15 +1,31 @@
 """The background task queue: Procrastinate on the webapp's Postgres.
 
 Request handlers only enqueue tasks and report their status; the worker runs
-them. Each process builds its own task queue from its settings. The LLM runs
-register their tasks with `llm_runs.register`.
+them, as many at once as `Settings.worker_concurrency`, in the order of their `priority`.
+Each process builds its own task queue from its settings. The LLM runs register their
+tasks with `llm_runs.register`.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import procrastinate
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout.config import Settings
 from job_scout.llm.interface import Connect
+
+# A task starts before every waiting one of a lower priority, and among equals in the order
+# they were queued. User-started work has the queue's default priority, the highest used.
+USER_STARTED_PRIORITY = 0
+
+# Automatic work has the priorities below it, down to the lowest Postgres's integer holds:
+# one for each second a posting may have been published at from this time on, for 68 years
+_LOWEST = -(2**31)
+_PUBLISHED_FROM = datetime(2000, 1, 1, tzinfo=UTC)
+
+# A worker whose last heartbeat, sent every 10 seconds, is older than this has died
+_WORKER_DEAD_AFTER = timedelta(seconds=30)
 
 
 def build(settings: Settings) -> procrastinate.App:
@@ -25,3 +41,37 @@ def worker_context(
     """What the worker hands every task, as `JobContext.additional_context`: the database
     sessions, and how to connect to a Provider with a key."""
     return {"sessions": sessions, "connect": connect}
+
+
+def automatic_priority(published_at: datetime | None) -> int:
+    """The priority of automatic work on a posting published then: behind all user-started
+    work, and ahead of automatic work on a posting published a second or more earlier, or on
+    none. The queue's priorities are too few to tell apart times within the same second."""
+    if published_at is None:
+        return _LOWEST
+    seconds = int((published_at - _PUBLISHED_FROM).total_seconds())
+    return min(max(_LOWEST + seconds, _LOWEST), USER_STARTED_PRIORITY - 1)
+
+
+async def holds(session: AsyncSession, task_name: str, run_id: int, queued_at: datetime) -> bool:
+    """Whether the queue still has the task of this run queued then: waiting for a worker,
+    or taken by one that is alive. A task whose worker died never runs again, and one for an
+    earlier queueing of the run leaves it alone."""
+    found = await session.scalar(
+        text(
+            "SELECT EXISTS (SELECT FROM procrastinate_jobs AS job"
+            " LEFT JOIN procrastinate_workers AS worker ON worker.id = job.worker_id"
+            " WHERE job.task_name = :task_name"
+            " AND job.args @> jsonb_build_object('run_id', CAST(:run_id AS bigint))"
+            " AND CAST(job.args->>'queued_at' AS timestamptz) = :queued_at"
+            " AND (job.status = 'todo' OR (job.status = 'doing'"
+            " AND worker.last_heartbeat > now() - :dead_after)))"
+        ),
+        {
+            "task_name": task_name,
+            "run_id": run_id,
+            "queued_at": queued_at,
+            "dead_after": _WORKER_DEAD_AFTER,
+        },
+    )
+    return bool(found)

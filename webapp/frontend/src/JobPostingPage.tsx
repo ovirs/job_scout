@@ -12,7 +12,7 @@ import {
 } from './api/@tanstack/react-query.gen'
 import type { EvaluationRead, EvidenceMatch, JobPostingRead } from './api/types.gen'
 import { Badge } from './Badge'
-import { currentOf, EvaluationPanel, highlightsOf } from './EvaluationPanel'
+import { currentOf, EvaluationPanel, highlightsOf, latestOf } from './EvaluationPanel'
 import { ExtractedFacts, WORKPLACE_TYPES } from './ExtractedFacts'
 import { Highlighted, scrollToQuote } from './Highlighted'
 import { PostingNotes } from './Notes'
@@ -26,7 +26,7 @@ export function JobPostingPage({ id }: { id: number }) {
     ...listEvaluationsOptions({ path }),
     // Poll while the latest Evaluation is under way, and not stuck
     refetchInterval: (query) => {
-      const latest = query.state.data?.at(0)
+      const latest = latestOf(query.state.data ?? [])
       const underWay = latest?.status === 'queued' || latest?.status === 'running'
       return underWay && !latest.stuck ? 1000 : false
     },

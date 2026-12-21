@@ -147,8 +147,8 @@ export const startApplicationMutation = (options?: Partial<Options<StartApplicat
  *
  * Queue a new Evaluation, with the current user inputs, of every open posting not
  * acted on (with no Triage and no live Application); returns them. A posting whose
- * Evaluation is already under way is left to it, and a Pipeline posting that has not
- * screened in is left out.
+ * Evaluation is already under way is left to it, unless that one is automatic and still
+ * waiting its turn; a Pipeline posting that has not screened in is left out.
  */
 export const rerunUnactedEvaluationsMutation = (options?: Partial<Options<RerunUnactedEvaluationsData>>): UseMutationOptions<RerunUnactedEvaluationsResponse, DefaultError, Options<RerunUnactedEvaluationsData>> => {
     const mutationOptions: UseMutationOptions<RerunUnactedEvaluationsResponse, DefaultError, Options<RerunUnactedEvaluationsData>> = {
@@ -401,7 +401,8 @@ export const listEvaluationsOptions = (options: Options<ListEvaluationsData>) =>
  * Queue a new Evaluation of the posting, with the current user inputs and the model
  * choice given, or else the step's default; earlier ones are kept as history. Also the
  * retry of one that failed. Refused when that model cannot be used, and while another
- * is under way, unless that one is stuck: it is then failed and replaced.
+ * is under way, unless that one is stuck, or is an automatic one still waiting its turn:
+ * it is then replaced.
  */
 export const rerunEvaluationMutation = (options?: Partial<Options<RerunEvaluationData>>): UseMutationOptions<RerunEvaluationResponse, RerunEvaluationError, Options<RerunEvaluationData>> => {
     const mutationOptions: UseMutationOptions<RerunEvaluationResponse, RerunEvaluationError, Options<RerunEvaluationData>> = {

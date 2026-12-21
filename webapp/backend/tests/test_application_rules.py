@@ -2,11 +2,12 @@
 it, and the Triage of a posting while it has one."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import get_args
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_applications import edit_posting_text
 from test_evaluations import DESCRIPTION, write_career_profile
 from test_triage import add_posting
@@ -18,6 +19,8 @@ from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
 from job_scout.llm.fake import FakeLlm, FakeModelLister
+from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_runs.models import LlmRun
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.posting_view import domain as posting_view
 from job_scout.posting_view.schemas import JobPostingRead
@@ -279,6 +282,38 @@ async def test_starting_queues_no_evaluation_when_one_is_done_or_under_way(
     assert await evaluation_statuses(client, evaluated) == ["done"]
     assert await evaluation_statuses(client, waiting) == ["queued"]
     assert await queued_tasks() == ["evaluate"]
+
+
+async def test_starting_while_the_evaluation_finishes_queues_no_other(
+    runtime: Runtime,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await write_career_profile(client)
+    posting_id = await add_posting(client, fake_llm, run_queued_tasks, "Finishing", evaluate=False)
+    found_running, finished = asyncio.Event(), asyncio.Event()
+    clear_the_way = llm_runs.clear_the_way
+    starting: list[asyncio.Task[Application]] = []
+
+    async def clear_the_way_once_it_finished(session: AsyncSession, runs: Sequence[LlmRun]) -> None:
+        found_running.set()
+        await finished.wait()
+        await clear_the_way(session, runs)
+
+    async def start_meanwhile(_: object) -> None:
+        starting.append(asyncio.create_task(start(runtime, posting_id)))
+        await found_running.wait()
+
+    monkeypatch.setattr(llm_runs, "clear_the_way", clear_the_way_once_it_finished)
+    fake_llm.evaluation.while_answering(start_meanwhile)
+
+    await run_queued_tasks()
+    finished.set()
+    await starting[0]
+
+    assert await evaluation_statuses(client, posting_id) == ["done"]
 
 
 async def test_starting_replaces_a_stuck_evaluation(

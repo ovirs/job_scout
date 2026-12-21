@@ -70,8 +70,8 @@ export const startApplication = <ThrowOnError extends boolean = false>(options: 
  *
  * Queue a new Evaluation, with the current user inputs, of every open posting not
  * acted on (with no Triage and no live Application); returns them. A posting whose
- * Evaluation is already under way is left to it, and a Pipeline posting that has not
- * screened in is left out.
+ * Evaluation is already under way is left to it, unless that one is automatic and still
+ * waiting its turn; a Pipeline posting that has not screened in is left out.
  */
 export const rerunUnactedEvaluations = <ThrowOnError extends boolean = false>(options?: Options<RerunUnactedEvaluationsData, ThrowOnError>): RequestResult<RerunUnactedEvaluationsResponses, unknown, ThrowOnError> => (options?.client ?? client).post<RerunUnactedEvaluationsResponses, unknown, ThrowOnError>({ url: '/api/evaluations/rerun-unacted', ...options });
 
@@ -184,7 +184,8 @@ export const listEvaluations = <ThrowOnError extends boolean = false>(options: O
  * Queue a new Evaluation of the posting, with the current user inputs and the model
  * choice given, or else the step's default; earlier ones are kept as history. Also the
  * retry of one that failed. Refused when that model cannot be used, and while another
- * is under way, unless that one is stuck: it is then failed and replaced.
+ * is under way, unless that one is stuck, or is an automatic one still waiting its turn:
+ * it is then replaced.
  */
 export const rerunEvaluation = <ThrowOnError extends boolean = false>(options: Options<RerunEvaluationData, ThrowOnError>): RequestResult<RerunEvaluationResponses, RerunEvaluationErrors, ThrowOnError> => (options.client ?? client).post<RerunEvaluationResponses, RerunEvaluationErrors, ThrowOnError>({
     url: '/api/job-postings/{job_posting_id}/evaluations',

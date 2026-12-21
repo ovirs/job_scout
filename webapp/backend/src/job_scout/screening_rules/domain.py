@@ -189,7 +189,7 @@ async def write_search_words_again(
     if entry.search_words is not None:
         raise HasSearchWords
     latest = (await latest_runs(session, [acceptable_location_id])).get(acceptable_location_id)
-    llm_runs.clear_the_way([] if latest is None else [latest])
+    await llm_runs.clear_the_way(session, [] if latest is None else [latest])
     run = LocationSearchWordsRun(
         owner_id=owner_id,
         acceptable_location_id=acceptable_location_id,

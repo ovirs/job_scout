@@ -130,6 +130,8 @@ class LocationSearchWordsRun(Base, LlmRun):
     __tablename__ = "location_search_words_runs"
     __table_args__ = (failure_complete(),)
 
+    task_name = "write_location_search_words"
+
     acceptable_location_id: Mapped[int] = mapped_column(
         ForeignKey("acceptable_locations.id"), index=True
     )

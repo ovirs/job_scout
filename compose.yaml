@@ -7,6 +7,7 @@ x-backend: &backend
   environment:
     DATABASE_URL: postgresql://${POSTGRES_USER:-job_scout}:${POSTGRES_PASSWORD:-job_scout}@db:5432/${POSTGRES_DB:-job_scout}
     LLM_RETRY_WAIT_SECONDS: ${LLM_RETRY_WAIT_SECONDS:-30}
+    WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
     # The credential the ETL presents to the API's ETL-facing endpoints; Airflow gets the same
     ETL_SERVICE_TOKEN: ${ETL_SERVICE_TOKEN:-job-scout-etl-local}
   depends_on:
