@@ -117,7 +117,7 @@ class Serper:
     async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
         """The results in the same order, each Google redirect replaced with the link it leads
         to. Raises `SearchFailed` when there are redirects and none resolves."""
-        redirects = {r.url for r in results if google_redirects.is_redirect(r.url)}
+        redirects = dict.fromkeys(r.url for r in results if google_redirects.is_redirect(r.url))
         if not redirects:
             return results
         resolved = await google_redirects.resolve(

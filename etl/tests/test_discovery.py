@@ -760,6 +760,7 @@ async def test_google_redirects_are_replaced_with_the_links_they_lead_to(
         (httpx2.ReadTimeout("Timed out"), "Google could not be reached: ReadTimeout"),
         (httpx2.Response(302), "Google did not give the real link"),
         (leads_to("https://[acme"), "Google did not give the real link"),
+        (leads_to("https://acme.com:bad/jobs/1"), "Google did not give the real link"),
         (leads_to("/goto?url=again"), "Google did not give the real link"),
         # What Google answers when it takes the ETL for a robot
         (
@@ -774,6 +775,7 @@ async def test_google_redirects_are_replaced_with_the_links_they_lead_to(
         "timeout",
         "no-location",
         "malformed-location",
+        "malformed-port",
         "relative-location",
         "robot-check",
     ],
@@ -845,6 +847,32 @@ async def test_a_malformed_redirect_is_left_out_and_a_malformed_real_link_change
     assert [r["url"] for r in run["results"]] == ["https://[acme", workday(2)["url"]]
     assert list(await leads(user)) == [workday(2)["url"]]
     assert "Left out 1 of 2 Google redirects" in caplog.text
+    assert await last_runs(user) == {"remote": ("ok", None)}
+
+
+async def test_a_redirect_that_cannot_be_encoded_is_left_out(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    google: FakeGoogle,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    google.answer("good", leads_to(workday(1)["url"]))
+    # Half of a surrogate pair, which JSON can escape but no URL can hold
+    links = [goto("half\ud800"), goto("good")]
+    body = json.dumps({"organic": [{"title": "Job", "link": link} for link in links]})
+    serper.answer_next(
+        query("remote", "myworkdayjobs.com"), httpx2.Response(200, content=body.encode())
+    )
+
+    with caplog.at_level(logging.WARNING):
+        await discover(with_keys(etl, serper="serper-key"))
+
+    (run,) = submitted(etl)
+    assert [r["url"] for r in run["results"]] == [workday(1)["url"]]
+    assert "Left out 1 of 2 Google redirects" in caplog.text
+    assert "malformed link (1)" in caplog.text
     assert await last_runs(user) == {"remote": ("ok", None)}
 
 

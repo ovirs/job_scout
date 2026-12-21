@@ -87,7 +87,7 @@ async def _target(http: httpx2.AsyncClient, redirect: str, retry_wait_seconds: f
             timeout=_TIMEOUT,
             follow_redirects=False,
         )
-    except httpx2.InvalidURL as error:
+    except (httpx2.InvalidURL, UnicodeError) as error:
         raise _Unresolved("malformed link") from error
     except httpx2.RequestError as error:
         raise _Unresolved(f"Google could not be reached: {type(error).__name__}") from error
@@ -104,6 +104,7 @@ def _is_real_link(location: str) -> bool:
     a page of its own instead."""
     try:
         parts = urlsplit(location)
+        _ = parts.port  # raises when the port is not one
     except ValueError:
         return False
     host = parts.hostname or ""
