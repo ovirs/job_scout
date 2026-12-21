@@ -2,6 +2,7 @@
 search word), handed to the ETL with the search hosts of the supported ATSs, and shown with
 the ATSs searched and how their last run went."""
 
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -36,9 +37,29 @@ async def ids(client: httpx.AsyncClient) -> dict[tuple[str, str], int]:
     return {(s["target_title"], s["location_word"]): s["id"] for s in response.json()["searches"]}
 
 
-async def report_failure(client: httpx.AsyncClient, search_id: int, error: str) -> httpx.Response:
+GREENHOUSE = "job-boards.greenhouse.io"
+
+
+def search_run(search_id: int, **changed: Any) -> dict[str, Any]:
+    """A Search Run, as the ETL reports it: a new one each time, unless given its `run_id`."""
+    return {
+        "run_id": str(uuid.uuid4()),
+        "search_id": search_id,
+        "host": GREENHOUSE,
+        "provider": "serper",
+        "kind": "full",
+        "requests": 1,
+        **changed,
+    }
+
+
+async def report_failure(
+    client: httpx.AsyncClient, search_id: int, error: str, **run: Any
+) -> httpx.Response:
     return await client.post(
-        "/api/etl/searches/failures", json={"search_id": search_id, "error": error}, headers=ETL
+        "/api/etl/searches/failures",
+        json={**search_run(search_id, **run), "error": error},
+        headers=ETL,
     )
 
 
@@ -245,7 +266,7 @@ async def test_a_failed_run_is_shown_on_the_searches_screen_with_its_error(
     assert response.status_code == 204
     failed, never_run = (await screen(client))[0]["searches"]
     assert failed["last_run_status"] == "failed"
-    assert failed["last_run_error"] == "Serper answered 429"
+    assert failed["last_run_error"] == "Serper answered 429 (on job-boards.greenhouse.io)"
     assert failed["last_run_at"] is not None
     assert never_run["last_run_status"] is None
 
@@ -254,12 +275,15 @@ async def test_a_failure_report_is_idempotent_on_retry(client: httpx.AsyncClient
     await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
     (search_id,) = (await ids(client)).values()
 
-    first = await report_failure(client, search_id, "Timed out")
-    retried = await report_failure(client, search_id, "Timed out")
+    first = await report_failure(client, search_id, "Timed out", run_id="one")
+    retried = await report_failure(client, search_id, "Timed out", run_id="one")
 
     assert first.status_code == retried.status_code == 204
     (search,) = (await screen(client))[0]["searches"]
-    assert (search["last_run_status"], search["last_run_error"]) == ("failed", "Timed out")
+    assert (search["last_run_status"], search["last_run_error"]) == (
+        "failed",
+        "Timed out (on job-boards.greenhouse.io)",
+    )
 
 
 async def test_a_failure_of_a_search_the_rules_dropped_is_still_accepted(
@@ -278,9 +302,7 @@ async def test_a_failure_of_a_search_the_rules_dropped_is_still_accepted(
 
 async def test_a_failure_of_no_such_search_is_refused(client: httpx.AsyncClient) -> None:
     unknown = await report_failure(client, 12345, "Timed out")
-    blank = await client.post(
-        "/api/etl/searches/failures", json={"search_id": 1, "error": "  "}, headers=ETL
-    )
+    blank = await report_failure(client, 1, "  ")
 
     assert unknown.status_code == 404
     assert blank.status_code == 422

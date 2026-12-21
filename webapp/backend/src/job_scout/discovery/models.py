@@ -1,11 +1,19 @@
 import uuid
+from datetime import date, datetime
+from typing import Literal
 
+from sqlalchemy import ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
+from job_scout.search_providers.models import SearchProvider
+from job_scout.searches.models import RunStatus
 
 # How many companies a day's Discovery run adds to the Watchlist, unless the owner says
 DEFAULT_LIMIT_COMPANIES_PER_RUN = 50
+
+# A Full Sweep, the only kind there is until Fresh Runs exist
+RunKind = Literal["full"]
 
 
 class DiscoveryOptions(Base):
@@ -18,3 +26,39 @@ class DiscoveryOptions(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
     # The most companies a day's run adds to the Watchlist; None for no limit
     limit_companies_per_run: Mapped[int | None]
+
+
+class SearchRun(Base):
+    """One Search run on one search host through one Search Provider, as the ETL reported it.
+    Kept when its Search is soft-deleted."""
+
+    __tablename__ = "search_runs"
+    __table_args__ = (UniqueConstraint("owner_id", "run_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    run_id: Mapped[str]  # made by the ETL, the same on every retry of a report
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"), index=True)
+    host: Mapped[str]
+    search_provider: Mapped[SearchProvider] = mapped_column(String)
+    kind: Mapped[RunKind] = mapped_column(String)
+    ran_at: Mapped[datetime] = mapped_column(server_default=func.now())  # when first reported
+    requests: Mapped[int]  # those the Search Provider answered, retries included
+    results: Mapped[int] = mapped_column(default=0)  # as submitted, whatever became of them
+    companies_added: Mapped[int] = mapped_column(default=0)
+    companies_over_limit: Mapped[int] = mapped_column(default=0)  # left out by the day's limit
+    status: Mapped[RunStatus] = mapped_column(String)
+    error: Mapped[str | None]  # why it failed, when it did
+
+
+class FirstRun(Base):
+    """An ATS's First Run, from when Discovery first searched it. `ended_on` is the UTC day
+    that ended it, the last one it covers; None while it goes on."""
+
+    __tablename__ = "first_runs"
+    __table_args__ = (UniqueConstraint("owner_id", "ats"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    ats: Mapped[str]
+    ended_on: Mapped[date | None]

@@ -113,11 +113,17 @@ async def held(
 
 
 async def add_discovered(
-    session: AsyncSession, *, owner_id: uuid.UUID, board: ats_registry.Board, search_id: int
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    board: ats_registry.Board,
+    search_id: int,
+    search_run_id: int,
+    in_first_run: bool,
 ) -> bool:
-    """Add the board a Search found, unverified until its first pull, named from its slug;
-    whether it was added, which it is not when the Watchlist already holds it. The caller
-    commits."""
+    """Add the board a Search Run found, unverified until its first pull, named from its
+    slug, and whether that was in its ATS's First Run; whether it was added, which it is not
+    when the Watchlist already holds it. The caller commits."""
     now = datetime.now(UTC)
     added = await session.scalar(
         insert(WatchlistEntry)
@@ -131,6 +137,8 @@ async def add_discovered(
             added_at=now,
             discovered_by_search_id=search_id,
             discovered_at=now,
+            discovered_by_search_run_id=search_run_id,
+            in_first_run=in_first_run,
             verified=False,
             status="active",
         )

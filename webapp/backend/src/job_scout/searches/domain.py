@@ -6,8 +6,7 @@ which adds a Search for each new one and soft-deletes those it no longer makes. 
 matched ignoring case, as search engines do, so one differing only in case is the same
 Search, spelt the new way.
 
-The ETL reports how each run went: a failure, or its results, which Discovery files into
-the Watchlist and Leads; either is recorded here as the Search's last run.
+Its Search Runs are recorded by Discovery, which files what they find.
 """
 
 import uuid
@@ -17,7 +16,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_scout.searches.models import RunStatus, Search
+from job_scout.searches.models import Search
 
 
 class NoSuchSearch(Exception):
@@ -75,34 +74,10 @@ async def active(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Search]:
     return list(found)
 
 
-async def record_failure(
-    session: AsyncSession, *, owner_id: uuid.UUID, search_id: int, error: str
-) -> Search:
-    """Record that the Search's last run failed, and why; the caller commits. Recorded for a
-    removed Search too, since a run may end after the rules dropped it. Raises
-    `NoSuchSearch`."""
-    return await _record_run(session, owner_id, search_id, "failed", error)
-
-
-async def record_success(session: AsyncSession, *, owner_id: uuid.UUID, search_id: int) -> Search:
-    """Record that the Search's last run went fine; the caller commits. Recorded for a
-    removed Search too. Raises `NoSuchSearch`."""
-    return await _record_run(session, owner_id, search_id, "ok", None)
-
-
-async def _record_run(
-    session: AsyncSession,
-    owner_id: uuid.UUID,
-    search_id: int,
-    status: RunStatus,
-    error: str | None,
-) -> Search:
-    search = await session.scalar(
-        select(Search).where(Search.id == search_id, Search.owner_id == owner_id)
+async def require(session: AsyncSession, *, owner_id: uuid.UUID, search_id: int) -> None:
+    """Raise `NoSuchSearch` unless the Search is the owner's, removed or not."""
+    found = await session.scalar(
+        select(Search.id).where(Search.id == search_id, Search.owner_id == owner_id)
     )
-    if search is None:
+    if found is None:
         raise NoSuchSearch
-    search.last_run_at = datetime.now(UTC)
-    search.last_run_status = status
-    search.last_run_error = error
-    return search

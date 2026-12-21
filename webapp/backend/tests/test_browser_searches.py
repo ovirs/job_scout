@@ -9,7 +9,7 @@ import pytest
 from conftest import set_up_defaults, set_up_provider
 from playwright.async_api import Page, expect
 from test_etl_api import ETL, report_adapters
-from test_searches import ids, report_failure
+from test_searches import ids, report_failure, search_run
 
 from job_scout.llm.fake import FakeLlm
 from job_scout.screening_rules.search_words import LocationSearchWords
@@ -60,7 +60,7 @@ async def test_saved_screening_rules_make_searches_shown_by_target_title(
     await page.reload()
 
     await expect(remote).to_contain_text("Failed")
-    await expect(remote).to_contain_text("Serper answered 429")
+    await expect(remote).to_contain_text("Serper answered 429 (on job-boards.greenhouse.io)")
     await expect(remote).to_contain_text("Last run")
 
     async with httpx.AsyncClient(base_url=api_url) as client:
@@ -68,8 +68,7 @@ async def test_saved_screening_rules_make_searches_shown_by_target_title(
         filed = await client.post(
             "/api/etl/searches/results",
             json={
-                "search_id": search_id,
-                "provider": "serper",
+                **search_run(search_id),
                 "results": [
                     {"url": "https://job-boards.greenhouse.io/acme/jobs/1", "title": None},
                     {"url": "https://apply.workable.com/initech/j/A1B2C3/", "title": "Data"},

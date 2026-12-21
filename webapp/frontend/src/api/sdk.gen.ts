@@ -651,8 +651,8 @@ export const renameWatchlistEntry = <ThrowOnError extends boolean = false>(optio
  * List Searches
  *
  * The Searches the Screening Rules make now, grouped by Target Title in the rules'
- * order, each with how its last run went, the companies it added to the Watchlist (in all
- * and in the last 7 days) and the Leads it found.
+ * order, each with how it last ran (failed if any of its latest runs did), the companies it
+ * added to the Watchlist (in all and in the last 7 days) and the Leads it found.
  */
 export const listSearches = <ThrowOnError extends boolean = false>(options?: Options<ListSearchesData, ThrowOnError>): RequestResult<ListSearchesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSearchesResponses, unknown, ThrowOnError>({ url: '/api/searches', ...options });
 
@@ -676,7 +676,7 @@ export const getDiscoveryOptions = <ThrowOnError extends boolean = false>(option
  * Save Discovery Options
  *
  * Set the most companies a day's Discovery run adds to the Watchlist, or null for no
- * limit. It applies from the next Search run's results.
+ * limit. It applies from the next Search Run's results.
  */
 export const saveDiscoveryOptions = <ThrowOnError extends boolean = false>(options: Options<SaveDiscoveryOptionsData, ThrowOnError>): RequestResult<SaveDiscoveryOptionsResponses, SaveDiscoveryOptionsErrors, ThrowOnError> => (options.client ?? client).put<SaveDiscoveryOptionsResponses, SaveDiscoveryOptionsErrors, ThrowOnError>({
     url: '/api/settings/discovery',
@@ -782,12 +782,13 @@ export const etlSearches = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Submit Search Results
  *
- * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
+ * Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
  * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
  * broken one gets another try), while the day's limit on companies added allows; a posting
  * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
- * dropped. Records the run as a success. Idempotent on retry. 404 for no such Search.
+ * dropped. Records the run, as a success. A retry, known by its `run_id`, changes nothing.
+ * 404 for no such Search; 422 for a host no known ATS is searched on.
  */
 export const submitSearchResults = <ThrowOnError extends boolean = false>(options: Options<SubmitSearchResultsData, ThrowOnError>): RequestResult<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError> => (options.client ?? client).post<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -802,9 +803,10 @@ export const submitSearchResults = <ThrowOnError extends boolean = false>(option
 /**
  * Report Search Failure
  *
- * Endpoint 6: a Search's run failed, and why; the Searches screen shows it as its last
- * run. Recorded for a Search the Screening Rules have since dropped too. 404 for no such
- * Search.
+ * Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
+ * found something submits those results first, under the same `run_id`, and is still one
+ * run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
+ * nothing. 404 for no such Search; 422 for a host no known ATS is searched on.
  */
 export const reportSearchFailure = <ThrowOnError extends boolean = false>(options: Options<ReportSearchFailureData, ThrowOnError>): RequestResult<ReportSearchFailureResponses, ReportSearchFailureErrors, ThrowOnError> => (options.client ?? client).post<ReportSearchFailureResponses, ReportSearchFailureErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

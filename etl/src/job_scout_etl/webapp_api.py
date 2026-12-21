@@ -10,8 +10,8 @@ such as a 501) is not retried.
 
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import asdict, dataclass
+from typing import Any, Literal
 
 import httpx2
 from pydantic import SecretStr
@@ -54,6 +54,19 @@ class Searches:
     search_providers: list[SearchProviderKey]
     searches: list[Search]
     search_hosts: list[str]  # the supported ATSs'; empty while there is none
+
+
+@dataclass(frozen=True)
+class SearchRun:
+    """One Search, run on one search host through one search provider, as the webapp records
+    it."""
+
+    run_id: str  # the same on every report of the run, so that it is counted once
+    search_id: int
+    host: str
+    provider: str
+    kind: Literal["full"]  # no limit on how old a page may be, the only kind yet
+    requests: int  # those the provider answered, retries included
 
 
 class WebappApi:
@@ -101,26 +114,22 @@ class WebappApi:
             search_hosts=list(answer["search_hosts"]),
         )
 
-    async def submit_search_results(
-        self, search_id: int, provider: str, results: Sequence[SearchResult]
-    ) -> None:
-        """Endpoint 5: one Search run's raw results from one search provider, in its ranking
-        order. The webapp files them, and records the run as a success."""
+    async def submit_search_results(self, run: SearchRun, results: Sequence[SearchResult]) -> None:
+        """Endpoint 5: a Search Run's raw results, in the provider's ranking order. The webapp
+        files them, and records the run as a success."""
         await self._call(
             "POST",
             "/api/etl/searches/results",
             json={
-                "search_id": search_id,
-                "provider": provider,
+                **asdict(run),
                 "results": [{"url": r.url, "title": r.title} for r in results],
             },
         )
 
-    async def report_search_failure(self, search_id: int, error: str) -> None:
-        """Endpoint 6: a Search's run failed, and why."""
-        await self._call(
-            "POST", "/api/etl/searches/failures", json={"search_id": search_id, "error": error}
-        )
+    async def report_search_failure(self, run: SearchRun, error: str) -> None:
+        """Endpoint 6: a Search Run failed, and why. One that had found something submits its
+        results first."""
+        await self._call("POST", "/api/etl/searches/failures", json={**asdict(run), "error": error})
 
     async def _call(self, method: str, path: str, *, json: object = None) -> Any:
         response = await retries.request(

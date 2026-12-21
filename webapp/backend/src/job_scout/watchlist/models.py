@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import ForeignKey, String, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -38,6 +38,12 @@ class WatchlistEntry(Base):
         ForeignKey("searches.id"), index=True
     )
     discovered_at: Mapped[datetime | None]
+    # The Search Run that found it first; none for one found before runs were recorded
+    discovered_by_search_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("search_runs.id"), index=True
+    )
+    # Whether Discovery found it during its ATS's First Run
+    in_first_run: Mapped[bool] = mapped_column(default=False, server_default=false())
     verified: Mapped[bool] = mapped_column(default=False)  # once a pull has succeeded
     status: Mapped[Status] = mapped_column(String, default="active")
     # How the last pull went; null before the first

@@ -26,6 +26,7 @@ from pydantic import SecretStr
 
 from job_scout_etl import google_redirects, retries, unstorable
 from job_scout_etl.config import EtlSettings
+from job_scout_etl.retries import Answered
 
 log = logging.getLogger(__name__)
 
@@ -73,9 +74,12 @@ class SearchProvider(Protocol):
     # The provider's name, as the webapp reads it with each run's results
     name: str
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         """The results, in ranking order, for pages on `site` (and its subdomains) holding
-        each of `phrases` exactly. Raises `SearchFailed`."""
+        each of `phrases` exactly. Counts in `answered` the requests the provider answered,
+        retries included, whether the query fails or not. Raises `SearchFailed`."""
         ...
 
 
@@ -105,15 +109,17 @@ class Serper:
         self._api_key = api_key
         self._retry_wait_seconds = retry_wait_seconds
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
         for page in range(1, self.PAGES + 1):
-            organic = await self._page(q, page)
+            organic = await self._page(q, page, answered)
             if page == 1 and not organic:
                 # Serper now and then answers a first page with nothing; asked again, it
                 # answers it properly
-                organic = await self._page(q, page)
+                organic = await self._page(q, page, answered)
             for item in organic:
                 url = _url(item, "link", "Serper")
                 if url is not None:
@@ -153,7 +159,7 @@ class Serper:
             )
         return real
 
-    async def _page(self, q: str, page: int) -> list[dict[str, Any]]:
+    async def _page(self, q: str, page: int, answered: Answered) -> list[dict[str, Any]]:
         answer = await _ask(
             "Serper",
             self._http,
@@ -161,6 +167,7 @@ class Serper:
             self.URL,
             key=self._api_key,
             retry_wait_seconds=self._retry_wait_seconds,
+            answered=answered,
             headers={"X-API-KEY": self._api_key.get_secret_value()},
             json={"q": q, "num": self.PAGE_SIZE, "page": page},
         )
@@ -194,11 +201,13 @@ class Brave:
         self._interval = request_interval_seconds
         self._next_request_at = 0.0
 
-    async def search(self, phrases: Sequence[str], site: str) -> list[SearchResult]:
+    async def search(
+        self, phrases: Sequence[str], site: str, answered: Answered
+    ) -> list[SearchResult]:
         q = site_query(phrases, site)
         results: list[SearchResult] = []
         for offset in range(self.PAGES):
-            answer = await self._page(q, offset)
+            answer = await self._page(q, offset, answered)
             found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
             for item in found:
                 url = _url(item, "url", "Brave")
@@ -211,7 +220,7 @@ class Brave:
                 break  # the last page
         return results
 
-    async def _page(self, q: str, offset: int) -> dict[str, Any]:
+    async def _page(self, q: str, offset: int, answered: Answered) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         wait = self._next_request_at - loop.time()
         if wait > 0:
@@ -224,6 +233,7 @@ class Brave:
                 self.URL,
                 key=self._api_key,
                 retry_wait_seconds=self._retry_wait_seconds,
+                answered=answered,
                 headers={
                     "X-Subscription-Token": self._api_key.get_secret_value(),
                     "Accept": "application/json",
@@ -273,13 +283,21 @@ async def _ask(
     *,
     key: SecretStr,
     retry_wait_seconds: float,
+    answered: Answered,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    """The provider's JSON answer to one request. Raises `SearchFailed`, quoting the
+    """The provider's JSON answer to one request, each attempt it answered counted in
+    `answered`. Raises `SearchFailed`, quoting the
     provider's error answer with `key` left out."""
     try:
         response = await retries.request(
-            http, method, url, attempts=ATTEMPTS, wait_seconds=retry_wait_seconds, **kwargs
+            http,
+            method,
+            url,
+            attempts=ATTEMPTS,
+            wait_seconds=retry_wait_seconds,
+            answered=answered,
+            **kwargs,
         )
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error

@@ -5,15 +5,17 @@ from pydantic import BaseModel, Field
 
 from job_scout.ats_registry.registry import KnownAts
 from job_scout.discovery.domain import SearchYield
+from job_scout.discovery.runs import LastRun
 from job_scout.searches.models import RunStatus, Search
 
 
 class SearchRead(BaseModel):
     id: int
     location_word: str
+    # Its latest run on each host and Search Provider, taken together
     last_run_at: datetime | None  # null until it first runs
-    last_run_status: RunStatus | None
-    last_run_error: str | None  # why the last run failed, when it did
+    last_run_status: RunStatus | None  # failed if any of them did
+    last_run_error: str | None  # why each that failed did, and on which host
     # Watchlist entries it added, whatever became of them since: in all, and in the last
     # 7 days
     companies_added: int
@@ -21,13 +23,13 @@ class SearchRead(BaseModel):
     leads_found: int  # Leads it found first
 
     @classmethod
-    def of(cls, search: Search, found: SearchYield) -> "SearchRead":
+    def of(cls, search: Search, last_run: LastRun, found: SearchYield) -> "SearchRead":
         return cls(
             id=search.id,
             location_word=search.location_word,
-            last_run_at=search.last_run_at,
-            last_run_status=search.last_run_status,
-            last_run_error=search.last_run_error,
+            last_run_at=last_run.at,
+            last_run_status=last_run.status,
+            last_run_error=last_run.error,
             companies_added=found.companies_added,
             companies_added_last_7_days=found.companies_added_recently,
             leads_found=found.leads_found,
@@ -42,7 +44,10 @@ class SearchGroupRead(BaseModel):
 
     @classmethod
     def grouped(
-        cls, searches: list[Search], yields: dict[int, SearchYield]
+        cls,
+        searches: list[Search],
+        last_runs: dict[int, LastRun],
+        yields: dict[int, SearchYield],
     ) -> list["SearchGroupRead"]:
         """The Searches grouped by Target Title, in the order each title first comes."""
         groups: dict[str, list[Search]] = {}
@@ -51,7 +56,10 @@ class SearchGroupRead(BaseModel):
         return [
             cls(
                 target_title=title,
-                searches=[SearchRead.of(search, yields[search.id]) for search in members],
+                searches=[
+                    SearchRead.of(search, last_runs[search.id], yields[search.id])
+                    for search in members
+                ],
             )
             for title, members in groups.items()
         ]

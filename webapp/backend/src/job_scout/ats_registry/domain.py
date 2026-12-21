@@ -102,6 +102,19 @@ class UnknownAts(Exception):
         super().__init__(f"Not a known ATS: {', '.join(names)}")
 
 
+class UnknownSearchHost(Exception):
+    def __init__(self, host: str) -> None:
+        super().__init__(f"Not a known ATS's search host: {host}")
+
+
+def on_search_host(host: str) -> KnownAts:
+    """The ATS Discovery searches on `host`. Raises `UnknownSearchHost`."""
+    for ats in KNOWN_ATS:
+        if host in ats.search_hosts:
+            return ats
+    raise UnknownSearchHost(host)
+
+
 async def record_report(session: AsyncSession, adapters: list[str]) -> frozenset[str]:
     """Replace the supported ATSs with those the report names, and return them; the caller
     commits. Refused, changing nothing, when it names an ATS the registry does not know."""

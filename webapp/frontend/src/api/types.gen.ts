@@ -1444,12 +1444,31 @@ export type ScreeningRulesSave = {
 
 /**
  * SearchFailure
+ *
+ * A Search Run that failed, and why.
  */
 export type SearchFailure = {
+    /**
+     * Run Id
+     */
+    run_id: string;
     /**
      * Search Id
      */
     search_id: number;
+    /**
+     * Host
+     */
+    host: string;
+    provider: SearchProvider;
+    /**
+     * Kind
+     */
+    kind: 'full';
+    /**
+     * Requests
+     */
+    requests: number;
     /**
      * Error
      */
@@ -1543,18 +1562,30 @@ export type SearchResult = {
 /**
  * SearchResults
  *
- * One Search run's raw results, from one search provider, in its ranking order: every
- * query of the Search, one per search host.
+ * A Search Run's raw results, in the provider's ranking order.
  */
 export type SearchResults = {
+    /**
+     * Run Id
+     */
+    run_id: string;
     /**
      * Search Id
      */
     search_id: number;
     /**
-     * Provider
+     * Host
      */
-    provider: string;
+    host: string;
+    provider: SearchProvider;
+    /**
+     * Kind
+     */
+    kind: 'full';
+    /**
+     * Requests
+     */
+    requests: number;
     /**
      * Results
      */
@@ -1564,7 +1595,7 @@ export type SearchResults = {
 /**
  * SearchResultsFiled
  *
- * What the results came to.
+ * What the results came to: all zeros for a retry of a run already recorded.
  */
 export type SearchResultsFiled = {
     /**

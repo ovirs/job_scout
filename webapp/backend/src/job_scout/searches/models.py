@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
 
-# How a Search's last run ended: its results submitted, or a failure reported
+# How a run of a Search ended: its results submitted, or a failure reported
 RunStatus = Literal["ok", "failed"]
 
 
@@ -30,7 +30,8 @@ class Search(Base):
     position: Mapped[int]  # its place in the order the Screening Rules make it, from 0
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     deleted_at: Mapped[datetime | None]
-    # None until it first runs
+    # How it last ran before its Search Runs were recorded, None if it had not: no longer
+    # written, and read only while no Search Run is recorded for it
     last_run_at: Mapped[datetime | None]
     last_run_status: Mapped[RunStatus | None] = mapped_column(String)
-    last_run_error: Mapped[str | None]  # why the last run failed, when it did
+    last_run_error: Mapped[str | None]
