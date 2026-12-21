@@ -2575,6 +2575,29 @@
         }
       }
     },
+    "/api/searches/atss": {
+      "get": {
+        "summary": "List Searched Atss",
+        "description": "The ATSs Discovery runs the Searches on: the supported ones, those the ETL's latest\nreport has an adapter for. Empty while there is none, when Discovery makes no searches.",
+        "operationId": "list_searched_atss",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchedAtsRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Searched Atss"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/discovery": {
       "get": {
         "summary": "Get Discovery Options",
@@ -2973,7 +2996,7 @@
     "/api/etl/searches": {
       "get": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the Search Providers that have a key, with the key in full; the active\nSearches; and every known ATS's search hosts. Discovery runs each Search on each host\nthrough each of those Search Providers, and no other.",
+        "description": "Endpoint 4: the Search Providers that have a key, with the key in full; the active\nSearches; and the search hosts of the supported ATSs, none while no ATS is supported.\nDiscovery runs each Search on each host through each of those Search Providers, and no\nother.",
         "operationId": "etl_searches",
         "responses": {
           "200": {
@@ -6363,6 +6386,25 @@
         ],
         "title": "SearchWordsRunRead",
         "description": "The latest run writing a location's search words: under way, done, or failed and why."
+      },
+      "SearchedAtsRead": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "SearchedAtsRead",
+        "description": "An ATS Discovery searches."
       },
       "SentCoverLetterRead": {
         "properties": {

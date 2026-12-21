@@ -1,7 +1,8 @@
-"""Which ATS a URL is on, and which ATSs are supported.
+"""Which ATS a URL is on, and which ATSs are supported and searched.
 
 A URL is recognised from the registry (`registry.py`). An ATS is supported iff the ETL's
-latest adapter report names it; before the first report none is.
+latest adapter report names it; before the first report none is. Discovery searches the
+supported ATSs, and no other.
 """
 
 import re
@@ -121,3 +122,10 @@ async def supported(session: AsyncSession) -> frozenset[str] | None:
     """The names of the supported ATSs, or None before the ETL first reported its adapters."""
     adapters = await session.scalar(select(AdapterReport.adapters))
     return None if adapters is None else frozenset(adapters)
+
+
+async def searched(session: AsyncSession) -> list[KnownAts]:
+    """The ATSs Discovery searches, in the registry's order: the supported ones, so none before
+    the ETL first reported its adapters."""
+    names = await supported(session) or frozenset()
+    return [ats for ats in KNOWN_ATS if ats.name in names]

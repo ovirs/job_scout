@@ -3,6 +3,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from job_scout.ats_registry.registry import KnownAts
 from job_scout.discovery.domain import SearchYield
 from job_scout.searches.models import RunStatus, Search
 
@@ -54,6 +55,17 @@ class SearchGroupRead(BaseModel):
             )
             for title, members in groups.items()
         ]
+
+
+class SearchedAtsRead(BaseModel):
+    """An ATS Discovery searches."""
+
+    name: str
+    label: str  # as the user reads it
+
+    @classmethod
+    def of(cls, ats: KnownAts) -> "SearchedAtsRead":
+        return cls(name=ats.name, label=ats.label)
 
 
 class DiscoveryOptionsBody(BaseModel):

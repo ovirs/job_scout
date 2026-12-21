@@ -28,11 +28,11 @@ async def report_adapters(
 async def discovery(
     settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
 ) -> Discovered:
-    """Run every active Search on every known ATS search host through each search provider
-    the user has given a key for (all from Endpoint 4), submitting each run's raw results
-    (Endpoint 5) and reporting each failed Search (Endpoint 6). With no key, nothing runs. A
-    failed Search does not stop the others, nor fail the task: only the webapp's not
-    answering does."""
+    """Run every active Search on every search host of the supported ATSs through each search
+    provider the user has given a key for (all from Endpoint 4), submitting each run's raw
+    results (Endpoint 5) and reporting each failed Search (Endpoint 6). With no key or no
+    supported ATS, nothing runs. A failed Search does not stop the others, nor fail the task:
+    only the webapp's not answering does."""
     async with WebappApi.open(settings, transport=transport) as webapp:
         plan = await webapp.searches()
         async with search_providers.connect(

@@ -2,7 +2,7 @@
 
 One declarative list, with no "supported" flag: an ATS is supported only while the ETL's
 latest adapter report names it (see `domain.py`). To add an ATS, add a `KnownAts` below with
-the hosts Discovery searches and the URL shapes that name one of its boards; the README
+the hosts Discovery searches it on and the URL shapes that name one of its boards; the README
 walks through it.
 """
 
@@ -28,7 +28,7 @@ class BoardUrl:
 class KnownAts:
     name: str  # as the ETL's adapters report it, and as stored on Job Postings
     label: str  # as the user reads it
-    search_hosts: tuple[str, ...]  # the `site:` hosts Discovery searches
+    search_hosts: tuple[str, ...]  # the `site:` hosts Discovery searches it on
     # Tried in order, the first match wins: so a posting's shape comes before its board's,
     # whose rest of path takes anything
     board_urls: tuple[BoardUrl, ...]
@@ -185,6 +185,3 @@ REGIONAL_HOSTS: dict[str, str] = {
 }
 
 BY_NAME: dict[str, KnownAts] = {ats.name: ats for ats in KNOWN_ATS}
-
-# Every host Discovery searches, in the registry's order
-SEARCH_HOSTS: tuple[str, ...] = tuple(host for ats in KNOWN_ATS for host in ats.search_hosts)
