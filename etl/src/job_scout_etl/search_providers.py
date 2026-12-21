@@ -3,7 +3,9 @@ default, and Brave, a second source. Each runs whenever its key is configured.
 
 A provider reads up to about 60 ranked results for a query, page by page, with no
 freshness filter. It keeps a result's title only where its terms allow storing it: Serper's
-results carry their title, Brave's are URLs only. Neither keeps a snippet.
+results carry their title, Brave's are URLs only. Neither keeps a snippet. Every result's URL
+is the page's own: a Google redirect, which Serper may give instead, is resolved first (see
+`google_redirects`).
 
 Every request is retried when the provider could not answer it (see `retries`); any other
 error answer, one still unanswered after the last attempt, or one of a shape the provider
@@ -12,6 +14,7 @@ provider's key, even when the provider's answer repeats it.
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -20,8 +23,10 @@ from typing import Any, Protocol
 import httpx2
 from pydantic import SecretStr
 
-from job_scout_etl import retries
+from job_scout_etl import google_redirects, retries
 from job_scout_etl.config import EtlSettings
+
+log = logging.getLogger(__name__)
 
 # How many times a request is made before the query fails
 ATTEMPTS = 3
@@ -45,7 +50,12 @@ class SearchResult:
 
 
 class SearchFailed(Exception):
-    """A provider failed to answer a query: the message says which provider, and why."""
+    """A query failed: the message says which provider's, and why. `found` holds the results
+    it can still be trusted for, if any."""
+
+    def __init__(self, message: str, *, found: Sequence[SearchResult] = ()) -> None:
+        super().__init__(message)
+        self.found = found
 
 
 class SearchProvider(Protocol):
@@ -68,7 +78,10 @@ def site_query(phrases: Sequence[str], site: str) -> str:
 
 
 class Serper:
-    """Serper's Google search API: up to 6 pages of 10 results, each kept with its title."""
+    """Serper's Google search API: up to 6 pages of 10 results, each kept with its title. A
+    result Serper links through a Google redirect gets the link that leads to; one whose
+    redirect does not resolve is left out and logged. A query with redirects of which none
+    resolve fails, still giving the results that had their own link."""
 
     name = "serper"
     URL = "https://google.serper.dev/search"
@@ -99,7 +112,36 @@ class Serper:
                     results.append(SearchResult(url=url, title=title))
             if len(organic) < self.PAGE_SIZE:
                 break  # the last page
-        return results
+        return await self._with_real_links(results, site)
+
+    async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
+        """The results in the same order, each Google redirect replaced with the link it leads
+        to. Raises `SearchFailed` when there are redirects and none resolves."""
+        redirects = {r.url for r in results if google_redirects.is_redirect(r.url)}
+        if not redirects:
+            return results
+        resolved = await google_redirects.resolve(
+            self._http, redirects, retry_wait_seconds=self._retry_wait_seconds
+        )
+        if resolved.unresolved:
+            log.warning(
+                "Left out %d of %d Google redirects from Serper on %s: %s",
+                resolved.unresolved.total(),
+                len(redirects),
+                site,
+                resolved.reasons,
+            )
+        real = [
+            SearchResult(url=resolved.links.get(r.url, r.url), title=r.title)
+            for r in results
+            if r.url not in redirects or r.url in resolved.links
+        ]
+        if not resolved.links:
+            raise SearchFailed(
+                f"None of Serper's {len(redirects)} Google redirects resolved: {resolved.reasons}",
+                found=real,
+            )
+        return real
 
     async def _page(self, q: str, page: int) -> list[dict[str, Any]]:
         answer = await _ask(
