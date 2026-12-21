@@ -23,7 +23,7 @@ from typing import Any, Protocol
 import httpx2
 from pydantic import SecretStr
 
-from job_scout_etl import google_redirects, retries
+from job_scout_etl import google_redirects, retries, unstorable
 from job_scout_etl.config import EtlSettings
 
 log = logging.getLogger(__name__)
@@ -81,7 +81,8 @@ class Serper:
     """Serper's Google search API: up to 6 pages of 10 results, each kept with its title. A
     result Serper links through a Google redirect gets the link that leads to; one whose
     redirect does not resolve is left out and logged. A query with redirects of which none
-    resolve fails, still giving the results that had their own link."""
+    resolve fails, still giving the results that had their own link, unless each of them holds
+    a character that cannot be stored: those say nothing of whether Google resolves any."""
 
     name = "serper"
     URL = "https://google.serper.dev/search"
@@ -116,7 +117,7 @@ class Serper:
 
     async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
         """The results in the same order, each Google redirect replaced with the link it leads
-        to. Raises `SearchFailed` when there are redirects and none resolves."""
+        to. Raises `SearchFailed` when none resolves of the redirects that could."""
         redirects = dict.fromkeys(r.url for r in results if google_redirects.is_redirect(r.url))
         if not redirects:
             return results
@@ -136,7 +137,7 @@ class Serper:
             for r in results
             if r.url not in redirects or r.url in resolved.links
         ]
-        if not resolved.links:
+        if not resolved.links and not all(unstorable.is_in(redirect) for redirect in redirects):
             raise SearchFailed(
                 f"None of Serper's {len(redirects)} Google redirects resolved: {resolved.reasons}",
                 found=real,
