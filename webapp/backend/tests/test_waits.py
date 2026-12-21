@@ -750,6 +750,80 @@ async def test_a_refusal_while_a_lift_the_queue_did_not_take_rolls_back_keeps_it
     assert await next_try_at(api) > datetime.now(UTC) + timedelta(minutes=14)
 
 
+async def test_a_run_a_try_took_while_its_first_enqueue_failed_is_tried_not_failed(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await board(api, by_the_user=NEWEST, automatic=NEWER)
+    fake_llm.evaluation.respond_with(NO_CREDIT)
+    await evaluate(api, ids["by_the_user"])
+    await run_queued_tasks()  # the wait placed, holding nothing yet
+    [wait] = await waiting(api)
+    await api.post(f"/api/waits/{wait['id']}/try-again")
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    original = JobManager.defer_job_async
+    deferred = 0
+
+    async def defer(self: JobManager, job: Job, **options: Any) -> Job:
+        nonlocal deferred
+        if job.task_name == EVALUATION.run_type.task_name:
+            deferred += 1
+            if deferred == 1:  # the run's first enqueue, slow then failing
+                await the_look_every_minute(runtime, fake_llm)()  # meanwhile, a try takes it
+                raise ConnectionError("The queue is down for a moment")
+        return await original(self, job, **options)
+
+    monkeypatch.setattr(JobManager, "defer_job_async", defer)
+
+    await queue_automatic(runtime, ids["automatic"])
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["by_the_user", "automatic"]
+    assert await statuses(api, ids["automatic"]) == ["done"]
+    assert await waiting(api) == []
+
+
+async def test_a_try_due_while_older_automatic_work_calls_the_provider_is_tried_at_once(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await board(api, newest=NEWEST, old=OLD)
+    await queue_automatic(runtime, ids["newest"], ids["old"])
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    meanwhile: list[bool] = []
+
+    async def another_worker_refused_then_looks(_: object) -> None:
+        if meanwhile:
+            return
+        meanwhile.append(True)  # while the newest's call, sent first, is under way
+        async with runtime.sessions() as session:
+            await waits.account_refused(
+                session,
+                owner_id=LOCAL_USER_ID,
+                provider="anthropic",
+                detail=NO_CREDIT.reason,
+                now=datetime.now(UTC),
+            )
+            await session.commit()
+        tries_come_due(settings)  # asked for, say
+        await the_look_every_minute(runtime, fake_llm)()  # on another worker, the only look
+
+    fake_llm.evaluation.while_answering(another_worker_refused_then_looks)
+
+    await run_queued_tasks()
+
+    # The newest's call, sent before the refusal, lifted nothing; the old one was tried at once
+    assert evaluated(fake_llm) == ["newest", "old"]
+    assert await statuses(api, ids["newest"]) == await statuses(api, ids["old"]) == ["done"]
+    assert await waiting(api) == []
+
+
 # Other reasons to wait
 
 

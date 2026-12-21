@@ -251,14 +251,17 @@ async def _defer(
     session: AsyncSession, task_queue: procrastinate.App, run: LlmRun, priority: int
 ) -> None:
     """Put a queued run, committed, on the queue at the priority; fail it with the reason
-    when that fails, so the user can retry it rather than wait for it to count as stuck."""
+    when that fails, so the user can retry it rather than wait for it to count as stuck. Only
+    if it is still queued as it was: a try for a wait may have queued it again meanwhile,
+    with a task of its own."""
+    queued_at = run.queued_at
     try:
-        await task_queue.configure_task(run.task_name, priority=priority).defer_async(
-            run_id=run.id, queued_at=run.queued_at.isoformat()
-        )
+        await _enqueue(task_queue, run, priority)
     except Exception as error:
         logger.exception("Could not queue run %s of %s", run.id, run.task_name)
-        _fail(run, "error", f"Could not queue the run: {error!r}")
+        await session.refresh(run, with_for_update=True)
+        if run.status == "queued" and run.queued_at == queued_at:
+            _fail(run, "error", f"Could not queue the run: {error!r}")
         await session.commit()
 
 
@@ -612,10 +615,11 @@ async def _try(
     tried, ahead of every other automatic run, and try again `TRY_EVERY` later. The run is
     the newest published of those it holds and of the automatic work it covers still waiting
     its turn on the queue, which it would hold as it starts; one of those is taken off its
-    task, which then finds it queued again since, and does nothing. While a call it covers
-    is under way (the call tried last, or automatic work that started before the wait was
-    placed), and not stuck, the try stays due, for once that call is refused. A wait that
-    covers nothing is lifted.
+    task, which then finds it queued again since, and does nothing. While the call tried
+    last is under way, and not stuck, the try stays due, for once that call is refused. A
+    wait that covers nothing is lifted, unless automatic work on its Provider that started
+    before it was placed is still calling it: the try then stays due, for once that call
+    is answered.
 
     The run is put on the queue before the commit that queues it, so that it is never left
     queued with no task. Its task, if it starts before the commit, waits for the wait's
@@ -623,7 +627,7 @@ async def _try(
     and does nothing; the try is then still due, for the next look."""
     async with sessions() as session:
         wait = await waits.locked_if_due(session, wait_id)
-        if wait is None or await _calling(session, every, wait):
+        if wait is None or await _trying(session, every, wait):
             return
         covered = await _held_in_order(session, every, wait, queued_too=True)
         if covered:
@@ -633,7 +637,7 @@ async def _try(
             run.wait_id = wait.id
             wait.next_try_at = run.queued_at + waits.TRY_EVERY
             await _enqueue(task_queue, run, TRY_PRIORITY)
-        else:
+        elif not await _started_before(session, every, wait):
             await _release(session, every, wait)
         await session.commit()
 
@@ -751,18 +755,32 @@ def _in_order(runs: list[_Held]) -> list[_Held]:
     )
 
 
-async def _calling(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> bool:
-    """Whether a call the wait covers is under way, and not stuck: the call tried for it
-    last, or automatic work on its Provider that started before it was placed."""
+async def _trying(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> bool:
+    """Whether the call tried for the wait last is still under way, and not stuck."""
     for run_type in _run_types(every):
-        tried = (run_type.wait_id == wait.id) & run_type.status.in_(ON_THE_QUEUE)
-        started = (
-            (run_type.owner_id == wait.owner_id)
-            & run_type.automatic
-            & (run_type.requested_provider == wait.provider)
-            & (run_type.status == "running")
+        runs = await session.scalars(
+            select(run_type).where(run_type.wait_id == wait.id, run_type.status.in_(ON_THE_QUEUE))
         )
-        for run in await session.scalars(select(run_type).where(tried | started)):
+        for run in runs:
+            if not await stuck(session, run):
+                return True
+    return False
+
+
+async def _started_before(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> bool:
+    """Whether automatic work on the wait's Provider that started before it was placed is
+    still calling it, and not stuck."""
+    for run_type in _run_types(every):
+        runs = await session.scalars(
+            select(run_type).where(
+                run_type.owner_id == wait.owner_id,
+                run_type.automatic,
+                run_type.requested_provider == wait.provider,
+                run_type.wait_id.is_(None),
+                run_type.status == "running",
+            )
+        )
+        for run in runs:
             if not await stuck(session, run):
                 return True
     return False

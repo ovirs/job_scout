@@ -23,6 +23,7 @@ import pytest
 import uvicorn
 from asgi_lifespan import LifespanManager
 from playwright.async_api import Page, async_playwright
+from procrastinate.periodic import PeriodicDeferrer
 from testcontainers.community.postgres import PostgresContainer
 
 from job_scout import migrations, queue, worker
@@ -170,8 +171,17 @@ def fake_llm() -> FakeLlm:
 
 
 @pytest.fixture
-def run_queued_tasks(settings: Settings, fake_llm: FakeLlm) -> Callable[[], Awaitable[None]]:
-    """Run every queued task to completion, retries included, then return."""
+def run_queued_tasks(
+    settings: Settings, fake_llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], Awaitable[None]]:
+    """Run every queued task to completion, retries included, then return. The worker's
+    periodic tasks are not queued, which would otherwise come at each new minute; a test
+    runs the look for tries due itself, when it means to."""
+
+    async def no_periodic_tasks(self: PeriodicDeferrer) -> None:
+        return None
+
+    monkeypatch.setattr(PeriodicDeferrer, "worker", no_periodic_tasks)
 
     async def run() -> None:
         await worker.run(settings, connect=fake_llm.connect, wait=False)
