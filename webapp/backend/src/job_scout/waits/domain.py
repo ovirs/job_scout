@@ -5,13 +5,13 @@ reason when it refuses. Nothing waiting fails or is dropped; `llm_runs` holds it
 the queue while a wait covers them, and queues them again, in order, once it is lifted.
 
 An account refusal (no credit, a spending limit, a bad key, or a rate limit that outlasts
-every retry) places a wait on the Provider. One held call is tried once its next try is
+every retry) places a wait on the Provider. One call it covers is tried once its next try is
 due: `TRY_EVERY` after the last one, or at once when the user saves a key for the Provider
 or asks to try again. The worker looks for tries due every minute, so a try is never lost.
 The wait is lifted as soon as a call to the Provider that was sent after its latest refusal
-goes through, whoever made it, or at a try once it holds nothing and nothing it covers is on
-the queue. The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted
-by what keeps those limits.
+goes through, whoever made it, or at a try once it covers nothing, held or on the queue.
+The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted by what
+keeps those limits.
 """
 
 import logging
@@ -137,12 +137,12 @@ async def due(session: AsyncSession) -> list[int]:
 
 
 async def locked_if_due(session: AsyncSession, wait_id: int) -> Wait | None:
-    """The wait, locked until the transaction ends, if its try is still due; None once it
-    is not, or another try has it locked."""
+    """The wait, locked until the transaction ends, if its try is still due once the lock
+    is taken; None once it is not: another look tried it meanwhile, say."""
     return await session.scalar(
         select(Wait)
         .where(Wait.id == wait_id, _is_due())
-        .with_for_update(skip_locked=True)
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
 

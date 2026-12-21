@@ -538,7 +538,27 @@ async def test_saving_a_key_with_nothing_waiting_queues_no_try(
     assert looks_queued(settings) == 0
 
 
-async def test_a_try_due_while_automatic_work_it_covers_is_on_the_queue_holds_it_first(
+async def test_a_try_takes_the_newest_of_the_work_held_and_the_work_still_on_the_queue(
+    api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    ids = await board(api, old=OLD, newer=NEWER, newest=NEWEST)
+    await queue_automatic(runtime, ids["old"])
+    fake_llm.evaluation.respond_with(NO_CREDIT)
+    await run_queued_tasks()  # the old one held
+    await queue_automatic(runtime, ids["newer"], ids["newest"])  # still waiting their turn
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    [wait] = await waiting(api)
+
+    await api.post(f"/api/waits/{wait['id']}/try-again")
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["old", "newest", "newer", "old"]
+    for posting_id in ids.values():
+        assert await statuses(api, posting_id) == ["done"]
+    assert await waiting(api) == []
+
+
+async def test_a_try_due_while_the_wait_holds_nothing_yet_takes_work_still_on_the_queue(
     api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
 ) -> None:
     ids = await board(api, by_the_user=NEWEST, newer=NEWER, old=OLD)
@@ -551,17 +571,17 @@ async def test_a_try_due_while_automatic_work_it_covers_is_on_the_queue_holds_it
     assert (await api.post(f"/api/waits/{wait['id']}/try-again")).status_code == 200
     await run_queued_tasks()
 
-    # The wait stayed in place: the automatic work waits, none of it called
-    assert evaluated(fake_llm) == ["by_the_user"]
+    # One call tried, the newest, refused again: the wait stays, holding both
+    assert evaluated(fake_llm) == ["by_the_user", "newer"]
     assert await statuses(api, ids["newer"]) == await statuses(api, ids["old"]) == ["waiting"]
     [still] = await waiting(api)
     assert (still["id"], still["waiting_postings"]) == (wait["id"], 2)
 
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
-    await the_look_every_minute(runtime, fake_llm)()  # the try asked for is still due
+    await api.post(f"/api/waits/{wait['id']}/try-again")
     await run_queued_tasks()
 
-    assert evaluated(fake_llm) == ["by_the_user", "newer", "old"]
+    assert evaluated(fake_llm) == ["by_the_user", "newer", "newer", "old"]
     assert await statuses(api, ids["newer"]) == await statuses(api, ids["old"]) == ["done"]
     assert await waiting(api) == []
 
@@ -691,6 +711,43 @@ async def test_work_the_queue_did_not_take_back_stays_waiting_until_the_next_cal
     for posting_id in ids.values():
         assert await statuses(api, posting_id) == ["done"]
     assert await waiting(api) == []
+
+
+async def test_a_refusal_while_a_lift_the_queue_did_not_take_rolls_back_keeps_its_delay(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    [wait] = await waiting(api)
+    await api.post(f"/api/waits/{wait['id']}/try-again")
+    queue_fails_once(monkeypatch, at=2)  # the call tried goes on, the first run resumed not
+    owned = waits.owned
+
+    async def refused_meanwhile(session: Any, *, owner_id: Any, wait_id: int) -> Wait | None:
+        async with runtime.sessions() as other:  # another call, refused once the lift rolled back
+            await waits.account_refused(
+                other,
+                owner_id=LOCAL_USER_ID,
+                provider="anthropic",
+                detail=NO_CREDIT.reason,
+                now=datetime.now(UTC),
+            )
+            await other.commit()
+        return await owned(session, owner_id=owner_id, wait_id=wait_id)
+
+    monkeypatch.setattr(waits, "owned", refused_meanwhile)
+
+    await run_queued_tasks()
+
+    # The newer refusal stands: no call is tried before its next try
+    assert evaluated(fake_llm) == ["newest", "newest"]
+    assert await statuses(api, ids["newest"]) == ["done"]
+    assert await statuses(api, ids["newer"]) == await statuses(api, ids["old"]) == ["waiting"]
+    assert await next_try_at(api) > datetime.now(UTC) + timedelta(minutes=14)
 
 
 # Other reasons to wait
