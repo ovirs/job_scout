@@ -14,6 +14,8 @@ import httpx
 import psycopg
 import pytest
 from board_helpers import ingested, pulled
+from procrastinate.jobs import Job
+from procrastinate.manager import JobManager
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_run_order import NEWER, NEWEST, OLD, board, evaluate, evaluated, queue_automatic, statuses
@@ -505,6 +507,28 @@ async def test_a_key_saved_while_the_call_tried_is_under_way_is_tried_once_it_is
     assert await waiting(api) == []
 
 
+async def test_a_try_asked_for_just_after_a_refusal_under_way_took_its_time_is_kept(
+    api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    await refused(api, runtime, fake_llm, run_queued_tasks)
+    refused_at = datetime.now(UTC)  # the time a refusal under way took, before the key is saved
+
+    saved = await api.put("/api/settings/providers/anthropic/key", json={"api_key": "sk-ant-new"})
+    assert saved.status_code == 200
+    async with runtime.sessions() as session:  # the refusal stored only now
+        _, due = await waits.account_refused(
+            session,
+            owner_id=LOCAL_USER_ID,
+            provider="anthropic",
+            detail=NO_CREDIT.reason,
+            now=refused_at,
+        )
+        await session.commit()
+
+    assert due
+    assert await next_try_at(api) <= datetime.now(UTC)
+
+
 async def test_saving_a_key_with_nothing_waiting_queues_no_try(
     api: httpx.AsyncClient, settings: Settings
 ) -> None:
@@ -512,6 +536,34 @@ async def test_saving_a_key_with_nothing_waiting_queues_no_try(
 
     assert saved.status_code == 200
     assert looks_queued(settings) == 0
+
+
+async def test_a_try_due_while_automatic_work_it_covers_is_on_the_queue_holds_it_first(
+    api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    ids = await board(api, by_the_user=NEWEST, newer=NEWER, old=OLD)
+    fake_llm.evaluation.respond_with(NO_CREDIT)
+    await evaluate(api, ids["by_the_user"])
+    await run_queued_tasks()  # the wait placed, holding nothing yet
+    await queue_automatic(runtime, ids["old"], ids["newer"])
+    [wait] = await waiting(api)
+
+    assert (await api.post(f"/api/waits/{wait['id']}/try-again")).status_code == 200
+    await run_queued_tasks()
+
+    # The wait stayed in place: the automatic work waits, none of it called
+    assert evaluated(fake_llm) == ["by_the_user"]
+    assert await statuses(api, ids["newer"]) == await statuses(api, ids["old"]) == ["waiting"]
+    [still] = await waiting(api)
+    assert (still["id"], still["waiting_postings"]) == (wait["id"], 2)
+
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    await the_look_every_minute(runtime, fake_llm)()  # the try asked for is still due
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["by_the_user", "newer", "old"]
+    assert await statuses(api, ids["newer"]) == await statuses(api, ids["old"]) == ["done"]
+    assert await waiting(api) == []
 
 
 async def test_a_wait_that_holds_nothing_is_lifted_at_its_next_try(
@@ -569,6 +621,76 @@ async def test_a_waiting_run_is_never_stuck_however_long_it_waits(
     for posting_id in ids.values():
         [run] = (await api.get(f"/api/job-postings/{posting_id}/evaluations")).json()
         assert (run["status"], run["stuck"]) == ("waiting", False)
+
+
+# The queue failing for a moment
+
+
+def queue_fails_once(monkeypatch: pytest.MonkeyPatch, *, at: int) -> None:
+    """Putting the `at`-th Evaluation on the queue from now on fails, as a queue down for a
+    moment would; every other goes on it."""
+    original = JobManager.defer_job_async
+    deferred = 0
+
+    async def defer(self: JobManager, job: Job, **options: Any) -> Job:
+        nonlocal deferred
+        if job.task_name == EVALUATION.run_type.task_name:
+            deferred += 1
+            if deferred == at:
+                raise ConnectionError("The queue is down for a moment")
+        return await original(self, job, **options)
+
+    monkeypatch.setattr(JobManager, "defer_job_async", defer)
+
+
+async def test_a_call_tried_the_queue_did_not_take_is_tried_at_the_next_look_never_failed(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    queue_fails_once(monkeypatch, at=1)
+    [wait] = await waiting(api)
+
+    await api.post(f"/api/waits/{wait['id']}/try-again")
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest"]
+    assert [await statuses(api, posting_id) for posting_id in ids.values()] == [["waiting"]] * 3
+    assert await next_try_at(api) <= datetime.now(UTC)  # still due
+
+    await the_look_every_minute(runtime, fake_llm)()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newest", "newer", "old"]  # each called once
+    for posting_id in ids.values():
+        assert await statuses(api, posting_id) == ["done"]
+    assert await waiting(api) == []
+
+
+async def test_work_the_queue_did_not_take_back_stays_waiting_until_the_next_call_lifts_it(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    queue_fails_once(monkeypatch, at=2)  # the call tried goes on, the first run resumed not
+    [wait] = await waiting(api)
+
+    await api.post(f"/api/waits/{wait['id']}/try-again")
+    await run_queued_tasks()
+
+    # The wait stayed, its try due at once: the call tried then, newer, lifted it
+    assert evaluated(fake_llm) == ["newest", "newest", "newer", "old"]  # each called once
+    for posting_id in ids.values():
+        assert await statuses(api, posting_id) == ["done"]
+    assert await waiting(api) == []
 
 
 # Other reasons to wait

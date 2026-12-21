@@ -169,9 +169,7 @@ async def save_key(
     stored = (await _listings(session, owner_id=owner_id)).get(provider)
     _store_listing(session, stored, owner_id=owner_id, provider=provider, listing=listing)
     await _seed_recommended(session, lister, owner_id=owner_id)
-    try_soon = await waits.key_saved(
-        session, owner_id=owner_id, provider=provider, now=key.saved_at
-    )
+    try_soon = await waits.key_saved(session, owner_id=owner_id, provider=provider)
     await session.commit()
     if try_soon:
         await waits.try_soon(task_queue)

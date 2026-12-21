@@ -9,8 +9,9 @@ every retry) places a wait on the Provider. One held call is tried once its next
 due: `TRY_EVERY` after the last one, or at once when the user saves a key for the Provider
 or asks to try again. The worker looks for tries due every minute, so a try is never lost.
 The wait is lifted as soon as a call to the Provider that was sent after its latest refusal
-goes through, whoever made it. The other reasons, a Monthly Cap and the First Run Budget,
-are placed and lifted by what keeps those limits.
+goes through, whoever made it, or at a try once it holds nothing and nothing it covers is on
+the queue. The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted
+by what keeps those limits.
 """
 
 import logging
@@ -19,9 +20,10 @@ import uuid
 from datetime import datetime, timedelta
 
 import procrastinate
-from sqlalchemy import case, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from job_scout import queue
 from job_scout.llm.interface import Provider
@@ -70,13 +72,16 @@ async def of_owner(session: AsyncSession, owner_id: uuid.UUID) -> list[Wait]:
 
 async def account_refused(
     session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, detail: str, now: datetime
-) -> Wait:
+) -> tuple[Wait, bool]:
     """Place the wait for the Provider's refusal of the owner's account, or keep the one in
     place, with the Provider's latest words, refused now. Its next call is tried `TRY_EVERY`
     from now, unless a try is due already: one the user asked for, say, while this call was
-    under way, which still comes at once. Locked until the transaction ends; the caller
-    commits."""
-    wait_id = await session.scalar(
+    under way, which still comes at once. Whether it is due is read under the wait's lock,
+    by the database's clock, which every try asked for is stamped with, so a try asked for
+    a moment after `now` is never lost. Returns the wait, locked until the transaction ends,
+    and whether its try is due; the caller commits."""
+    due_now = Wait.next_try_at <= func.clock_timestamp()
+    placed = await session.execute(
         insert(Wait)
         .values(
             owner_id=owner_id,
@@ -92,14 +97,14 @@ async def account_refused(
             set_={
                 "detail": detail,
                 "refused_at": now,
-                "next_try_at": case(
-                    (Wait.next_try_at <= now, Wait.next_try_at), else_=now + TRY_EVERY
-                ),
+                "next_try_at": case((due_now, Wait.next_try_at), else_=now + TRY_EVERY),
             },
         )
-        .returning(Wait.id)
+        .returning(Wait.id, due_now)
     )
-    return await session.get_one(Wait, wait_id, with_for_update=True, populate_existing=True)
+    wait_id, due = placed.one()
+    wait = await session.get_one(Wait, wait_id, with_for_update=True, populate_existing=True)
+    return wait, bool(due)
 
 
 async def account_wait(
@@ -121,40 +126,51 @@ def lifted_by(wait: Wait, called_at: datetime) -> bool:
     return wait.reason == "account" and (wait.refused_at is None or wait.refused_at < called_at)
 
 
-async def due(session: AsyncSession, now: datetime) -> list[Wait]:
-    """Every owner's waits on an account refusal whose try is due, the oldest first, locked
-    until the transaction ends; one another try has locked is left to it."""
-    found = await session.scalars(
+def _is_due() -> ColumnElement[bool]:
+    return (Wait.reason == "account") & (Wait.next_try_at <= func.clock_timestamp())
+
+
+async def due(session: AsyncSession) -> list[int]:
+    """Every owner's waits on an account refusal whose try is due, the oldest first, by
+    the database's clock; unlocked, for `locked_if_due`."""
+    return list(await session.scalars(select(Wait.id).where(_is_due()).order_by(Wait.id)))
+
+
+async def locked_if_due(session: AsyncSession, wait_id: int) -> Wait | None:
+    """The wait, locked until the transaction ends, if its try is still due; None once it
+    is not, or another try has it locked."""
+    return await session.scalar(
         select(Wait)
-        .where(Wait.reason == "account", Wait.next_try_at <= now)
-        .order_by(Wait.id)
+        .where(Wait.id == wait_id, _is_due())
         .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
     )
-    return list(found)
 
 
-async def try_again(
-    session: AsyncSession, task_queue: procrastinate.App, wait: Wait, now: datetime
-) -> None:
+async def ask_for_a_try(session: AsyncSession, wait: Wait) -> None:
+    """Make the locked wait's try due at once, stamped by the database's clock, which a
+    refusal under way compares it with (see `account_refused`). Uncommitted."""
+    wait.next_try_at = await session.scalar(select(func.clock_timestamp()))
+
+
+async def try_again(session: AsyncSession, task_queue: procrastinate.App, wait: Wait) -> None:
     """Have the locked wait's call tried at once, as the user asked. Commits the session.
     Raises `NotTriedAgain` for a wait of another reason than an account refusal."""
     if wait.reason != "account":
         raise NotTriedAgain
-    wait.next_try_at = now
+    await ask_for_a_try(session, wait)
     await session.commit()
     await try_soon(task_queue)
 
 
-async def key_saved(
-    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, now: datetime
-) -> bool:
+async def key_saved(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> bool:
     """The owner saved a key for the Provider: while it refuses calls because of the
     account, one call is tried at once, with the new key. Uncommitted; returns whether to
     call `try_soon` once the caller commits."""
     wait = await account_wait(session, owner_id=owner_id, provider=provider)
     if wait is None:
         return False
-    wait.next_try_at = now
+    await ask_for_a_try(session, wait)
     return True
 
 

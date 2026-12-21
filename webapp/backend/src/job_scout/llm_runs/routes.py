@@ -1,7 +1,6 @@
 """Why automatic work waits, for the banner: each wait, with how many postings it holds."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -44,7 +43,7 @@ async def try_wait_again(
     if wait is None:
         raise HTTPException(status_code=404, detail="Nothing waits for that any more")
     try:
-        await waits.try_again(session, task_queue, wait, datetime.now(UTC))
+        await waits.try_again(session, task_queue, wait)
     except waits.NotTriedAgain:
         raise HTTPException(
             status_code=409, detail="Only a Provider refusing calls can be tried again"
