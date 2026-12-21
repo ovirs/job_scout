@@ -22,6 +22,11 @@ x-airflow: &airflow
     JOB_SCOUT_API_URL: http://api:8000
     ETL_SERVICE_TOKEN: ${ETL_SERVICE_TOKEN:-job-scout-etl-local}
     API_RETRY_WAIT_SECONDS: ${API_RETRY_WAIT_SECONDS:-2}
+    # Discovery's search providers: each runs when its key is set. Secrets: set them in .env
+    SERPER_API_KEY: ${SERPER_API_KEY:-}
+    BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+    SEARCH_RETRY_WAIT_SECONDS: ${SEARCH_RETRY_WAIT_SECONDS:-2}
+    BRAVE_REQUEST_INTERVAL_SECONDS: ${BRAVE_REQUEST_INTERVAL_SECONDS:-1}
     # Airflow's
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-airflow}@airflow-db:5432/${AIRFLOW_DB_NAME:-airflow}
     AIRFLOW__CORE__EXECUTOR: LocalExecutor

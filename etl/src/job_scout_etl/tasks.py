@@ -6,9 +6,14 @@ Each takes the ETL's settings and, in tests, the HTTP transport every request go
 
 import httpx2
 
+from job_scout_etl import discovery as discovery_run
+from job_scout_etl import search_providers
 from job_scout_etl.adapters import ADAPTERS
 from job_scout_etl.config import EtlSettings
+from job_scout_etl.discovery import Discovered
 from job_scout_etl.webapp_api import WebappApi
+
+__all__ = ["Discovered", "discovery", "report_adapters"]
 
 
 async def report_adapters(
@@ -18,3 +23,17 @@ async def report_adapters(
     those and only those (Endpoint 7). Returns the supported ATSs the webapp answered with."""
     async with WebappApi.open(settings, transport=transport) as webapp:
         return await webapp.report_adapters(ADAPTERS)
+
+
+async def discovery(
+    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+) -> Discovered:
+    """Run every active Search (Endpoint 4) on every known ATS search host through each
+    search provider whose key is configured, submitting each run's raw results (Endpoint 5)
+    and reporting each failed Search (Endpoint 6). A failed Search does not stop the others,
+    nor fail the task: only the webapp's not answering does."""
+    async with (
+        WebappApi.open(settings, transport=transport) as webapp,
+        search_providers.configured(settings, transport=transport) as providers,
+    ):
+        return await discovery_run.run(webapp, providers)

@@ -1,0 +1,36 @@
+"""How the ETL retries an HTTP call the other side could not answer: a dropped connection, a
+timeout, or a 429, 500, 502, 503 or 504. Any other answer, a refusal (such as a 401 or a 422)
+or a 5xx that retrying cannot fix (such as a 501), is the call's answer, and is not retried.
+"""
+
+import asyncio
+from typing import Any
+
+import httpx2
+
+# Answers that mean the other side could not handle the call, rather than refused it
+RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+async def request(
+    http: httpx2.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    attempts: int,
+    wait_seconds: float,
+    **kwargs: Any,
+) -> httpx2.Response:
+    """Make the call, up to `attempts` times while it goes unanswered: the first retry waits
+    `wait_seconds`, and each later one twice as long as the one before. Returns the last
+    answer, whatever its status, or raises the last attempt's transport error."""
+    for attempt in range(attempts - 1):
+        try:
+            response = await http.request(method, url, **kwargs)
+        except httpx2.TransportError:
+            pass  # no answer: retried
+        else:
+            if response.status_code not in RETRIED_STATUSES:
+                return response
+        await asyncio.sleep(wait_seconds * 2**attempt)
+    return await http.request(method, url, **kwargs)

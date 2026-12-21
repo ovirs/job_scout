@@ -1,0 +1,70 @@
+"""Discovery: run every active Search on every known ATS search host, through each configured
+search provider, and hand the raw results to the webapp, which decides what each URL means
+(ADR 0001). The ETL keeps nothing it finds.
+
+A Search's run on one provider is one query per search host, in the hosts' order, its
+results submitted together in that order (Endpoint 5). When a query fails, the provider's run
+of that Search stops there: what its earlier queries found is still submitted, and the
+Search is reported failed (Endpoint 6), after every provider's results, so its last run
+shows the failure. A failed Search never stops the others.
+"""
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from job_scout_etl.search_providers import SearchFailed, SearchProvider, SearchResult
+from job_scout_etl.webapp_api import Search, WebappApi
+
+log = logging.getLogger(__name__)
+
+NO_PROVIDER = (
+    "No search provider is configured: set SERPER_API_KEY, BRAVE_API_KEY or both for the ETL"
+)
+
+
+@dataclass(frozen=True)
+class Discovered:
+    """What a Discovery run did."""
+
+    searches: int  # Searches run
+    failed: int  # of those, the ones reported failed
+
+
+async def run(webapp: WebappApi, providers: Sequence[SearchProvider]) -> Discovered:
+    """Run every active Search on every search host through each of `providers`, submitting
+    each run's results to the webapp and reporting each failed Search."""
+    plan = await webapp.searches()
+    failed = 0
+    for search in plan.searches:
+        errors = [NO_PROVIDER] if not providers else []
+        for provider in providers:
+            found, error = await _run_on(provider, search, plan.search_hosts)
+            if error is None or found:
+                await webapp.submit_search_results(search.id, provider.name, found)
+            if error is not None:
+                errors.append(error)
+        if errors:
+            failed += 1
+            log.warning("Search %d failed: %s", search.id, "; ".join(errors))
+            await webapp.report_search_failure(search.id, "; ".join(errors))
+    log.info("Ran %d Searches, %d failed", len(plan.searches), failed)
+    return Discovered(searches=len(plan.searches), failed=failed)
+
+
+async def _run_on(
+    provider: SearchProvider, search: Search, hosts: Sequence[str]
+) -> tuple[list[SearchResult], str | None]:
+    """The Search's results on every host, through `provider`, each URL once, in ranking
+    order; and why the run failed, if it did, with what it found before then."""
+    found: dict[str, SearchResult] = {}
+    for host in hosts:
+        try:
+            results = await provider.search([search.target_title, search.location_word], host)
+        except SearchFailed as failure:
+            return list(found.values()), f"{failure} (on {host})"
+        for result in results:
+            url = result.url.strip()
+            if url and url not in found:
+                found[url] = SearchResult(url=url, title=result.title)
+    return list(found.values()), None
