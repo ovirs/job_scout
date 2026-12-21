@@ -19,7 +19,8 @@ class JobPosting(Base):
 
     Change a stored posting's title, location text or description only through
     `job_scout.applications.domain.update_text`, its update path, which keeps the content
-    hash in step and applies the re-evaluation rule; a new posting's are set with
+    hash in step and applies the re-evaluation rule, or, for what a Pipeline pulled, through
+    `job_scout.job_postings.domain.store_pulled`; a new posting's are set with
     `job_scout.job_postings.domain.set_text`.
     """
 
@@ -36,8 +37,8 @@ class JobPosting(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
 
     # Envelope
-    source: Mapped[str]  # "manual" in phase 1; ATS names later
-    source_posting_id: Mapped[str]  # generated for a Manual Entry
+    source: Mapped[str]  # "manual", or the ATS's name
+    source_posting_id: Mapped[str]  # the ATS's; generated for a Manual Entry
     company: Mapped[str]
     title: Mapped[str]
     location_text: Mapped[str | None]
@@ -46,6 +47,8 @@ class JobPosting(Base):
     url: Mapped[str | None]  # a reference, never fetched
     pasted_text: Mapped[str | None]  # a Manual Entry's whole Clipping, kept next to it
     content_hash: Mapped[str]
+    # When the ATS says it was published, unlike `created_at`, when Job Scout first saw it
+    ats_published_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     closed_at: Mapped[datetime | None]
@@ -53,12 +56,14 @@ class JobPosting(Base):
     # Extracted fields: an `ExtractedFields`, null until extraction has run
     extracted_fields: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
-    # Ready for Pipelines, unused in phase 1
+    # A Pipeline posting's; null for a Manual Entry
     ats: Mapped[str | None]
     ats_board: Mapped[str | None]
     ats_posting_id: Mapped[str | None]
-    raw_ats_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # As the ATS sent it. Large and only kept, so it is not loaded with the posting
+    raw_ats_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    screened_in: Mapped[bool | None]  # null for manual entries, which skip screening
+    # Null for a Manual Entry, which skips Screening, and for a posting not screened yet
+    screened_in: Mapped[bool | None]
     repost_of_id: Mapped[int | None] = mapped_column(ForeignKey("job_postings.id"))
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("job_postings.id"))

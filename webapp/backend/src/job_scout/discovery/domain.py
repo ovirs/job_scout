@@ -5,7 +5,8 @@ is classified by the known-ATS registry:
 
 - a board, or a posting on it, on a supported ATS: added to the Watchlist, unverified,
   unless the Watchlist already holds it (watched, removed by the user, rejected by
-  Discovery or broken), and only while the day's limit on companies added allows;
+  Discovery or broken), and only while the day's limit on companies added allows. A broken
+  one gets another try instead, which is no company added;
 - a posting on a known ATS that is not supported: recorded as a Lead;
 - anything else, a bare board on an unsupported ATS included: dropped.
 
@@ -83,13 +84,11 @@ async def file_results(
         else:
             dropped += 1  # on no known ATS, or on a regional host
 
-    held = await watchlist.held(
-        session,
-        owner_id=owner_id,
-        boards=[
-            (board.ats.name, board.ats_board) for _, board in found if board.ats.name in supported
-        ],
-    )
+    supported_boards = {
+        (board.ats.name, board.ats_board) for _, board in found if board.ats.name in supported
+    }
+    await watchlist.retry_broken(session, owner_id=owner_id, boards=supported_boards)
+    held = await watchlist.held(session, owner_id=owner_id, boards=supported_boards)
     room = await _room_today(session, owner_id)
     added = over_limit = lead_count = 0
     for result, board in found:

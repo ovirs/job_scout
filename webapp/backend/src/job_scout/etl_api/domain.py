@@ -1,9 +1,22 @@
-"""Who may call the ETL-facing endpoints: the ETL, presenting the service credential that the
-webapp API and Airflow share through their environment. It is not a user login."""
+"""What the ETL-facing contract adds to the packages it feeds: who may call it, and what a
+board snapshot does across the Watchlist and the Job Postings.
+
+The caller is the ETL, presenting the service credential that the webapp API and Airflow
+share through their environment. It is not a user login.
+"""
 
 import secrets
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from job_scout.job_postings import domain as job_postings
+from job_scout.job_postings.domain import PulledPosting, Stored
+from job_scout.watchlist import pulls
 
 
 def authorised(configured: SecretStr | None, presented: str | None) -> bool:
@@ -15,3 +28,51 @@ def authorised(configured: SecretStr | None, presented: str | None) -> bool:
     if not expected:
         return False  # an empty credential is no credential
     return secrets.compare_digest(presented.encode(), expected)
+
+
+@dataclass(frozen=True)
+class Ingested:
+    """What a board snapshot came to."""
+
+    stored: Stored
+    closed: int  # open postings it no longer contains
+
+
+async def ingest_snapshot(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    ats: str,
+    ats_board: str,
+    complete: bool,
+    board_name: str | None,
+    postings: Sequence[PulledPosting],
+) -> Ingested:
+    """Store every posting of a pulled board (ADR 0002), close those it no longer contains
+    when the snapshot allows, and record the pull as a success; the caller commits. New
+    postings are left unscreened. Raises `pulls.NotWatched`, storing nothing. Idempotent:
+    ingested again, the same snapshot changes nothing more."""
+    now = datetime.now(UTC)
+    entry = await pulls.active_entry(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    before = await job_postings.lock_board(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    await pulls.record_success(session, entry, board_name=board_name, now=now)
+    open_before = [posting for posting in before if posting.closed_at is None]
+    stored = job_postings.store_pulled(
+        session,
+        before,
+        postings,
+        owner_id=owner_id,
+        ats=ats,
+        ats_board=ats_board,
+        company=entry.company_name,
+        now=now,
+    )
+    contained = {posting.ats_posting_id for posting in postings}
+    missing = [posting for posting in open_before if posting.ats_posting_id not in contained]
+    if not pulls.closes_missing(
+        entry, complete=complete, empty=not postings, open_postings=len(open_before), now=now
+    ):
+        missing = []
+    for posting in missing:
+        job_postings.close(posting)
+    return Ingested(stored=stored, closed=len(missing))

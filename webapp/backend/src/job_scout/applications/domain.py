@@ -258,11 +258,13 @@ async def rerun_unacted(
 ) -> list[Evaluation]:
     """Queue a new Evaluation, with the current user inputs, of every open posting the
     user has not acted on, committed; returns them. A posting whose Evaluation is under
-    way is left to it."""
+    way is left to it, and a Pipeline posting that has not screened in is left out (ADR
+    0002)."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
         .where(~_has_triage(), ~_has_live_application())
+        .where(JobPosting.ats.is_(None) | JobPosting.screened_in.is_(True))
         .order_by(JobPosting.id)
     )
     runs = []
@@ -303,9 +305,10 @@ async def update_text(
     Evaluation, returned, unless one is under way (a queued one reads the new text when it
     starts; a running one has read the old text, so its result shows outdated until the
     posting is re-run by hand or by a re-run of every unacted one); an acted-on posting keeps its
-    Evaluation, which is now outdated. Pipelines will use it; phase 1 offers the user no
-    action for it. Other changes the caller made to the posting (its dates, its metadata)
-    are committed with it, and trigger nothing."""
+    Evaluation, which is now outdated. The user has no action for it, and a board snapshot
+    does not use it (see `job_postings.store_pulled`): Pipeline postings are not screened
+    yet, so a change to one queues nothing. Other changes the caller made to the posting
+    (its dates, its metadata) are committed with it, and trigger nothing."""
     await session.flush()  # so the lock, which reloads the posting, keeps those changes
     await job_postings.lock(session, posting)
     before = posting.content_hash

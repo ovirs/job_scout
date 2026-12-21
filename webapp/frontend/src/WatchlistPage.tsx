@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import {
   addToWatchlistMutation,
   listWatchlistOptions,
@@ -83,6 +83,13 @@ function AddToWatchlistForm() {
   )
 }
 
+/** How the last pull of a company's board went. */
+const PULL_BADGES = {
+  ok: <Badge tone="good">Last pull OK</Badge>,
+  failed: <Badge tone="bad">Last pull failed</Badge>,
+  rate_limited: <Badge tone="warn">Last pull rate limited</Badge>,
+} satisfies Record<NonNullable<WatchlistEntryRead['last_pull_status']>, ReactNode>
+
 function WatchlistItem({ entry }: { entry: WatchlistEntryRead }) {
   const refresh = useRefreshWatchlist()
   const [editedName, setEditedName] = useState<string | null>(null)
@@ -145,14 +152,25 @@ function WatchlistItem({ entry }: { entry: WatchlistEntryRead }) {
         <Badge>{entry.ats_label}</Badge>
         {entry.status === 'broken' && <Badge tone="bad">Broken</Badge>}
         {entry.status === 'rejected_by_discovery' && <Badge tone="warn">Rejected by discovery</Badge>}
-        {entry.status === 'active' && !entry.verified && <Badge tone="warn">Not pulled yet</Badge>}
+        {entry.status === 'active' && !entry.verified && (
+          <Badge tone="warn">{entry.last_pull_at === null ? 'Not pulled yet' : 'Unverified'}</Badge>
+        )}
+        {entry.last_pull_status !== null && PULL_BADGES[entry.last_pull_status]}
       </span>
       <div className="hint">
         {entry.ats_board} · {entry.origin === 'manual' ? 'added by you' : 'found by discovery'}
         {entry.discovered_by &&
           ` (${entry.discovered_by.target_title} · ${entry.discovered_by.location_word})`}{' '}
         {age(entry.discovered_at ?? entry.added_at)}
+        {entry.last_pull_at !== null && ` · last pull ${age(entry.last_pull_at)}`}
       </div>
+      {entry.last_pull_error !== null && <p className="hint">{entry.last_pull_error}</p>}
+      {entry.status === 'broken' && (
+        <p className="hint">
+          Its pull failed 7 days in a row, so it is no longer pulled and its open Job Postings were
+          closed. Paste its URL again to give it another try.
+        </p>
+      )}
       <div className="actions">
         <button type="button" onClick={() => setEditedName(entry.company_name)}>
           Rename

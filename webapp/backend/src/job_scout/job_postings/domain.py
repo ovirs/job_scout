@@ -1,8 +1,11 @@
 import hashlib
 import json
 import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,7 +100,7 @@ def set_text(
 ) -> None:
     """Set the posting's text, recomputing the content hash. A stored posting's text
     changes only through its update path, `applications.update_text`, which calls this
-    and applies the re-evaluation rule."""
+    and applies the re-evaluation rule, or through `store_pulled`."""
     posting.title = title
     posting.location_text = location_text
     posting.description = description
@@ -122,3 +125,107 @@ async def rename_board_company(
         )
         .values(company=company)
     )
+
+
+@dataclass(frozen=True)
+class PulledPosting:
+    """A posting as a Pipeline read it from its board."""
+
+    ats_posting_id: str
+    title: str
+    location_text: str | None
+    workplace_type: WorkplaceType | None
+    description: str
+    url: str | None
+    ats_published_at: datetime | None
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What storing a board's pulled postings came to."""
+
+    new: int
+    changed: int  # the content hash moved, so the Envelope was overwritten
+    unchanged: int
+    reopened: int  # closed ones that reappeared, changed or not
+
+
+async def lock_board(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str
+) -> list[JobPosting]:
+    """Every stored posting of the board, open or closed, locked until the transaction ends;
+    in the order of their ids, as every operation that locks several takes them."""
+    found = await session.scalars(
+        select(JobPosting)
+        .where(
+            JobPosting.owner_id == owner_id,
+            JobPosting.ats == ats,
+            JobPosting.ats_board == ats_board,
+        )
+        .order_by(JobPosting.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return list(found)
+
+
+def store_pulled(
+    session: AsyncSession,
+    stored: Iterable[JobPosting],
+    pulled: Sequence[PulledPosting],
+    *,
+    owner_id: uuid.UUID,
+    ats: str,
+    ats_board: str,
+    company: str,
+    now: datetime,
+) -> Stored:
+    """Store the postings pulled from a board, given those it has `stored`, locked. A new one
+    is added; one whose content hash changed has its Envelope overwritten; an unchanged one
+    is only seen again, with its latest raw payload. A closed one that reappears is
+    reopened. None is evaluated: that waits for Screening (ADR 0002). The caller commits."""
+    by_id = {posting.ats_posting_id: posting for posting in stored}
+    new = changed = unchanged = reopened = 0
+    for seen in {posting.ats_posting_id: posting for posting in pulled}.values():
+        posting = by_id.get(seen.ats_posting_id)
+        if posting is None:
+            posting = JobPosting(
+                owner_id=owner_id,
+                source=ats,
+                source_posting_id=seen.ats_posting_id,
+                company=company,
+                ats=ats,
+                ats_board=ats_board,
+                ats_posting_id=seen.ats_posting_id,
+                created_at=now,
+            )
+            _set_envelope(posting, seen)
+            session.add(posting)
+            new += 1
+        elif posting.content_hash != _content_hash(
+            seen.title, seen.location_text, seen.description
+        ):
+            _set_envelope(posting, seen)
+            changed += 1
+        else:
+            unchanged += 1
+        if posting.closed_at is not None:
+            reopen(posting)
+            reopened += 1
+        posting.last_seen_at = now
+        posting.raw_ats_payload = seen.raw_payload
+    return Stored(new=new, changed=changed, unchanged=unchanged, reopened=reopened)
+
+
+def _set_envelope(posting: JobPosting, seen: PulledPosting) -> None:
+    set_text(
+        posting,
+        title=seen.title,
+        location_text=seen.location_text,
+        description=seen.description,
+    )
+    # The ATS's value or none: never one read out of a description since replaced
+    posting.workplace_type = seen.workplace_type
+    posting.url = seen.url
+    posting.ats_published_at = seen.ats_published_at

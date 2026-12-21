@@ -1,9 +1,12 @@
-from typing import Annotated
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 
 from job_scout.discovery import domain as discovery
+from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
+from job_scout.job_postings.domain import PulledPosting
+from job_scout.job_postings.extraction import WorkplaceType
 from job_scout.searches.models import Search
 from job_scout.watchlist.models import WatchlistEntry
 
@@ -30,6 +33,103 @@ class EtlWatchlistEntry(BaseModel):
             verified=entry.verified,
             company_name=entry.company_name,
         )
+
+
+def _without_nul(value: Any) -> Any:
+    """The JSON value with NUL characters dropped from its texts: Postgres stores none, and
+    one in a posting must not keep its whole board out."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    return value
+
+
+_Stored = AfterValidator(_without_nul)
+
+
+class SnapshotPosting(BaseModel):
+    """One posting on the board, as the ETL's adapter mapped it."""
+
+    ats_posting_id: Annotated[NonBlank, _Stored]  # the ATS's own id, unique on the board
+    title: Annotated[NonBlank, _Stored]
+    location_text: Annotated[str | None, _Stored] = None
+    workplace_type: WorkplaceType | None = None  # only what the ATS itself says
+    # The complete plain text; null only in a snapshot without descriptions
+    description: Annotated[str | None, _Stored] = None
+    url: Annotated[str | None, _Stored] = None
+    ats_published_at: AwareDatetime | None = None
+    raw_payload: Annotated[dict[str, Any], _Stored]  # the posting as the ATS sent it
+
+
+class BoardSnapshot(BaseModel):
+    """Everything one pull read from a board."""
+
+    ats: str
+    ats_board: str
+    complete: bool  # whether these are all the board's postings: only then may others close
+    includes_descriptions: bool
+    board_name: Annotated[str | None, _Stored] = None  # the company, as the ATS names it
+    postings: list[SnapshotPosting]
+
+    @model_validator(mode="after")
+    def _described(self) -> Self:
+        if not self.includes_descriptions:
+            raise ValueError("snapshots without descriptions are not ingested yet")
+        missing = [p.ats_posting_id for p in self.postings if p.description is None]
+        if missing:
+            raise ValueError(
+                f"includes_descriptions is true, but {len(missing)} postings have none, "
+                f"such as {missing[0]}"
+            )
+        return self
+
+    def pulled(self) -> list[PulledPosting]:
+        return [
+            PulledPosting(
+                ats_posting_id=posting.ats_posting_id,
+                title=posting.title,
+                location_text=(posting.location_text or "").strip() or None,
+                workplace_type=posting.workplace_type,
+                description=posting.description or "",
+                url=posting.url,
+                ats_published_at=posting.ats_published_at,
+                raw_payload=posting.raw_payload,
+            )
+            for posting in self.postings
+        ]
+
+
+class SnapshotIngested(BaseModel):
+    """What a snapshot came to."""
+
+    new: int
+    changed: int  # already stored, with another title, location or description
+    unchanged: int
+    reopened: int  # closed ones on the board again, counted as changed or unchanged too
+    closed: int  # open ones no longer on the board
+
+    @classmethod
+    def of(cls, ingested: etl_api.Ingested) -> "SnapshotIngested":
+        stored = ingested.stored
+        return cls(
+            new=stored.new,
+            changed=stored.changed,
+            unchanged=stored.unchanged,
+            reopened=stored.reopened,
+            closed=ingested.closed,
+        )
+
+
+class PullOutcome(BaseModel):
+    """A pull that produced no snapshot."""
+
+    ats: str
+    ats_board: str
+    outcome: Literal["failed", "rate_limited"]
+    error: Annotated[NonBlank, _Stored] = Field(examples=["Greenhouse answered 404 Not Found"])
 
 
 class EtlSearch(BaseModel):
