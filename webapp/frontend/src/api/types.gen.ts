@@ -682,11 +682,30 @@ export type EtlSearch = {
 };
 
 /**
+ * EtlSearchProvider
+ *
+ * A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):
+ * the ETL makes the searches.
+ */
+export type EtlSearchProvider = {
+    provider: SearchProvider;
+    /**
+     * Api Key
+     */
+    api_key: string;
+};
+
+/**
  * EtlSearches
  *
- * What Discovery runs: each active Search on each search host.
+ * What Discovery runs: each active Search on each search host, through each Search
+ * Provider that has a key.
  */
 export type EtlSearches = {
+    /**
+     * Search Providers
+     */
+    search_providers: Array<EtlSearchProvider>;
     /**
      * Searches
      */
@@ -1451,6 +1470,22 @@ export type SearchGroupRead = {
      * Searches
      */
     searches: Array<SearchRead>;
+};
+
+export type SearchProvider = 'serper' | 'brave';
+
+/**
+ * SearchProviderRead
+ *
+ * A Search Provider, and the owner's key for it, never in full.
+ */
+export type SearchProviderRead = {
+    search_provider: SearchProvider;
+    /**
+     * Name
+     */
+    name: string;
+    key: ProviderKeyRead | null;
 };
 
 /**
@@ -3425,6 +3460,84 @@ export type SaveDefaultsResponses = {
 };
 
 export type SaveDefaultsResponse = SaveDefaultsResponses[keyof SaveDefaultsResponses];
+
+export type ListSearchProvidersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/search-providers';
+};
+
+export type ListSearchProvidersResponses = {
+    /**
+     * Response List Search Providers
+     *
+     * Successful Response
+     */
+    200: Array<SearchProviderRead>;
+};
+
+export type ListSearchProvidersResponse = ListSearchProvidersResponses[keyof ListSearchProvidersResponses];
+
+export type RemoveSearchProviderKeyData = {
+    body?: never;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/key';
+};
+
+export type RemoveSearchProviderKeyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemoveSearchProviderKeyError = RemoveSearchProviderKeyErrors[keyof RemoveSearchProviderKeyErrors];
+
+export type RemoveSearchProviderKeyResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveSearchProviderKeyResponse = RemoveSearchProviderKeyResponses[keyof RemoveSearchProviderKeyResponses];
+
+export type SaveSearchProviderKeyData = {
+    body: ProviderKeySave;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/key';
+};
+
+export type SaveSearchProviderKeyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSearchProviderKeyError = SaveSearchProviderKeyErrors[keyof SaveSearchProviderKeyErrors];
+
+export type SaveSearchProviderKeyResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSearchProviderKeyResponse = SaveSearchProviderKeyResponses[keyof SaveSearchProviderKeyResponses];
 
 export type ListWatchlistData = {
     body?: never;

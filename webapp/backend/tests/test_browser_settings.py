@@ -1,11 +1,12 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
-recommended Evaluation default kept through setup, and Discovery's limit on companies a
-day's run adds."""
+recommended Evaluation default kept through setup, a Search Provider's key added, refused and
+removed, and Discovery's limit on companies a day's run adds."""
 
 import httpx
+import httpx2
 import pytest
-from conftest import TEST_KEY, set_up_defaults, set_up_provider
+from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, expect
 
 from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
@@ -106,6 +107,59 @@ async def test_setup_keeps_the_recommended_evaluation_default_and_settings_shows
         ("claude-opus-5-5", None),
         ("claude-opus-5-5", None),
     ]
+
+
+async def test_a_search_providers_key_is_added_refused_and_removed(
+    page: Page, api_url: str, fake_search_providers: FakeSearchProviders
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+
+    async def accept(dialog: Dialog) -> None:
+        await dialog.accept()
+
+    page.on("dialog", accept)
+    no_key = page.get_by_text("No key is set, so Discovery makes no searches.")
+    await page.goto("/#/settings")
+    serper = page.get_by_role("list", name="Search Providers").get_by_role(
+        "listitem", name="Serper"
+    )
+    await expect(no_key).to_be_visible()
+    await page.goto("/#/searches")
+    notice = page.get_by_text("Discovery makes no searches: no Search Provider has a key.")
+    await expect(notice).to_be_visible()
+    await notice.get_by_role("link", name="Settings").click()
+
+    await serper.get_by_label("Serper API key").fill("serper-key-0123456789")
+    await serper.get_by_role("button", name="Save key").click()
+    await expect(serper).to_contain_text("ser…6789")
+    await expect(no_key).to_be_hidden()
+
+    fake_search_providers.answer(httpx2.Response(403, json={"message": "Unauthorized."}))
+    await serper.get_by_role("button", name="Replace key").click()
+    await serper.get_by_label("Serper API key").fill("another-key-0123456789")
+    release = fake_search_providers.hold()
+    await serper.get_by_role("button", name="Save key").click()
+    # A check under way cannot be cancelled, only waited for
+    try:
+        await expect(serper.get_by_role("button", name="Checking…")).to_be_visible()
+        await expect(serper.get_by_role("button", name="Cancel")).to_be_disabled()
+    finally:
+        release.set()  # or the API never stops
+    await expect(serper.get_by_role("alert")).to_have_text("Serper refused the key: Unauthorized.")
+    await serper.get_by_role("button", name="Cancel").click()
+    await expect(serper).to_contain_text("ser…6789")
+
+    await page.goto("/#/searches")
+    await expect(page.get_by_role("heading", name="Searches")).to_be_visible()
+    await expect(page.get_by_text("No Searches yet.")).to_be_visible()
+    await expect(notice).to_be_hidden()
+
+    await page.goto("/#/settings")
+    await serper.get_by_role("button", name="Remove key").click()
+    await expect(serper).to_contain_text("No key")
+    await expect(no_key).to_be_visible()
 
 
 async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(

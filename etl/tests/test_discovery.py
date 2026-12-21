@@ -1,5 +1,5 @@
 """`discovery`, DAG 1's second task: the ETL runs every active Search on every known ATS search
-host through the search providers whose keys are configured, and submits each run's raw
+host through the search providers the user has given a key for, and submits each run's raw
 results to the webapp, which files them into the Watchlist and Leads."""
 
 import asyncio
@@ -11,10 +11,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import ETL_TOKEN, Etl
+from conftest import ETL_TOKEN, WEBAPP, Etl
 from pydantic import SecretStr
 
 from job_scout_etl import tasks
+from job_scout_etl.config import EtlSettings
 
 ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
 
@@ -212,14 +213,13 @@ def brave(etl: Etl) -> FakeBrave:
     return FakeBrave(etl)
 
 
-def with_keys(etl: Etl, *, serper: str | None = None, brave: str | None = None) -> Etl:
-    etl.settings = etl.settings.model_copy(
-        update={
-            "serper_api_key": None if serper is None else SecretStr(serper),
-            "brave_api_key": None if brave is None else SecretStr(brave),
-        }
-    )
-    return etl
+async def save_keys(user: httpx2.AsyncClient, **keys: str) -> None:
+    """Save each search provider's key in Settings, as the user would."""
+    for provider, key in keys.items():
+        response = await user.put(
+            f"/api/settings/search-providers/{provider}/key", json={"api_key": key}
+        )
+        assert response.status_code == 200, response.text
 
 
 async def discover(etl: Etl) -> tasks.Discovered:
@@ -245,7 +245,7 @@ async def test_each_search_runs_on_every_search_host_and_its_results_are_filed(
             "Staff Software Engineer at Initech",
         ),
     )
-    with_keys(etl, serper="serper-key")
+    await save_keys(user, serper="serper-key")
 
     discovered = await discover(etl)
 
@@ -287,7 +287,7 @@ async def test_serper_is_read_up_to_six_pages_of_ten_results(
     await searches_for(user, "remote", "New York")
     serper.finds(query("remote", "myworkdayjobs.com"), *[workday(n) for n in range(75)])
     serper.finds(query("New York", "myworkdayjobs.com"), *[workday(n) for n in range(100, 113)])
-    with_keys(etl, serper="serper-key")
+    await save_keys(user, serper="serper-key")
 
     await discover(etl)
 
@@ -309,7 +309,7 @@ async def test_an_empty_first_page_from_serper_is_asked_for_again(
     q = query("remote", "job-boards.greenhouse.io")
     serper.finds(q, greenhouse(1))
     serper.answer_next(q, httpx2.Response(200, json={"organic": []}))
-    with_keys(etl, serper="serper-key")
+    await save_keys(user, serper="serper-key")
 
     await discover(etl)
 
@@ -324,7 +324,7 @@ async def test_each_run_submits_urls_and_serper_titles_only_in_ranking_order(
     serper.finds(query("remote", "job-boards.greenhouse.io"), greenhouse(1), greenhouse(2))
     # The same posting again, on a later page of another host's query: submitted once
     serper.finds(query("remote", "jobs.lever.co"), greenhouse(3), greenhouse(1))
-    with_keys(etl, serper="serper-key")
+    await save_keys(user, serper="serper-key")
 
     await discover(etl)
 
@@ -341,14 +341,14 @@ async def test_each_run_submits_urls_and_serper_titles_only_in_ranking_order(
     ]
 
 
-async def test_brave_runs_whenever_its_key_is_configured_and_keeps_urls_only(
+async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
 ) -> None:
     ids = await searches_for(user, "remote")
     both = workday(1)
     serper.finds(query("remote", "myworkdayjobs.com"), both)
     brave.finds(query("remote", "myworkdayjobs.com"), workday(2), both)
-    with_keys(etl, serper="serper-key", brave="brave-key")
+    await save_keys(user, serper="serper-key", brave="brave-key")
 
     await discover(etl)
 
@@ -371,7 +371,7 @@ async def test_brave_runs_alone_and_is_read_up_to_three_pages_of_twenty(
 ) -> None:
     await searches_for(user, "remote")
     brave.finds(query("remote", "myworkdayjobs.com"), *[workday(n) for n in range(75)])
-    with_keys(etl, brave="brave-key")
+    await save_keys(user, brave="brave-key")
 
     await discover(etl)
 
@@ -397,7 +397,7 @@ async def test_a_failed_search_is_reported_and_does_not_stop_the_others(
         query("New York", "jobs.lever.co"),
         hit("https://jobs.lever.co/initech/0b4f6d3e-1111-2222-3333-444455556666"),
     )
-    with_keys(etl, serper="serper-key")
+    await save_keys(user, serper="serper-key")
 
     discovered = await discover(etl)
 
@@ -427,7 +427,7 @@ async def test_a_search_that_failed_on_one_provider_is_reported_failed_after_bot
         query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, text="bad key")
     )
     brave.finds(query("remote", "myworkdayjobs.com"), workday(1))
-    with_keys(etl, serper="serper-key", brave="brave-key")
+    await save_keys(user, serper="serper-key", brave="brave-key")
 
     await discover(etl)
 
@@ -459,7 +459,8 @@ async def test_a_query_the_provider_could_not_answer_is_retried(
     serper.finds(q, greenhouse(1))
     serper.answer_next(q, failure, failure)
 
-    await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    await discover(etl)
 
     assert [page for asked, page in serper.asked if asked == q] == [1, 1, 1]
     assert await boards(user) == ["acme"]
@@ -473,7 +474,8 @@ async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_sea
     q = query("remote", "job-boards.greenhouse.io")
     serper.answer_next(q, *[httpx2.ConnectError("Connection refused")] * 3)
 
-    discovered = await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    discovered = await discover(etl)
 
     assert [page for asked, page in serper.asked if asked == q] == [1, 1, 1]
     assert await last_runs(user) == {
@@ -485,23 +487,76 @@ async def test_a_provider_still_unreachable_after_its_last_attempt_fails_the_sea
     assert discovered == tasks.Discovered(searches=1, failed=1)
 
 
-async def test_with_no_provider_configured_every_search_is_reported_failed(
+async def test_with_no_key_nothing_is_searched_and_no_search_is_reported_failed(
     etl: Etl, user: httpx2.AsyncClient
 ) -> None:
     await searches_for(user, "remote", "New York")
 
     discovered = await discover(etl)
 
-    error = (
-        "No search provider is configured: set SERPER_API_KEY, BRAVE_API_KEY or both for the ETL"
-    )
-    assert await last_runs(user) == {"remote": ("failed", error), "New York": ("failed", error)}
     assert etl.outside.requests == []
-    assert discovered == tasks.Discovered(searches=2, failed=2)
+    assert await last_runs(user) == {"remote": (None, None), "New York": (None, None)}
+    assert discovered == tasks.Discovered(searches=0, failed=0)
 
 
-async def test_with_no_searches_nothing_is_searched(etl: Etl, serper: FakeSerper) -> None:
-    discovered = await discover(with_keys(etl, serper="serper-key"))
+async def test_a_key_left_in_the_environment_is_ignored(
+    etl: Etl, user: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await searches_for(user, "remote")
+    monkeypatch.setenv("SERPER_API_KEY", "left-in-the-environment")
+    monkeypatch.setenv("BRAVE_API_KEY", "left-in-the-environment")
+    settings = EtlSettings(job_scout_api_url=WEBAPP, etl_service_token=SecretStr(ETL_TOKEN))
+
+    await tasks.discovery(settings, transport=etl.transport)
+
+    assert etl.outside.requests == []
+
+
+async def test_a_key_replaced_or_removed_in_settings_applies_from_the_next_run(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
+) -> None:
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key", brave="brave-key")
+    await discover(etl)
+    await save_keys(user, serper="another-serper-key")
+    await user.delete("/api/settings/search-providers/brave/key")
+    serper.keys.clear()
+    brave.keys.clear()
+
+    await discover(etl)
+
+    assert set(serper.keys) == {"another-serper-key"}
+    assert brave.keys == []
+
+
+async def test_the_keys_stay_out_of_the_logs_and_the_tasks_result(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key", brave="brave-key")
+    serper.answer_next(
+        query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, text="No: serper-key")
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        discovered = await discover(etl)
+
+    assert set(serper.keys + brave.keys) == {"serper-key", "brave-key"}
+    # What the task returns is its XCom
+    for seen in (caplog.text, repr(discovered), str(await last_runs(user))):
+        assert "serper-key" not in seen
+        assert "brave-key" not in seen
+
+
+async def test_with_no_searches_nothing_is_searched(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper
+) -> None:
+    await save_keys(user, serper="serper-key")
+    discovered = await discover(etl)
 
     assert serper.asked == []
     assert discovered == tasks.Discovered(searches=0, failed=0)
@@ -512,7 +567,8 @@ async def test_a_double_quote_in_a_search_term_is_left_out_of_its_query(
 ) -> None:
     await searches_for(user, 'New "York"')
 
-    await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    await discover(etl)
 
     assert queries(serper.asked)[0] == f'"{STAFF}" "New York" site:job-boards.greenhouse.io'
 
@@ -533,7 +589,8 @@ async def test_brave_reads_on_past_a_short_page_while_it_says_more_results_follo
     unsaid = query("remote", "apply.workable.com")
     brave.answer_next(unsaid, brave_page(workday(6)["url"], more=None))
 
-    await discover(with_keys(etl, brave="brave-key"))
+    await save_keys(user, brave="brave-key")
+    await discover(etl)
 
     assert [page for asked, page in brave.asked if asked == q] == [0, 1, 2]
     assert [page for asked, page in brave.asked if asked == short] == [0]
@@ -555,7 +612,8 @@ async def test_brave_requests_are_spaced_apart_even_after_a_retry(
         update={"brave_request_interval_seconds": interval, "search_retry_wait_seconds": 0.3}
     )
 
-    await discover(with_keys(etl, brave="brave-key"))
+    await save_keys(user, brave="brave-key")
+    await discover(etl)
 
     limited, retried, second_page = brave.sent_at[:3]
     assert retried - limited >= 0.3
@@ -593,7 +651,8 @@ async def test_an_answer_of_an_unknown_shape_fails_only_its_search(
     )
     fake.finds(query("New York", "job-boards.greenhouse.io"), greenhouse(1))
 
-    discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+    await save_keys(user, **{provider: "a-key"})
+    discovered = await discover(etl)
 
     runs = await last_runs(user)
     label = provider.capitalize()
@@ -624,7 +683,8 @@ async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_an
     )
 
     with caplog.at_level(logging.WARNING):
-        await discover(with_keys(etl, **{provider: key}))
+        await save_keys(user, **{provider: key})
+        await discover(etl)
 
     label = provider.capitalize()
     assert await last_runs(user) == {
@@ -656,7 +716,8 @@ async def test_an_answer_that_cannot_be_decoded_fails_only_its_search(
     )
     fake.finds(query("New York", "job-boards.greenhouse.io"), greenhouse(1))
 
-    discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+    await save_keys(user, **{provider: "a-key"})
+    discovered = await discover(etl)
 
     runs = await last_runs(user)
     label = provider.capitalize()
@@ -701,7 +762,8 @@ async def test_a_title_is_submitted_without_the_characters_that_cannot_be_stored
     )
     serper.finds(query("New York", "myworkdayjobs.com"), workday(5))
 
-    discovered = await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    discovered = await discover(etl)
 
     remote, new_york = submitted(etl)
     assert remote["results"] == [
@@ -747,7 +809,8 @@ async def test_a_result_whose_link_cannot_be_stored_is_left_out_and_logged(
         brave.finds(query("New York", "myworkdayjobs.com"), workday(5))
 
     with caplog.at_level(logging.WARNING):
-        discovered = await discover(with_keys(etl, **{provider: "a-key"}))
+        await save_keys(user, **{provider: "a-key"})
+        discovered = await discover(etl)
 
     remote, new_york = submitted(etl)
     title = "Job" if provider == "serper" else None
@@ -830,7 +893,8 @@ async def test_google_redirects_are_replaced_with_the_links_they_lead_to(
         workday(2),
     )
 
-    await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    await discover(etl)
 
     (run,) = submitted(etl)
     assert run["results"] == [
@@ -894,7 +958,8 @@ async def test_a_redirect_that_does_not_resolve_is_left_out_and_logged(
     )
 
     with caplog.at_level(logging.WARNING):
-        discovered = await discover(with_keys(etl, serper="serper-key"))
+        await save_keys(user, serper="serper-key")
+        discovered = await discover(etl)
 
     (run,) = submitted(etl)
     assert [r["url"] for r in run["results"]] == [workday(1)["url"], workday(2)["url"]]
@@ -934,7 +999,8 @@ async def test_a_malformed_redirect_is_left_out_and_a_malformed_real_link_change
     )
 
     with caplog.at_level(logging.WARNING):
-        await discover(with_keys(etl, serper="serper-key"))
+        await save_keys(user, serper="serper-key")
+        await discover(etl)
 
     # What is not a redirect is the webapp's to judge: it drops the malformed link
     (run,) = submitted(etl)
@@ -961,7 +1027,8 @@ async def test_a_redirect_that_cannot_be_encoded_is_left_out(
     )
 
     with caplog.at_level(logging.WARNING):
-        await discover(with_keys(etl, serper="serper-key"))
+        await save_keys(user, serper="serper-key")
+        await discover(etl)
 
     (run,) = submitted(etl)
     assert [r["url"] for r in run["results"]] == [workday(1)["url"]]
@@ -986,7 +1053,8 @@ async def test_a_querys_only_redirect_does_not_fail_its_search_when_it_cannot_be
     )
 
     with caplog.at_level(logging.WARNING):
-        discovered = await discover(with_keys(etl, serper="serper-key"))
+        await save_keys(user, serper="serper-key")
+        discovered = await discover(etl)
 
     (run,) = submitted(etl)
     assert run["results"] == [workday(1)]
@@ -1014,7 +1082,8 @@ async def test_a_query_whose_redirects_all_fail_to_resolve_fails_its_search(
     google.answer("good", leads_to(workday(1)["url"]))
     serper.finds(query("New York", "myworkdayjobs.com"), hit(goto("good")))
 
-    discovered = await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    discovered = await discover(etl)
 
     assert await last_runs(user) == {
         "remote": (
@@ -1044,7 +1113,8 @@ async def test_a_redirect_google_could_not_answer_is_retried(
     )
     serper.finds(query("remote", "myworkdayjobs.com"), hit(goto("one"), "One"))
 
-    await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    await discover(etl)
 
     assert google.asked == ["one", "one", "one"]
     assert await leads(user) == {workday(1)["url"]: "One"}
@@ -1058,7 +1128,8 @@ async def test_redirects_are_resolved_a_few_at_a_time_without_the_providers_key(
         google.answer(str(n), leads_to(workday(n)["url"]))
     serper.finds(query("remote", "myworkdayjobs.com"), *[hit(goto(str(n))) for n in range(25)])
 
-    await discover(with_keys(etl, serper="serper-key"))
+    await save_keys(user, serper="serper-key")
+    await discover(etl)
 
     (run,) = submitted(etl)
     assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(25)]

@@ -14,11 +14,15 @@ import {
   listOfferedModelsQueryKey,
   listProvidersOptions,
   listProvidersQueryKey,
+  listSearchProvidersOptions,
+  listSearchProvidersQueryKey,
   refreshModelsMutation,
   removeProviderKeyMutation,
+  removeSearchProviderKeyMutation,
   saveDefaultsMutation,
   saveDiscoveryOptionsMutation,
   saveProviderKeyMutation,
+  saveSearchProviderKeyMutation,
   saveShowSnapshotsMutation,
   unhideModelMutation,
 } from './api/@tanstack/react-query.gen'
@@ -29,8 +33,10 @@ import type {
   ModelRead,
   OfferedModelRead,
   Provider,
+  ProviderKeyRead,
   ProviderModelsRead,
   ProviderRead,
+  SearchProviderRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
 import { ModelChoiceFields, offeredModel, validChoice } from './ModelChoiceFields'
@@ -45,6 +51,7 @@ export function SettingsPage() {
       <ProvidersSection />
       <ModelsSection />
       <DefaultsSection />
+      <SearchProvidersSection />
       <DiscoverySection />
     </section>
   )
@@ -110,14 +117,9 @@ function ProvidersSection() {
 
 function ProviderItem({ provider }: { provider: ProviderRead }) {
   const keyChanged = useKeyChanged()
-  const [replacing, setReplacing] = useState(false)
+  const save = useMutation({ ...saveProviderKeyMutation(), onSuccess: keyChanged })
   const remove = useMutation({ ...removeProviderKeyMutation(), onSuccess: keyChanged })
   const path = { provider: provider.provider }
-
-  function confirmRemove() {
-    const last = 'If it is your only Provider, the app returns to the setup screen.'
-    if (window.confirm(`Remove your ${provider.name} key?\n\n${last}`)) remove.mutate({ path })
-  }
 
   if (!provider.available) {
     return (
@@ -128,16 +130,49 @@ function ProviderItem({ provider }: { provider: ProviderRead }) {
   }
 
   return (
-    <li aria-label={provider.name}>
-      <strong>{provider.name}</strong>{' '}
-      {provider.key ? (
+    <KeyItem
+      name={provider.name}
+      storedKey={provider.key}
+      saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
+      removeKey={() => remove.mutateAsync({ path })}
+      removing="If it is your only Provider, the app returns to the setup screen."
+    />
+  )
+}
+
+/** A company the app calls with a key of the user's: the key, masked, to replace or remove, or
+ * the form to add one. `removing` warns what removing the key does. */
+function KeyItem({
+  name,
+  storedKey,
+  saveKey,
+  removeKey,
+  removing,
+}: {
+  name: string
+  storedKey: ProviderKeyRead | null
+  saveKey: (apiKey: string) => Promise<unknown>
+  removeKey: () => Promise<unknown>
+  removing: string
+}) {
+  const [replacing, setReplacing] = useState(false)
+  const remove = useMutation({ mutationFn: removeKey })
+
+  function confirmRemove() {
+    if (window.confirm(`Remove your ${name} key?\n\n${removing}`)) remove.mutate()
+  }
+
+  return (
+    <li aria-label={name}>
+      <strong>{name}</strong>{' '}
+      {storedKey ? (
         <>
-          <code>{provider.key.masked}</code>, saved {age(provider.key.saved_at)}
+          <code>{storedKey.masked}</code>, saved {age(storedKey.saved_at)}
         </>
       ) : (
         <span className="missing">No key</span>
       )}
-      {provider.key && !replacing && (
+      {storedKey && !replacing && (
         <div className="actions">
           <button type="button" onClick={() => setReplacing(true)}>
             Replace key
@@ -152,12 +187,12 @@ function ProviderItem({ provider }: { provider: ProviderRead }) {
           </button>
         </div>
       )}
-      {(!provider.key || replacing) && (
+      {(!storedKey || replacing) && (
         <KeyForm
-          provider={provider.provider}
-          name={provider.name}
+          name={name}
+          saveKey={saveKey}
           onSaved={() => setReplacing(false)}
-          onCancel={provider.key ? () => setReplacing(false) : undefined}
+          onCancel={storedKey ? () => setReplacing(false) : undefined}
         />
       )}
       {remove.isError && <p role="alert">Could not remove the key. Try again.</p>}
@@ -357,6 +392,55 @@ function DefaultItem({ entry, models }: { entry: DefaultRead; models: OfferedMod
   )
 }
 
+function SearchProvidersSection() {
+  const searchProviders = useQuery(listSearchProvidersOptions())
+
+  return (
+    <>
+      <h3>Search Providers</h3>
+      <p>
+        The companies whose web search Discovery runs your Searches on, with your API key for
+        each. Discovery uses every one that has a key: start with Serper, and add Brave to find
+        some companies Serper misses. A key is checked with one search, which counts as use on your
+        plan, before it is saved, and is never shown in full again.
+      </p>
+      {searchProviders.isPending && <Loading />}
+      {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
+      {searchProviders.data && (
+        <>
+          {!searchProviders.data.some((each) => each.key) && (
+            <p className="missing">No key is set, so Discovery makes no searches.</p>
+          )}
+          <ul className="rows" aria-label="Search Providers">
+            {searchProviders.data.map((each) => (
+              <SearchProviderItem key={each.search_provider} searchProvider={each} />
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  )
+}
+
+function SearchProviderItem({ searchProvider }: { searchProvider: SearchProviderRead }) {
+  const queryClient = useQueryClient()
+  const keyChanged = () =>
+    queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
+  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: keyChanged })
+  const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: keyChanged })
+  const path = { search_provider: searchProvider.search_provider }
+
+  return (
+    <KeyItem
+      name={searchProvider.name}
+      storedKey={searchProvider.key}
+      saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
+      removeKey={() => remove.mutateAsync({ path })}
+      removing="Discovery stops searching with it. With no key left, it makes no searches."
+    />
+  )
+}
+
 function DiscoverySection() {
   const options = useQuery(getDiscoveryOptionsOptions())
 
@@ -365,7 +449,7 @@ function DiscoverySection() {
       <h3>Discovery</h3>
       <p>
         Each day Discovery adds the companies its Searches find to your Watchlist, in the order
-        the search providers rank them. A limit spreads a large find over several days, keeping
+        the Search Providers rank them. A limit spreads a large find over several days, keeping
         each day's Evaluations bounded: companies over it are added by a later day's run.
       </p>
       {options.isPending && <Loading />}
@@ -453,32 +537,31 @@ function ChoiceText({ choice, models }: { choice: ModelChoiceBody; models: Offer
   )
 }
 
-/** Saves a Provider's key once the Provider accepts it; shows the Provider's reason if not. */
-export function KeyForm({
-  provider,
+/** Saves a key with `saveKey`, which resolves once the company it is for accepts the key; shows
+ * the reason if it does not. */
+function KeyForm({
   name,
+  saveKey,
   onSaved,
   onCancel,
 }: {
-  provider: Provider
   name: string
+  saveKey: (apiKey: string) => Promise<unknown>
   onSaved?: () => void
   onCancel?: () => void
 }) {
-  const keyChanged = useKeyChanged()
   const [apiKey, setApiKey] = useState('')
   const save = useMutation({
-    ...saveProviderKeyMutation(),
-    onSuccess: async () => {
+    mutationFn: saveKey,
+    onSuccess: () => {
       setApiKey('')
-      await keyChanged()
       onSaved?.()
     },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    save.mutate({ path: { provider }, body: { api_key: apiKey } })
+    save.mutate(apiKey)
   }
 
   return (
@@ -502,7 +585,7 @@ export function KeyForm({
           {save.isPending ? 'Checking…' : 'Save key'}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={onCancel} disabled={save.isPending}>
             Cancel
           </button>
         )}
@@ -603,7 +686,9 @@ function DefaultsSetup() {
 
 /** Pick a Provider and give its key. */
 function ProviderSetup() {
+  const keyChanged = useKeyChanged()
   const providers = useQuery(listProvidersOptions())
+  const save = useMutation({ ...saveProviderKeyMutation(), onSuccess: keyChanged })
   const available = providers.data?.filter((provider) => provider.available) ?? []
   const [chosen, setChosen] = useState<Provider | null>(null)
   const provider = available.find((p) => p.provider === chosen) ?? available[0]
@@ -631,7 +716,13 @@ function ProviderSetup() {
               ))}
             </select>
           </label>
-          <KeyForm key={provider.provider} provider={provider.provider} name={provider.name} />
+          <KeyForm
+            key={provider.provider}
+            name={provider.name}
+            saveKey={(api_key) =>
+              save.mutateAsync({ path: { provider: provider.provider }, body: { api_key } })
+            }
+          />
         </div>
       )}
     </>

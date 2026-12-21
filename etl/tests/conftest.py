@@ -163,10 +163,16 @@ def webapp_settings(postgres_server: PostgresContainer) -> Iterator[Settings]:
         conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
 
 
+# What the webapp itself checks a Search Provider's key with, apart from the ETL's searches
+accepts_every_key = httpx2.MockTransport(lambda request: httpx2.Response(200, json={}))
+
+
 @pytest.fixture
 async def webapp_app(webapp_settings: Settings) -> AsyncIterator[FastAPI]:
     """The webapp's API, started, on an empty database."""
-    app = create_app(webapp_settings, model_lister=FakeModelLister())
+    app = create_app(
+        webapp_settings, model_lister=FakeModelLister(), search_transport=accepts_every_key
+    )
     async with LifespanManager(app):
         yield app
 

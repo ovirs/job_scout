@@ -17,7 +17,8 @@ class Base(DeclarativeBase):
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
-    return create_async_engine(settings.sqlalchemy_url)
+    # A statement's error, which is logged, never quotes its parameters: one may be a key
+    return create_async_engine(settings.sqlalchemy_url, hide_parameters=True)
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

@@ -6,6 +6,12 @@
 }
 
 :5173 {
+	# The ETL's endpoints hand out the Search Providers' keys in full (ADR 0006): only containers on
+	# the Compose network, or this machine, may reach them, and they call the API directly.
+	handle /api/etl/* {
+		respond 404
+	}
+
 	handle /api/* {
 		reverse_proxy {$API_URL}
 	}

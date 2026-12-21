@@ -1,5 +1,6 @@
 """The search providers Discovery runs its Searches on, behind one interface: Serper, the
-default, and Brave, a second source. Each runs whenever its key is configured.
+default, and Brave, a second source. The webapp hands over the ones to run, with their keys,
+which stay in memory only: never in a log, a task's result or an XCom (ADR 0006).
 
 A provider reads up to about 60 ranked results for a query, page by page, with no
 freshness filter. It keeps a result's title only where its terms allow storing it: Serper's
@@ -47,6 +48,14 @@ class SearchResult:
 
     url: str
     title: str | None
+
+
+@dataclass(frozen=True)
+class SearchProviderKey:
+    """A search provider to run Searches on, by its name in the webapp, and its API key."""
+
+    provider: str
+    api_key: SecretStr
 
 
 class SearchFailed(Exception):
@@ -227,31 +236,33 @@ class Brave:
 
 
 @asynccontextmanager
-async def configured(
-    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+async def connect(
+    keys: Sequence[SearchProviderKey],
+    settings: EtlSettings,
+    *,
+    transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[list[SearchProvider]]:
-    """The providers whose keys `settings` holds, Serper first, sending their requests over
-    `transport` when given (in tests)."""
+    """The providers `keys` are for, in their order, sending their requests over `transport`
+    when given (in tests)."""
     async with httpx2.AsyncClient(timeout=_TIMEOUT, transport=transport) as http:
-        providers: list[SearchProvider] = []
-        if settings.serper_api_key is not None:
-            providers.append(
-                Serper(
-                    http,
-                    settings.serper_api_key,
-                    retry_wait_seconds=settings.search_retry_wait_seconds,
-                )
+        yield [_connected(key, http, settings) for key in keys]
+
+
+def _connected(
+    key: SearchProviderKey, http: httpx2.AsyncClient, settings: EtlSettings
+) -> SearchProvider:
+    match key.provider:
+        case Serper.name:
+            return Serper(http, key.api_key, retry_wait_seconds=settings.search_retry_wait_seconds)
+        case Brave.name:
+            return Brave(
+                http,
+                key.api_key,
+                retry_wait_seconds=settings.search_retry_wait_seconds,
+                request_interval_seconds=settings.brave_request_interval_seconds,
             )
-        if settings.brave_api_key is not None:
-            providers.append(
-                Brave(
-                    http,
-                    settings.brave_api_key,
-                    retry_wait_seconds=settings.search_retry_wait_seconds,
-                    request_interval_seconds=settings.brave_request_interval_seconds,
-                )
-            )
-        yield providers
+        case unknown:
+            raise ValueError(f"The ETL cannot search on {unknown}")
 
 
 async def _ask(
