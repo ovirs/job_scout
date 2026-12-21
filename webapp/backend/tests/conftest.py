@@ -73,11 +73,17 @@ def settings(postgres_server: PostgresContainer) -> Iterator[Settings]:
 
 class FakeSearchProviders(httpx2.AsyncBaseTransport):
     """Serper's and Brave's search APIs, which the API checks a key with in tests: they accept
-    every key, or answer with what `answer` was given. Records the requests made."""
+    every key, or answer with what `answer` was given. Records the requests made. A test can
+    `hold` the next request, which then goes unanswered until the event it returns is set."""
 
     def __init__(self) -> None:
         self.requests: list[httpx2.Request] = []
         self._answer: httpx2.Response | httpx2.RequestError | None = None
+        self._held: asyncio.Event | None = None
+
+    def hold(self) -> asyncio.Event:
+        self._held = asyncio.Event()
+        return self._held
 
     def answer(self, answer: httpx2.Response | httpx2.RequestError) -> None:
         """Answer every later request with this response, or raise this error."""
@@ -85,6 +91,9 @@ class FakeSearchProviders(httpx2.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
+        held, self._held = self._held, None
+        if held is not None:
+            await held.wait()
         if isinstance(self._answer, httpx2.RequestError):
             raise self._answer
         return self._answer or httpx2.Response(200, json={})

@@ -139,7 +139,14 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
     fake_search_providers.answer(httpx2.Response(403, json={"message": "Unauthorized."}))
     await serper.get_by_role("button", name="Replace key").click()
     await serper.get_by_label("Serper API key").fill("another-key-0123456789")
+    release = fake_search_providers.hold()
     await serper.get_by_role("button", name="Save key").click()
+    # A check under way cannot be cancelled, only waited for
+    try:
+        await expect(serper.get_by_role("button", name="Checking…")).to_be_visible()
+        await expect(serper.get_by_role("button", name="Cancel")).to_be_disabled()
+    finally:
+        release.set()  # or the API never stops
     await expect(serper.get_by_role("alert")).to_have_text("Serper refused the key: Unauthorized.")
     await serper.get_by_role("button", name="Cancel").click()
     await expect(serper).to_contain_text("ser…6789")

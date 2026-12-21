@@ -4,13 +4,16 @@ A key is checked before it is saved, with one search request (see `key_check`). 
 handed the Search Providers that have a key, and Discovery runs on those and only those:
 removing a key stops Discovery on that Search Provider, and with none left it searches
 nothing.
+
+Changes to one key apply one at a time, in the order they came, each save's check included:
+a check that ends late never brings back a key removed or replaced since it began.
 """
 
 import uuid
 from datetime import UTC, datetime
 
 import httpx2
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +55,7 @@ async def save_key(
     """Save the owner's key for the Search Provider, replacing any earlier one, committed,
     once a search with it works. Raises `KeyNotAccepted`, saving nothing, when it does not.
     The search goes over `transport` when given (in tests)."""
+    await _lock(session, owner_id, search_provider)
     problem = await key_check.problem(search_provider, api_key, transport=transport)
     if problem is not None:
         raise KeyNotAccepted(problem)
@@ -73,7 +77,9 @@ async def save_key(
 async def remove_key(
     session: AsyncSession, *, owner_id: uuid.UUID, search_provider: SearchProvider
 ) -> None:
-    """Delete the owner's key for the Search Provider, committed. Raises `NoSuchKey`."""
+    """Delete the owner's key for the Search Provider, committed, once any save of it under
+    way has ended. Raises `NoSuchKey`."""
+    await _lock(session, owner_id, search_provider)
     removed = await session.scalar(
         delete(SearchProviderKey)
         .where(
@@ -85,3 +91,12 @@ async def remove_key(
     if removed is None:
         raise NoSuchKey
     await session.commit()
+
+
+async def _lock(
+    session: AsyncSession, owner_id: uuid.UUID, search_provider: SearchProvider
+) -> None:
+    """Change the owner's key for the Search Provider one request at a time, until the
+    transaction ends."""
+    key = func.hashtextextended(f"search_provider_key:{owner_id}:{search_provider}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))

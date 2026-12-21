@@ -585,7 +585,7 @@ function KeyForm({
           {save.isPending ? 'Checking…' : 'Save key'}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={onCancel} disabled={save.isPending}>
             Cancel
           </button>
         )}

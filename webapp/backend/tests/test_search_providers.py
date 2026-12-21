@@ -1,6 +1,7 @@
 """The Search Providers' keys: saved in Settings once the Search Provider accepts them, shown
 only masked, and handed in full to the ETL alone, which searches with those and only those."""
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -226,6 +227,43 @@ async def test_a_removed_key_is_no_longer_handed_to_the_etl(client: httpx.AsyncC
     assert removed.status_code == 204
     assert await shown(client) == {"serper": None, "brave": "BSA…z9y8"}
     assert await handed_to_the_etl(client) == [{"provider": "brave", "api_key": BRAVE_KEY}]
+
+
+async def test_a_key_removed_while_its_replacement_is_checked_stays_removed(
+    client: httpx.AsyncClient, fake_search_providers: FakeSearchProviders
+) -> None:
+    await save(client, KEY)
+    release = fake_search_providers.hold()
+    replacing = asyncio.create_task(save(client, "another-key-0123456789"))
+    while len(fake_search_providers.requests) < 2:
+        await asyncio.sleep(0.01)
+
+    removing = asyncio.create_task(remove(client))
+    await asyncio.wait({removing}, timeout=0.5)
+    release.set()
+
+    assert (await replacing).status_code == 200
+    assert (await removing).status_code == 204
+    assert await shown(client) == {"serper": None, "brave": None}
+    assert await handed_to_the_etl(client) == []
+
+
+async def test_of_two_keys_saved_at_once_the_later_one_is_kept(
+    client: httpx.AsyncClient, fake_search_providers: FakeSearchProviders
+) -> None:
+    release = fake_search_providers.hold()
+    earlier = asyncio.create_task(save(client, KEY))
+    while not fake_search_providers.requests:
+        await asyncio.sleep(0.01)
+
+    later = asyncio.create_task(save(client, "another-key-0123456789"))
+    await asyncio.wait({later}, timeout=0.5)
+    release.set()
+
+    assert (await earlier).status_code == (await later).status_code == 200
+    assert await handed_to_the_etl(client) == [
+        {"provider": "serper", "api_key": "another-key-0123456789"}
+    ]
 
 
 async def test_removing_a_key_the_owner_does_not_have_is_a_404(client: httpx.AsyncClient) -> None:
