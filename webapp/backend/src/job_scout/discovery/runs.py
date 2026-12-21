@@ -12,7 +12,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,51 +137,52 @@ async def first_runs_over(session: AsyncSession, *, owner_id: uuid.UUID, day: da
 async def update_first_runs(
     session: AsyncSession, run: SearchRun, *, left_out: Collection[str], supported: Collection[str]
 ) -> None:
-    """Take a run just recorded, or whose results were just filed, into account on its UTC
-    day. The limit leaving out companies on the ATSs `left_out` keeps those ATSs' First Runs
-    going past that day. The First Run of the ATS searched ends that day if nothing is left to
-    find there: every active Search ran on each of its hosts, through any Search Provider,
-    without failing, and no company was left out. A later run of the same day may undo that; no
-    later day does. The caller holds Discovery's lock, and commits."""
-    day = utc_day(run)
+    """Take a run whose results were just filed into account, on its UTC day. The limit leaving
+    out companies on the ATSs `left_out` keeps those ATSs' First Runs going past that day. The
+    First Run of the ATS searched ends that day if nothing is left to find there: every active
+    Search ran on each of its hosts, through any Search Provider, without failing, and no
+    company was left out. A failed run says nothing of that, having found only a part. A later
+    run of the same day may undo an end; no later day does. The caller holds Discovery's lock,
+    and commits."""
+    owner_id, day = run.owner_id, utc_day(run)
+    not_ended_before = FirstRun.ended_on.is_(None) | (FirstRun.ended_on == day)
     for ats_name in left_out:
-        await _save_first_run(session, run.owner_id, ats_name, day, ended=False, left_out=True)
+        await session.execute(
+            insert(FirstRun)
+            .values(owner_id=owner_id, ats=ats_name, left_out_on=day)
+            .on_conflict_do_update(
+                index_elements=[FirstRun.owner_id, FirstRun.ats],
+                # The latest day, though an earlier one's results may be filed after it
+                set_={"ended_on": None, "left_out_on": func.greatest(FirstRun.left_out_on, day)},
+                where=not_ended_before,
+            )
+        )
+    if run.status == "failed":
+        return
     ats = ats_registry.on_search_host(run.host)
     left_out_on = await session.scalar(
-        select(FirstRun.left_out_on).where(
-            FirstRun.owner_id == run.owner_id, FirstRun.ats == ats.name
-        )
+        select(FirstRun.left_out_on).where(FirstRun.owner_id == owner_id, FirstRun.ats == ats.name)
     )
     ended = (
         ats.name in supported  # else every company found is left out
         and left_out_on != day
-        and await _every_search_ran(session, run.owner_id, ats.search_hosts, day)
+        and await _every_search_ran(session, owner_id, ats.search_hosts, day)
     )
-    await _save_first_run(session, run.owner_id, ats.name, day, ended=ended, left_out=False)
+    ended_on = day if ended else None
+    await session.execute(
+        insert(FirstRun)
+        .values(owner_id=owner_id, ats=ats.name, ended_on=ended_on)
+        .on_conflict_do_update(
+            index_elements=[FirstRun.owner_id, FirstRun.ats],
+            set_={"ended_on": ended_on},
+            where=not_ended_before,
+        )
+    )
 
 
 def utc_day(run: SearchRun) -> date:
     """The day the run counts on, though its results may be filed after midnight."""
     return run.ran_at.astimezone(UTC).date()
-
-
-async def _save_first_run(
-    session: AsyncSession, owner_id: uuid.UUID, ats: str, day: date, *, ended: bool, left_out: bool
-) -> None:
-    """Record whether the First Run ended that day, unless an earlier day ended it, and, when
-    it is so, that the day left companies out."""
-    values: dict[str, date | None] = {"ended_on": day if ended else None}
-    if left_out:
-        values["left_out_on"] = day
-    await session.execute(
-        insert(FirstRun)
-        .values(owner_id=owner_id, ats=ats, **values)
-        .on_conflict_do_update(
-            index_elements=[FirstRun.owner_id, FirstRun.ats],
-            set_=values,
-            where=FirstRun.ended_on.is_(None) | (FirstRun.ended_on == day),
-        )
-    )
 
 
 async def _every_search_ran(

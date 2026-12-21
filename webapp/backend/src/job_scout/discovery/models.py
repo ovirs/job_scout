@@ -54,7 +54,8 @@ class SearchRun(Base):
 
 
 class FirstRun(Base):
-    """An ATS's First Run. An ATS without a row has not been searched yet."""
+    """An ATS's First Run. It goes on until a day ends it, so an ATS without a
+    row has one still to come or going on."""
 
     __tablename__ = "first_runs"
     __table_args__ = (UniqueConstraint("owner_id", "ats"),)

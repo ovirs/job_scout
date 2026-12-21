@@ -97,9 +97,7 @@ async def record_failure(
     await _lock(session, owner_id)
     if await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id) is not None:
         return
-    run = await runs.record(session, reported, owner_id=owner_id, status="failed", error=error)
-    supported = await ats_registry.supported(session) or frozenset()
-    await runs.update_first_runs(session, run, left_out=(), supported=supported)
+    await runs.record(session, reported, owner_id=owner_id, status="failed", error=error)
 
 
 async def _file(

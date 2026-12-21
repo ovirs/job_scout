@@ -350,6 +350,40 @@ async def test_results_filed_after_midnight_count_on_the_day_of_their_run(
     assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
 
 
+async def test_a_failed_runs_late_results_leave_an_ended_first_run_ended(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    first = await a_search(api)
+    run: dict[str, Any] = {"run_id": "run-1", "host": LEVER, "provider": "brave"}
+    await filed(api, first, lever(1), host=LEVER)
+    await report_failure(api, first, "Brave answered 500", **run)
+    a_day_passes(settings)
+    _, added = await searches_for(api, "remote", "New York")
+
+    await filed(api, first, lever(1), **run)
+    await filed(api, added, lever(2), host=LEVER)
+
+    assert first_run_boards(settings) == ["company-001"]
+
+
+async def test_results_filed_late_do_not_hide_a_company_left_out_since(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await set_limit(api, 1)
+    search_id = await a_search(api)
+    run: dict[str, Any] = {"run_id": "run-1", "host": LEVER, "provider": "brave"}
+    await report_failure(api, search_id, "Brave answered 500", **run)
+    a_day_passes(settings)
+    await filed(api, search_id, lever(1), lever(2), host=LEVER)
+    await filed(api, search_id, lever(3), **run)
+    await filed(api, search_id, host=LEVER)
+    a_day_passes(settings)
+
+    await filed(api, search_id, lever(2), host=LEVER)
+
+    assert first_run_boards(settings) == ["company-001", "company-002"]
+
+
 async def test_a_company_left_out_keeps_its_own_atss_first_run_going_wherever_it_was_found(
     api: httpx.AsyncClient, settings: Settings
 ) -> None:
