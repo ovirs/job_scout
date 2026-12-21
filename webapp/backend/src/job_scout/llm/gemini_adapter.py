@@ -100,34 +100,49 @@ class GeminiLlm:
         except gemini_schema.UnsupportedSchema as error:
             reason = f"Gemini cannot take the step's schema: {error}"
             return self._outcome(Failure("malformed", reason), self._choice.model, prompt)
+        contents = types.Content(role="user", parts=[types.Part(text=part) for part in parts])
+        # Each request the answer took: one, unless the model stopped to be continued
+        hops: list[types.GenerateContentResponse] = []
         try:
             # A client per call, closed after it: the worker connects afresh on every attempt
             async with genai.Client(
                 api_key=self._api_key, http_options=http_options(self._http)
             ).aio as client:
-                response = await client.models.generate_content(
-                    model=self._choice.model,
-                    contents=types.Content(
-                        role="user", parts=[types.Part(text=part) for part in parts]
-                    ),
-                    config=config,
-                )
+                continuation: bytes | None = None
+                while not hops or continuation is not None:
+                    response = await client.models.generate_content(
+                        model=self._choice.model,
+                        contents=contents,
+                        config=config.model_copy(update={"continuation_token": continuation}),
+                    )
+                    hops.append(response)
+                    continuation = _continuation(response)
         except genai.errors.ClientError as error:
+            # The tokens of the requests answered before it were used all the same
+            usage = _usage(hops)
             if error.code in TRANSIENT_CLIENT_ERRORS:
                 reason = f"The Gemini API call failed: {error.message or error}"
-                return self._outcome(Failure("error", reason), self._choice.model, prompt)
+                return self._outcome(
+                    Failure("error", reason), self._choice.model, prompt, usage=usage
+                )
             reason = f"Google rejected the request: {error.message or error}"
-            return self._outcome(Failure("rejected", reason), self._choice.model, prompt)
+            return self._outcome(
+                Failure("rejected", reason), self._choice.model, prompt, usage=usage
+            )
         except genai.errors.APIError as error:
             reason = f"The Gemini API call failed: {error.message or error}"
-            return self._outcome(Failure("error", reason), self._choice.model, prompt)
+            return self._outcome(
+                Failure("error", reason), self._choice.model, prompt, usage=_usage(hops)
+            )
         except TRANSPORT_ERRORS as error:
             reason = f"The Gemini API call failed: {error!r}"
-            return self._outcome(Failure("error", reason), self._choice.model, prompt)
-        model = response.model_version or self._choice.model
-        return self._outcome(
-            _result(response, schema), model, prompt, usage=_usage(response.usage_metadata)
-        )
+            return self._outcome(
+                Failure("error", reason), self._choice.model, prompt, usage=_usage(hops)
+            )
+        last = hops[-1]
+        model = last.model_version or self._choice.model
+        text = "".join(hop.text or "" for hop in hops)
+        return self._outcome(_result(last, text, schema), model, prompt, usage=_usage(hops))
 
     def _outcome[T](
         self, result: T | Failure, model: str, prompt: Prompt, *, usage: Usage | None = None
@@ -141,17 +156,34 @@ class GeminiLlm:
         )
 
 
-def _usage(usage: types.GenerateContentResponseUsageMetadata | None) -> Usage:
-    """Gemini's prompt count includes what it read from its cache, which it writes on its
-    own; its thinking is billed as output. An answer without a count used none we know of."""
-    if usage is None:
-        return Usage(input_tokens=0, cache_read_tokens=0, cache_write_tokens=None, output_tokens=0)
-    cached = usage.cached_content_token_count or 0
+def _continuation(response: types.GenerateContentResponse) -> bytes | None:
+    """The token to continue the answer with, when the model stopped before finishing it."""
+    if not response.candidates:
+        return None
+    candidate = response.candidates[0]
+    unfinished = candidate.finish_reason in (types.FinishReason.CONTINUATION, None)
+    return candidate.continuation_token if unfinished else None
+
+
+def _usage(hops: list[types.GenerateContentResponse]) -> Usage | None:
+    """The tokens of every request answered, each billed on its own; None without one.
+
+    Gemini's prompt count includes what it read from its cache, which it writes on its own;
+    its thinking is billed as output. An answer without a count used none we know of."""
+    if not hops:
+        return None
+    input_tokens = cache_read_tokens = output_tokens = 0
+    for hop in hops:
+        usage = hop.usage_metadata or types.GenerateContentResponseUsageMetadata()
+        cached = usage.cached_content_token_count or 0
+        input_tokens += max(0, (usage.prompt_token_count or 0) - cached)
+        cache_read_tokens += cached
+        output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
     return Usage(
-        input_tokens=(usage.prompt_token_count or 0) - cached,
-        cache_read_tokens=cached,
+        input_tokens=input_tokens,
+        cache_read_tokens=cache_read_tokens,
         cache_write_tokens=None,
-        output_tokens=(usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+        output_tokens=output_tokens,
     )
 
 
@@ -169,10 +201,15 @@ def _config(
         response_mime_type="application/json",
         response_json_schema=gemini_schema.convert(schema),
         thinking_config=thinking,
+        # Continued by the adapter, which counts the tokens of every request
+        automatic_continuation=False,
     )
 
 
-def _result[T: BaseModel](response: types.GenerateContentResponse, schema: type[T]) -> T | Failure:
+def _result[T: BaseModel](
+    response: types.GenerateContentResponse, text: str, schema: type[T]
+) -> T | Failure:
+    """The answer, from the last request's verdict and the text of every request."""
     if response.prompt_feedback is not None and response.prompt_feedback.block_reason:
         return Failure("refusal", "The model declined to answer")
     if not response.candidates:
@@ -185,6 +222,6 @@ def _result[T: BaseModel](response: types.GenerateContentResponse, schema: type[
     if finish_reason not in (types.FinishReason.STOP, None):
         return Failure("malformed", f"The answer stopped early: {finish_reason}")
     try:
-        return schema.model_validate_json(response.text or "")
+        return schema.model_validate_json(text)
     except ValidationError as error:
         return Failure("malformed", f"The answer did not have the expected shape: {error}")

@@ -154,15 +154,20 @@ class OpenAiLlm:
 
 
 def _usage(usage: ResponseUsage | None) -> Usage:
-    """OpenAI's input count includes what it read from its cache, and its output count the
-    reasoning; it writes its cache on its own. An answer without a count used none we know of."""
+    """OpenAI's input count includes what it read from and wrote to its cache, and its output
+    count the reasoning. An older answer may not count cache writes: they are then none we
+    know of. An answer without a count used none we know of."""
     if usage is None:
         return Usage(input_tokens=0, cache_read_tokens=0, cache_write_tokens=None, output_tokens=0)
-    cached = usage.input_tokens_details.cached_tokens
+    # Typed as always there, but the SDK does not check answers: a partial one may lack them
+    details = getattr(usage, "input_tokens_details", None)
+    read: int = getattr(details, "cached_tokens", None) or 0
+    # An answer from before OpenAI counted cache writes has none
+    written: int | None = getattr(details, "cache_write_tokens", None)
     return Usage(
-        input_tokens=usage.input_tokens - cached,
-        cache_read_tokens=cached,
-        cache_write_tokens=None,
+        input_tokens=max(0, usage.input_tokens - read - (written or 0)),
+        cache_read_tokens=read,
+        cache_write_tokens=written,
         output_tokens=usage.output_tokens,
     )
 

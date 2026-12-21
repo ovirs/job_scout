@@ -20,7 +20,7 @@ type CallOutcome = Literal["ok"] | FailureKind
 class LlmCall(Base):
     """One call to a Provider that answered, with the tokens it reported: retries, refusals
     and malformed answers included, since they are used all the same. A call that got no
-    answer used none, and is not recorded. Never changed once recorded."""
+    response reports no usage, so it is left out. Never changed once recorded."""
 
     __tablename__ = "llm_calls"
     __table_args__ = (Index("ix_llm_calls_owner_id_called_at", "owner_id", "called_at"),)
@@ -45,5 +45,5 @@ class LlmCall(Base):
     # As the Provider reported them; `input_tokens` without what was read from the cache
     input_tokens: Mapped[int]
     cache_read_tokens: Mapped[int]
-    cache_write_tokens: Mapped[int | None]  # null for a Provider that reports none
+    cache_write_tokens: Mapped[int | None]  # null when the Provider does not count them
     output_tokens: Mapped[int]

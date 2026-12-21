@@ -246,7 +246,7 @@ async def test_an_effort_openai_does_not_name_is_rejected_without_a_call() -> No
 
 USAGE = {
     "input_tokens": 3500,
-    "input_tokens_details": {"cached_tokens": 3000},
+    "input_tokens_details": {"cached_tokens": 3000, "cache_write_tokens": 400},
     "output_tokens": 900,
     "output_tokens_details": {"reasoning_tokens": 600},
     "total_tokens": 4400,
@@ -256,6 +256,17 @@ USAGE = {
 async def test_the_tokens_openai_reports_come_with_the_answer_the_cached_apart() -> None:
     outcome = await write_letter(
         OpenAi(200, {**response(text(json.dumps(LETTER))), "usage": USAGE})
+    )
+
+    assert outcome.usage == Usage(
+        input_tokens=100, cache_read_tokens=3000, cache_write_tokens=400, output_tokens=900
+    )
+
+
+async def test_an_answer_that_does_not_count_cache_writes_reports_none() -> None:
+    usage = {**USAGE, "input_tokens_details": {"cached_tokens": 3000}}
+    outcome = await write_letter(
+        OpenAi(200, {**response(text(json.dumps(LETTER))), "usage": usage})
     )
 
     assert outcome.usage == Usage(

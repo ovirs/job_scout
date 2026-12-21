@@ -4,7 +4,7 @@ API sums this month's tokens per Provider, model and step for Settings."""
 
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -30,6 +30,7 @@ from job_scout.llm import Failure
 from job_scout.llm.fake import A_CALLS_USAGE, NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import Usage
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_usage.domain import month_start
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.runtime import Runtime, open_runtime
 
@@ -290,8 +291,9 @@ async def test_this_months_tokens_are_summed_per_provider_model_and_step(
     # One call from last month, and one of another owner's, which do not count
     run_sql(
         settings,
-        "UPDATE llm_calls SET called_at = date_trunc('month', now()) - interval '1 second'"
+        "UPDATE llm_calls SET called_at = %(last_month)s"
         " WHERE id = (SELECT min(id) FROM llm_calls)",
+        last_month=month_start(datetime.now(UTC)) - timedelta(seconds=1),
     )
     run_sql(
         settings,

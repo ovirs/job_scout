@@ -1,6 +1,7 @@
 """The Gemini adapter, against Google's API answering as its REST docs show: what it asks
 for, and how each answer or failure becomes a step's outcome. No real key is used."""
 
+import base64
 import json
 import uuid
 from typing import Any
@@ -208,3 +209,59 @@ async def test_a_request_google_refused_used_no_tokens() -> None:
 
     assert isinstance(outcome.result, Failure)
     assert outcome.usage is None
+
+
+def unfinished(text: str, token: str) -> dict[str, Any]:
+    """An answer the model stopped before finishing, to be continued with the token."""
+    stopped = answer(text, finish_reason="CONTINUATION")
+    stopped["candidates"][0]["continuationToken"] = token
+    return stopped
+
+
+class GoogleInTurn:
+    """Google's API, answering each request with the next of the answers, and recording the
+    bodies."""
+
+    def __init__(self, *answers: tuple[int, Any]) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self._answers = list(answers)
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(json.loads(request.content))
+        status, body = self._answers.pop(0)
+        return httpx2.Response(status, json=body)
+
+
+TOKEN = base64.b64encode(b"go on").decode()
+
+
+async def test_an_answer_continued_is_whole_and_counts_the_tokens_of_every_request() -> None:
+    letter = json.dumps(LETTER)
+    google = GoogleInTurn(
+        (200, {**unfinished(letter[:10], TOKEN), "usageMetadata": USAGE}),
+        (200, {**answer(letter[10:]), "usageMetadata": USAGE}),
+    )
+
+    outcome = await write_letter(google)
+
+    assert outcome.result == CoverLetterResult.model_validate(LETTER)
+    assert outcome.usage == Usage(
+        input_tokens=1000, cache_read_tokens=6000, cache_write_tokens=None, output_tokens=1800
+    )
+    assert "continuationToken" not in str(google.requests[0])
+    assert TOKEN in str(google.requests[1])
+
+
+async def test_a_continuation_that_fails_keeps_the_tokens_already_used() -> None:
+    google = GoogleInTurn(
+        (200, {**unfinished('{"letter": "Dear', TOKEN), "usageMetadata": USAGE}),
+        (503, error(503, "UNAVAILABLE", "Overloaded")),
+    )
+
+    outcome = await write_letter(google)
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.kind == "error"
+    assert outcome.usage == Usage(
+        input_tokens=500, cache_read_tokens=3000, cache_write_tokens=None, output_tokens=900
+    )

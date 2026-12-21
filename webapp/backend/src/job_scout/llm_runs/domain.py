@@ -390,8 +390,8 @@ async def _record_call(
     outcome: Outcome[Any],
     called_at: datetime,
 ) -> None:
-    """Record the attempt's call, if the Provider answered it: with no answer, it used no
-    tokens."""
+    """Record the attempt's call, if the Provider answered it: with no response, there is no
+    usage to record."""
     if outcome.usage is None:
         return
     result = outcome.result

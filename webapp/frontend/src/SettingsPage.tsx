@@ -42,7 +42,7 @@ import type {
   TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
-import { ModelChoiceFields, offeredModel, validChoice } from './ModelChoiceFields'
+import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
 
@@ -518,13 +518,7 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
   )
 }
 
-/** Whether two model choices are the same model at the same effort. */
-const PROVIDER_NAMES: Record<Provider, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  google: 'Google',
-}
-
+/** The steps whose calls are recorded, as the usage table names them. */
 const STEP_NAMES: Record<CallStep, string> = {
   extraction: 'Extraction',
   evaluation: 'Evaluation',
@@ -591,6 +585,7 @@ function UsageRow({ row }: { row: TokensUsedRead }) {
   )
 }
 
+/** Whether two model choices are the same model at the same effort. */
 function sameChoice(a: ModelChoiceBody | null, b: ModelChoiceBody | null) {
   return (
     a !== null &&

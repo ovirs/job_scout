@@ -61,8 +61,9 @@ class Failure:
 @dataclass(frozen=True)
 class Usage:
     """The tokens one call used, as its Provider reported them. `input_tokens` counts only
-    the input read without the cache, so the four never overlap; a Provider that has no
-    cache writes (OpenAI and Gemini cache on their own) reports none."""
+    the input read without the cache, so the four never overlap. Cache writes are None when
+    the Provider does not count them: Gemini, which caches on its own, or OpenAI in an answer
+    from before it counted them."""
 
     input_tokens: int
     cache_read_tokens: int

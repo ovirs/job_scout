@@ -1805,7 +1805,7 @@ export type Technology = {
  * TokensUsedRead
  *
  * The tokens one Provider's model used for one step this month, and in how many calls.
- * `cache_write_tokens` is null when the Provider reports none, as OpenAI and Gemini do.
+ * `cache_write_tokens` is null when the Provider counts none, as Gemini does not.
  */
 export type TokensUsedRead = {
     provider: Provider;

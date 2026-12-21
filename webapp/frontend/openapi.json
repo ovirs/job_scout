@@ -6797,7 +6797,7 @@
           "output_tokens"
         ],
         "title": "TokensUsedRead",
-        "description": "The tokens one Provider's model used for one step this month, and in how many calls.\n`cache_write_tokens` is null when the Provider reports none, as OpenAI and Gemini do."
+        "description": "The tokens one Provider's model used for one step this month, and in how many calls.\n`cache_write_tokens` is null when the Provider counts none, as Gemini does not."
       },
       "TriageRead": {
         "properties": {

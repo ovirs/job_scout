@@ -9,7 +9,7 @@ from job_scout.llm_usage.models import CallStep
 
 class TokensUsedRead(BaseModel):
     """The tokens one Provider's model used for one step this month, and in how many calls.
-    `cache_write_tokens` is null when the Provider reports none, as OpenAI and Gemini do."""
+    `cache_write_tokens` is null when the Provider counts none, as Gemini does not."""
 
     provider: Provider
     model: str
