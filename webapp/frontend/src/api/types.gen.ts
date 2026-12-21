@@ -228,7 +228,7 @@ export type ClippingRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped' | 'confirmed' | 'abandoned';
+    status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | 'confirmed' | 'abandoned';
     /**
      * Stuck
      */
@@ -414,7 +414,7 @@ export type CoverLetterGenerationRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+    status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped';
     /**
      * Stuck
      */
@@ -791,7 +791,7 @@ export type EvaluationRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+    status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped';
     /**
      * Stuck
      */
@@ -1035,7 +1035,7 @@ export type JobPostingRead = {
     /**
      * Evaluation Status
      */
-    evaluation_status: 'queued' | 'running' | 'done' | 'failed' | 'skipped' | null;
+    evaluation_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
     evaluation_failure: LlmRunFailureRead | null;
     evaluation: EvaluationBriefRead | null;
     triage: TriageRead | null;
@@ -1097,7 +1097,7 @@ export type LlmRunFailureRead = {
     /**
      * Kind
      */
-    kind: 'error' | 'refusal' | 'malformed' | 'rejected' | 'missing_input' | 'locked' | 'stuck';
+    kind: 'error' | 'rate_limited' | 'refusal' | 'malformed' | 'rejected' | 'account' | 'missing_input' | 'locked' | 'stuck';
     /**
      * Reason
      */
@@ -1643,7 +1643,7 @@ export type SearchWordsRunRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+    status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped';
     failure: LlmRunFailureRead | null;
 };
 
@@ -1912,6 +1912,43 @@ export type ViolatedDealBreakerRead = {
      * Evidence
      */
     evidence: Array<string>;
+};
+
+/**
+ * WaitRead
+ *
+ * One reason automatic work waits, and how many postings it holds.
+ *
+ * `provider` is null for the First Run Budget, which covers every Provider; `detail` is
+ * what the Provider said, for an account refusal; `next_try_at` is when one call is tried
+ * again, for an account refusal only.
+ */
+export type WaitRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Reason
+     */
+    reason: 'account' | 'monthly_cap' | 'first_run_budget';
+    provider: Provider | null;
+    /**
+     * Detail
+     */
+    detail: string | null;
+    /**
+     * Since
+     */
+    since: string;
+    /**
+     * Next Try At
+     */
+    next_try_at: string | null;
+    /**
+     * Waiting Postings
+     */
+    waiting_postings: number;
 };
 
 /**
@@ -3576,6 +3613,54 @@ export type GetLlmUsageResponses = {
 };
 
 export type GetLlmUsageResponse = GetLlmUsageResponses[keyof GetLlmUsageResponses];
+
+export type ListWaitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/waits';
+};
+
+export type ListWaitsResponses = {
+    /**
+     * Response List Waits
+     *
+     * Successful Response
+     */
+    200: Array<WaitRead>;
+};
+
+export type ListWaitsResponse = ListWaitsResponses[keyof ListWaitsResponses];
+
+export type TryWaitAgainData = {
+    body?: never;
+    path: {
+        /**
+         * Wait Id
+         */
+        wait_id: number;
+    };
+    query?: never;
+    url: '/api/waits/{wait_id}/try-again';
+};
+
+export type TryWaitAgainErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TryWaitAgainError = TryWaitAgainErrors[keyof TryWaitAgainErrors];
+
+export type TryWaitAgainResponses = {
+    /**
+     * Successful Response
+     */
+    200: WaitRead;
+};
+
+export type TryWaitAgainResponse = TryWaitAgainResponses[keyof TryWaitAgainResponses];
 
 export type ListSearchProvidersData = {
     body?: never;

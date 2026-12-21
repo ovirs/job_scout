@@ -169,14 +169,20 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
   const status = posting.evaluation_status
   const underWay = status === 'queued' || status === 'running'
   const label =
-    status === 'queued' ? 'Evaluation queued' : status === 'running' ? 'Evaluating…' : 'Not evaluated'
+    status === 'queued'
+      ? 'Evaluation queued'
+      : status === 'running'
+        ? 'Evaluating…'
+        : status === 'waiting'
+          ? 'Evaluation waiting'
+          : 'Not evaluated'
   return (
     <p className="hint">
       <Badge tone={underWay ? 'accent' : 'neutral'} busy={underWay}>
         {label}
       </Badge>
       {posting.evaluation_failure && ` ${posting.evaluation_failure.reason}`}
-      {status === 'failed' && (
+      {(status === 'failed' || status === 'waiting') && (
         <>
           {' '}
           <button
@@ -185,7 +191,7 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
             aria-busy={rerun.isPending}
             onClick={() => rerun.mutate({ path: { job_posting_id: posting.id } })}
           >
-            Try again
+            {status === 'waiting' ? 'Evaluate now' : 'Try again'}
           </button>
         </>
       )}

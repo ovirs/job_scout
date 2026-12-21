@@ -12,8 +12,9 @@ from job_scout.llm.interface import FailureKind, ModelChoice, Provider
 
 # Queued until the worker picks it up, and again while it waits for its next attempt; running
 # while it calls the LLM; then done or failed. An automatic run no longer wanted by the time
-# its turn comes is skipped instead: nothing went wrong.
-RunStatus = Literal["queued", "running", "done", "failed", "skipped"]
+# its turn comes is skipped instead: nothing went wrong. An automatic run whose Provider will
+# not take its call for now (see `waits`) is waiting, off the queue, until it may again.
+RunStatus = Literal["queued", "running", "waiting", "done", "failed", "skipped"]
 
 # Why a run failed: its LLM call failed; the feature refused it, for an input the user has
 # to write first or a target that no longer takes its result; or it was stuck and replaced
@@ -36,6 +37,9 @@ class LlmRun:
     # Whether the app started it by itself, rather than the user (see Automatic work in the
     # glossary); the queue starts it after every user-started run
     automatic: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # The wait that holds it while it waits, or that it is the one call tried for; null
+    # otherwise. Not a foreign key, so that a test's own run table needs no `waits` table.
+    wait_id: Mapped[int | None] = mapped_column(index=True)
     queued_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]  # when its latest attempt started; null while queued
     finished_at: Mapped[datetime | None]

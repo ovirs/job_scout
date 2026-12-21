@@ -57,6 +57,7 @@ const VERDICT_TONES: Record<DealBreakerVerdictRead['verdict'], Tone> = {
 const STATUSES: Record<EvaluationRead['status'], string> = {
   queued: 'Queued',
   running: 'Evaluating',
+  waiting: 'Waiting',
   done: 'Done',
   failed: 'Not evaluated',
   skipped: 'Skipped',
@@ -158,7 +159,9 @@ function LatestRun({ postingId, latest }: { postingId: number; latest: Evaluatio
       ? 'Evaluate'
       : retrying
         ? 'Try again'
-        : 'Run the Evaluation again'
+        : latest.status === 'waiting'
+          ? 'Evaluate now'
+          : 'Run the Evaluation again'
 
   return (
     <div>
@@ -166,6 +169,12 @@ function LatestRun({ postingId, latest }: { postingId: number; latest: Evaluatio
       {underWay && <Working>Evaluating the posting…</Working>}
       {latest?.stuck && (
         <p role="alert">The Evaluation got stuck and never finished. Try again to replace it.</p>
+      )}
+      {latest?.status === 'waiting' && (
+        <p>
+          <strong>Waiting.</strong> Automatic work on this posting waits until its Provider takes
+          calls again. Evaluate it now to try it yourself.
+        </p>
       )}
       {latest?.status === 'failed' && (
         <>

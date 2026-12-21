@@ -6,6 +6,7 @@ import {
   getDiscoveryOptionsQueryKey,
   getLlmUsageOptions,
   getSetupQueryKey,
+  listWaitsQueryKey,
   hideModelMutation,
   listDefaultsOptions,
   listDefaultsQueryKey,
@@ -70,6 +71,8 @@ function useKeyChanged() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: listProvidersQueryKey() }),
       queryClient.invalidateQueries({ queryKey: getSetupQueryKey() }),
+      // Saving a key tries a Provider that refused calls at once
+      queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
       modelsChanged(),
     ])
 }

@@ -1,10 +1,11 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from job_scout.llm.interface import PROVIDERS, Provider
-from job_scout.routing import Lister, Owner, Session
+from job_scout.routing import Lister, Owner, Session, TaskQueue
 from job_scout.settings import domain as settings
 from job_scout.settings.schemas import (
     DefaultRead,
@@ -16,6 +17,7 @@ from job_scout.settings.schemas import (
     SetupRead,
     ShowSnapshotsSave,
 )
+from job_scout.waits import domain as waits
 
 router = APIRouter(prefix="/api")
 
@@ -42,17 +44,28 @@ async def list_providers(session: Session, lister: Lister, owner: Owner) -> list
 
 @router.put("/settings/providers/{provider}/key")
 async def save_provider_key(
-    provider: Provider, body: ProviderKeySave, session: Session, lister: Lister, owner: Owner
+    provider: Provider,
+    body: ProviderKeySave,
+    session: Session,
+    task_queue: TaskQueue,
+    lister: Lister,
+    owner: Owner,
 ) -> ProviderRead:
     """Save the owner's key for the Provider, replacing any earlier one; it takes effect on
     the next LLM call. Checked first by listing the Provider's models with it: a refused
     key is not saved, and the Provider's reason is returned. Refused for a Provider that
     is not available yet. A step with no default yet takes its recommended choice when the
-    Provider offers it: Evaluation, Claude Sonnet 5.5 at medium effort."""
+    Provider offers it: Evaluation, Claude Sonnet 5.5 at medium effort. While the Provider
+    refuses calls because of the account, one call is tried at once with the new key."""
     with _refusals():
         key = await settings.save_key(
             session, lister, owner_id=owner, provider=provider, api_key=body.api_key
         )
+    wait = await waits.account_wait(session, owner_id=owner, provider=provider)
+    if wait is None:
+        await session.commit()
+    else:
+        await waits.try_again(session, task_queue, wait, datetime.now(UTC))
     return ProviderRead.of(provider, key, available=True)
 
 

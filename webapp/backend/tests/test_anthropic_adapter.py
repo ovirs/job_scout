@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import httpx2
+import pytest
 
 from job_scout.evaluations.prompt import EvaluationPrompt
 from job_scout.llm.anthropic_adapter import AnthropicLlm
@@ -113,4 +114,78 @@ async def test_a_request_anthropic_refused_used_no_tokens() -> None:
     )
 
     assert isinstance(outcome.result, Failure)
+    assert outcome.usage is None
+
+
+# What Anthropic refuses: the request, or every call because of the account
+
+
+def anthropic_error(kind: str, message: str) -> dict[str, Any]:
+    return {"type": "error", "error": {"type": kind, "message": message}}
+
+
+NO_CREDIT = (
+    "Your credit balance is too low to access the Anthropic API."
+    " Please go to Plans & Billing to upgrade or purchase credits."
+)
+SPENDING_LIMIT = (
+    "You have reached your specified API usage limits."
+    " You will regain access on 2027-01-01 at 00:00 UTC."
+)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "kind"),
+    [
+        pytest.param(
+            400, anthropic_error("invalid_request_error", NO_CREDIT), "account", id="no credit"
+        ),
+        pytest.param(
+            400,
+            anthropic_error("invalid_request_error", SPENDING_LIMIT),
+            "account",
+            id="the spending limit",
+        ),
+        pytest.param(
+            402,
+            anthropic_error("billing_error", "Payment is required"),
+            "account",
+            id="a billing error",
+        ),
+        pytest.param(
+            401,
+            anthropic_error("authentication_error", "invalid x-api-key"),
+            "account",
+            id="a bad key",
+        ),
+        pytest.param(
+            400,
+            anthropic_error("invalid_request_error", "effort: Input should be 'low' or 'high'"),
+            "rejected",
+            id="a bad request",
+        ),
+        pytest.param(
+            429,
+            anthropic_error("rate_limit_error", "Number of requests has exceeded your rate limit"),
+            "rate_limited",
+            id="the rate limit",
+        ),
+    ],
+)
+async def test_each_refusal_becomes_its_kind(status: int, body: Any, kind: str) -> None:
+    def answering(request: httpx2.Request) -> httpx2.Response:
+        # The SDK retries a rate limit itself, unless told not to
+        return httpx2.Response(status, json=body, headers={"x-should-retry": "false"})
+
+    llm = AnthropicLlm(
+        ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort=None),
+        "a-key",
+        OWNER,
+        http=httpx2.AsyncClient(transport=httpx2.MockTransport(answering)),
+    )
+    outcome = await llm.write_location_search_words("remote in US")
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.kind == kind
+    assert body["error"]["message"] in outcome.result.reason
     assert outcome.usage is None

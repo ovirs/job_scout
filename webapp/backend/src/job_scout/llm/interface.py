@@ -21,10 +21,12 @@ if TYPE_CHECKING:
     from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
     from job_scout.screening_rules.search_words import LocationSearchWords
 
-# The call failed (retried), the model refused, its answer did not have the step's shape,
-# or the Provider refused the request as invalid: an unsupported effort, an unknown model
-# or a bad key, which no retry fixes
-FailureKind = Literal["error", "refusal", "malformed", "rejected"]
+# The call failed (retried); the Provider put it off for its rate limit (retried); the model
+# refused; its answer did not have the step's shape; the Provider refused the request as
+# invalid: an unsupported effort or an unknown model, which no retry fixes; or the Provider
+# refuses every call because of the account: no credit, a spending limit or a bad key, which
+# no retry fixes until the user sees to the account
+FailureKind = Literal["error", "rate_limited", "refusal", "malformed", "rejected", "account"]
 
 # A company whose models the app can call
 type Provider = Literal["anthropic", "openai", "google"]

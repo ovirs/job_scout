@@ -88,6 +88,8 @@ layers = [
     "posting_text | llm_runs | watchlist | leads | search_providers",
     # What every LLM call used, recorded by the LLM job run
     "user_inputs | job_postings | settings | ats_registry | searches | llm_usage",
+    # Why automatic work waits, which the LLM job run and saving a key act on
+    "waits",
     "queue : routing : fields : owners : llm.interface : prompts : migrations : db : config",
 ]
 ignore_imports = [

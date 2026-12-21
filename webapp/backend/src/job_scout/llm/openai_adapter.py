@@ -32,11 +32,20 @@ from job_scout.prompts import (
 )
 from job_scout.screening_rules.search_words import LocationSearchWords
 
-# The client errors a retry may fix, reported as `error` for the queue to retry: the
-# request timed out, or the rate limit was hit. Any other client error is a request OpenAI
-# refuses as invalid (an effort the model does not take, an unknown model, a bad key, a
-# schema it cannot take), which no retry fixes
-TRANSIENT_CLIENT_ERRORS = frozenset({408, 429})
+# The client error a retry may fix, reported as `error` for the queue to retry: the request
+# timed out. The rate limit (429) is reported as `rate_limited`, also retried; a bad key (401)
+# or an account out of quota or past its billing limit, as `account`. Any other client error
+# is a request OpenAI refuses as invalid (an effort the model does not take, an unknown model,
+# a schema it cannot take), which no retry fixes
+TRANSIENT_CLIENT_ERRORS = frozenset({408})
+RATE_LIMITED = 429
+BAD_KEY = 401
+
+# The error codes OpenAI gives for every call refused because of the account: its quota or
+# credit used up, its billing limit reached, or no billing set up
+ACCOUNT_CODES = frozenset(
+    {"insufficient_quota", "billing_hard_limit_reached", "billing_not_active"}
+)
 
 
 class OpenAiLlm:
@@ -127,6 +136,14 @@ class OpenAiLlm:
                     store=False,
                 )
         except openai.APIStatusError as error:
+            if error.status_code == BAD_KEY or error.code in ACCOUNT_CODES:
+                reason = f"OpenAI refuses calls for the account: {openai_client.message(error)}"
+                return self._outcome(Failure("account", reason), self._choice.model, prompt)
+            if error.status_code == RATE_LIMITED:
+                reason = (
+                    f"OpenAI put the call off for its rate limit: {openai_client.message(error)}"
+                )
+                return self._outcome(Failure("rate_limited", reason), self._choice.model, prompt)
             transient = error.status_code in TRANSIENT_CLIENT_ERRORS or error.status_code >= 500
             if transient:
                 reason = f"The OpenAI API call failed: {openai_client.message(error)}"

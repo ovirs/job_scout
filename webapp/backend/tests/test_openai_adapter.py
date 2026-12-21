@@ -141,6 +141,9 @@ async def test_no_reasoning_is_sent_for_the_providers_default_effort() -> None:
     assert "reasoning" not in request
 
 
+QUOTA_USED_UP = "You exceeded your current quota, please check your plan and billing details."
+HARD_LIMIT = "billing_hard_limit_reached"
+
 UNSUPPORTED_EFFORT = (
     "Unsupported value: 'reasoning.effort' does not support 'none' with this model."
 )
@@ -164,13 +167,31 @@ UNSUPPORTED_EFFORT = (
         pytest.param(
             401,
             error("Incorrect API key provided.", "invalid_request_error", "invalid_api_key"),
-            Failure("rejected", "OpenAI rejected the request: Incorrect API key provided."),
+            Failure("account", "OpenAI refuses calls for the account: Incorrect API key provided."),
             id="a bad key",
         ),
         pytest.param(
             429,
+            error(QUOTA_USED_UP, "insufficient_quota", "insufficient_quota"),
+            Failure("account", f"OpenAI refuses calls for the account: {QUOTA_USED_UP}"),
+            id="no credit left",
+        ),
+        pytest.param(
+            400,
+            error("Billing hard limit has been reached.", "invalid_request_error", HARD_LIMIT),
+            Failure(
+                "account",
+                "OpenAI refuses calls for the account: Billing hard limit has been reached.",
+            ),
+            id="the spending limit",
+        ),
+        pytest.param(
+            429,
             error("Rate limit reached for gpt-5.", "requests", "rate_limit_exceeded"),
-            Failure("error", "The OpenAI API call failed: Rate limit reached for gpt-5."),
+            Failure(
+                "rate_limited",
+                "OpenAI put the call off for its rate limit: Rate limit reached for gpt-5.",
+            ),
             id="the rate limit",
         ),
         pytest.param(

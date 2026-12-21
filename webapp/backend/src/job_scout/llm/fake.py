@@ -32,7 +32,7 @@ A_CALLS_USAGE = Usage(
 )
 
 # The failures of a call the Provider never answered
-UNANSWERED = frozenset({"error", "rejected"})
+UNANSWERED = frozenset({"error", "rate_limited", "rejected", "account"})
 
 
 class FakeStep[I, T]:
@@ -44,7 +44,7 @@ class FakeStep[I, T]:
     A hook given to `while_answering` runs during each call, before it answers, as
     the user acting while the LLM works would. It reports the Provider and model of
     the choice it was called with, as answering them, and `usage` as the tokens used,
-    except for a failure of a call that got no answer (`error` or `rejected`).
+    except for a failure of a call that got no answer (`UNANSWERED`).
     """
 
     def __init__(self, *, default: T, prompt: Prompt) -> None:
