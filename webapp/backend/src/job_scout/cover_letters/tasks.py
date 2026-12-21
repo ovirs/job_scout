@@ -13,6 +13,7 @@ from job_scout.cover_letters import generation
 from job_scout.cover_letters.generation import Inputs
 from job_scout.cover_letters.models import CoverLetterGeneration
 from job_scout.cover_letters.prompt import CoverLetterResult
+from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
 from job_scout.llm_runs.domain import Refusal
 
@@ -20,9 +21,11 @@ from job_scout.llm_runs.domain import Refusal
 class CoverLetterGenerationTask:
     """Writes a draft from the posting and the user's inputs, and adds it to the letter."""
 
-    task_name = "generate_cover_letter"
     run_type = CoverLetterGeneration
     step: Step = "cover_letter"
+
+    async def posting(self, session: AsyncSession, run: CoverLetterGeneration) -> JobPosting | None:
+        return (await session.get_one(Application, run.application_id)).job_posting
 
     async def gather(self, session: AsyncSession, run: CoverLetterGeneration) -> Inputs | Refusal:
         locked = await _locked(session, run)

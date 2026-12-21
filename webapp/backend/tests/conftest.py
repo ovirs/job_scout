@@ -65,6 +65,7 @@ def settings(postgres_server: PostgresContainer) -> Iterator[Settings]:
     yield Settings(
         database_url=_database_url(postgres_server, name),
         llm_retry_wait_seconds=0,
+        worker_concurrency=1,  # so tasks, and the fake LLM's canned answers, keep their order
         etl_service_token=ETL_TOKEN,
     )
     with psycopg.connect(admin_url, autocommit=True) as conn:
@@ -192,14 +193,14 @@ def queued_tasks(settings: Settings) -> Callable[[], Awaitable[list[str]]]:
 
 @pytest.fixture
 def make_stuck(settings: Settings) -> Callable[[str, int], None]:
-    """Make an LLM run, by its table and id, look queued or running for longer than
-    any run takes, as if its worker died."""
+    """Make an LLM run, by its table and id, look running for longer than any attempt takes,
+    as if its worker died."""
 
     def make(table: str, run_id: int) -> None:
         with psycopg.connect(settings.database_url) as conn:
             conn.execute(
-                f"UPDATE {table} SET queued_at = queued_at - %(by)s,"
-                " started_at = started_at - %(by)s WHERE id = %(id)s",
+                f"UPDATE {table} SET status = 'running', queued_at = queued_at - %(by)s,"
+                " started_at = coalesce(started_at, queued_at) - %(by)s WHERE id = %(id)s",
                 {"by": STUCK_AFTER * 2, "id": run_id},
             )
 

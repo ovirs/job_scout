@@ -88,6 +88,7 @@ class CoverLetter:
     drafts: list[CoverLetterDraft]  # every live draft, the latest first
     sent: SentLetter | None  # None until the Application first moves to Applied
     generation: CoverLetterGeneration | None  # the latest request, whatever became of it
+    generation_stuck: bool  # that request will never finish: its worker died, say
     flags_source: FlagsSource  # what generating now would take flags from
 
     @property
@@ -293,7 +294,7 @@ async def _queue(
         )
     )
     try:
-        llm_runs.clear_the_way(list(under_way))
+        await llm_runs.clear_the_way(session, list(under_way))
     except llm_runs.RunUnderWay:
         raise GenerationUnderWay("A draft is already being written for this Cover Letter") from None
     queued = CoverLetterGeneration(
@@ -346,16 +347,18 @@ def _live_drafts(application: Application) -> Select[CoverLetterDraft]:
 
 
 async def _letter(session: AsyncSession, application: Application) -> CoverLetter:
+    generation = await session.scalar(
+        select(CoverLetterGeneration)
+        .where(CoverLetterGeneration.application_id == application.id)
+        .order_by(CoverLetterGeneration.id.desc())
+        .limit(1)
+    )
     return CoverLetter(
         application=application,
         drafts=list(await session.scalars(_live_drafts(application))),
         sent=await _sent(session, application),
-        generation=await session.scalar(
-            select(CoverLetterGeneration)
-            .where(CoverLetterGeneration.application_id == application.id)
-            .order_by(CoverLetterGeneration.id.desc())
-            .limit(1)
-        ),
+        generation=generation,
+        generation_stuck=generation is not None and await llm_runs.stuck(session, generation),
         flags_source=await _flags_source(session, application),
     )
 

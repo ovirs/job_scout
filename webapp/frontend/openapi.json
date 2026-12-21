@@ -270,7 +270,7 @@
     "/api/evaluations/rerun-unacted": {
       "post": {
         "summary": "Rerun Unacted Evaluations",
-        "description": "Queue a new Evaluation, with the current user inputs, of every open posting not\nacted on (with no Triage and no live Application); returns them. A posting whose\nEvaluation is already under way is left to it, and a Pipeline posting that has not\nscreened in is left out.",
+        "description": "Queue a new Evaluation, with the current user inputs, of every open posting not\nacted on (with no Triage and no live Application); returns them. A posting whose\nEvaluation is already under way is left to it, unless that one is automatic and still\nwaiting its turn; a Pipeline posting that has not screened in is left out.",
         "operationId": "rerun_unacted_evaluations",
         "responses": {
           "201": {
@@ -800,7 +800,7 @@
       },
       "post": {
         "summary": "Rerun Evaluation",
-        "description": "Queue a new Evaluation of the posting, with the current user inputs and the model\nchoice given, or else the step's default; earlier ones are kept as history. Also the\nretry of one that failed. Refused when that model cannot be used, and while another\nis under way, unless that one is stuck: it is then failed and replaced.",
+        "description": "Queue a new Evaluation of the posting, with the current user inputs and the model\nchoice given, or else the step's default; earlier ones are kept as history. Also the\nretry of one that failed. Refused when that model cannot be used, and while another\nis under way, unless that one is stuck, or is an automatic one still waiting its turn:\nit is then replaced.",
         "operationId": "rerun_evaluation",
         "parameters": [
           {
@@ -3557,7 +3557,8 @@
                   "queued",
                   "running",
                   "done",
-                  "failed"
+                  "failed",
+                  "skipped"
                 ]
               },
               {
@@ -4037,7 +4038,8 @@
               "queued",
               "running",
               "done",
-              "failed"
+              "failed",
+              "skipped"
             ],
             "title": "Status"
           },
@@ -4738,7 +4740,8 @@
               "queued",
               "running",
               "done",
-              "failed"
+              "failed",
+              "skipped"
             ],
             "title": "Status"
           },
@@ -5352,7 +5355,8 @@
                   "queued",
                   "running",
                   "done",
-                  "failed"
+                  "failed",
+                  "skipped"
                 ]
               },
               {
@@ -6428,7 +6432,8 @@
               "queued",
               "running",
               "done",
-              "failed"
+              "failed",
+              "skipped"
             ],
             "title": "Status"
           },

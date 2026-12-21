@@ -8,7 +8,6 @@ from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.prompt import Recommendation, Verdict
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Provider
-from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead, model_choice_read
 from job_scout.posting_text import EvidenceMatch
@@ -29,7 +28,7 @@ class EvaluationRead(BaseModel):
     id: int
     job_posting_id: int
     status: RunStatus  # failed means not evaluated
-    stuck: bool  # queued or running for too long: run it again
+    stuck: bool  # its worker died, say, and it will never finish: run it again
     failure: LlmRunFailureRead | None  # why it was not evaluated
     created_at: datetime
     started_at: datetime | None
@@ -62,7 +61,8 @@ class EvaluationRead(BaseModel):
     green_flags: list[CheckedFlag]
 
     @classmethod
-    def of(cls, run: Evaluation, posting: JobPosting) -> "EvaluationRead":
+    def of(cls, run: Evaluation, posting: JobPosting, *, stuck: bool = False) -> "EvaluationRead":
+        """`stuck` is for a run that may be: not one just queued, nor one that is done."""
         result = evaluations.checked_result(run)
         texts = evaluations.deal_breaker_texts(run.deal_breaker_set_version)
         verdicts = [
@@ -80,7 +80,7 @@ class EvaluationRead(BaseModel):
             id=run.id,
             job_posting_id=run.job_posting_id,
             status=run.status,
-            stuck=llm_runs.stuck(run),
+            stuck=stuck,
             failure=LlmRunFailureRead.of(run),
             created_at=run.created_at,
             started_at=run.started_at,

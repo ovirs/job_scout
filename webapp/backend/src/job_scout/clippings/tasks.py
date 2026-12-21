@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.clippings.models import Clipping
+from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
 from job_scout.llm_runs.domain import Refusal
 
@@ -15,9 +16,11 @@ from job_scout.llm_runs.domain import Refusal
 class ClippingExtraction:
     """Reads a Clipping's pasted text and stores the extraction on it."""
 
-    task_name = "extract_clipping"
     run_type = Clipping
     step: Step = "extraction"
+
+    async def posting(self, session: AsyncSession, run: Clipping) -> JobPosting | None:
+        return None  # a Clipping is not a Job Posting yet
 
     async def gather(self, session: AsyncSession, run: Clipping) -> str | Refusal:
         return run.pasted_text

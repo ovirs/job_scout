@@ -3,6 +3,7 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
 from job_scout.llm_runs.domain import Refusal
 from job_scout.screening_rules import domain as screening_rules
@@ -14,9 +15,13 @@ class SearchWordsWriting:
     """Writes the search words for a location, as it read when queued, and stores them in a
     new version of the Screening Rules."""
 
-    task_name = "write_location_search_words"
     run_type = LocationSearchWordsRun
     step: Step = "location_search_words"
+
+    async def posting(
+        self, session: AsyncSession, run: LocationSearchWordsRun
+    ) -> JobPosting | None:
+        return None
 
     async def gather(self, session: AsyncSession, run: LocationSearchWordsRun) -> str | Refusal:
         refusal = await screening_rules.search_words_wanted(session, run)

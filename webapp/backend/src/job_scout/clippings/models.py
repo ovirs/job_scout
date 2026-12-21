@@ -26,6 +26,8 @@ class Clipping(Base, LlmRun):
     __tablename__ = "clippings"
     __table_args__ = (failure_complete(),)
 
+    task_name = "extract_clipping"
+
     pasted_text: Mapped[str]
     url: Mapped[str | None]  # a reference, never fetched
     status: Mapped[ClippingStatus] = mapped_column(String)

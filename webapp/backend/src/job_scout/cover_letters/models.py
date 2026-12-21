@@ -29,6 +29,8 @@ class CoverLetterGeneration(Base, LlmRun):
     """
 
     __tablename__ = "cover_letter_generations"
+    task_name = "generate_cover_letter"
+
     __table_args__ = (
         failure_complete(),
         CheckConstraint(

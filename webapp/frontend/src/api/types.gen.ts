@@ -226,7 +226,7 @@ export type ClippingRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed' | 'confirmed' | 'abandoned';
+    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped' | 'confirmed' | 'abandoned';
     /**
      * Stuck
      */
@@ -412,7 +412,7 @@ export type CoverLetterGenerationRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed';
+    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
     /**
      * Stuck
      */
@@ -789,7 +789,7 @@ export type EvaluationRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed';
+    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
     /**
      * Stuck
      */
@@ -1033,7 +1033,7 @@ export type JobPostingRead = {
     /**
      * Evaluation Status
      */
-    evaluation_status: 'queued' | 'running' | 'done' | 'failed' | null;
+    evaluation_status: 'queued' | 'running' | 'done' | 'failed' | 'skipped' | null;
     evaluation_failure: LlmRunFailureRead | null;
     evaluation: EvaluationBriefRead | null;
     triage: TriageRead | null;
@@ -1625,7 +1625,7 @@ export type SearchWordsRunRead = {
     /**
      * Status
      */
-    status: 'queued' | 'running' | 'done' | 'failed';
+    status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
     failure: LlmRunFailureRead | null;
 };
 

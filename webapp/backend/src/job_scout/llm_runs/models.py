@@ -3,15 +3,17 @@ failure."""
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import ClassVar, Literal
 
-from sqlalchemy import CheckConstraint, String, func
+from sqlalchemy import CheckConstraint, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.llm.interface import FailureKind, ModelChoice, Provider
 
-# Queued until the worker picks it up, running while it calls the LLM, then done or failed
-RunStatus = Literal["queued", "running", "done", "failed"]
+# Queued until the worker picks it up, and again while it waits for its next attempt; running
+# while it calls the LLM; then done or failed. An automatic run no longer wanted by the time
+# its turn comes is skipped instead: nothing went wrong.
+RunStatus = Literal["queued", "running", "done", "failed", "skipped"]
 
 # Why a run failed: its LLM call failed; the feature refused it, for an input the user has
 # to write first or a target that no longer takes its result; or it was stuck and replaced
@@ -21,16 +23,21 @@ RunFailureKind = FailureKind | Literal["missing_input", "locked", "stuck"]
 class LlmRun:
     """One run of an LLM task, mixed into the feature's own table.
 
-    A feature narrows `status` to its own statuses, which include every `RunStatus`; it
-    redeclares no other column.
+    A feature names its task, and narrows `status` to its own statuses, which include every
+    `RunStatus`; it redeclares no other column.
     """
+
+    task_name: ClassVar[str]  # the run's task on the queue
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # Whose run it is, and so whose Provider keys it calls the LLM with
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     status: Mapped[str] = mapped_column(String)
+    # Whether the app started it by itself, rather than the user (see Automatic work in the
+    # glossary); the queue starts it after every user-started run
+    automatic: Mapped[bool] = mapped_column(default=False, server_default=false())
     queued_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    started_at: Mapped[datetime | None]  # when its first attempt started
+    started_at: Mapped[datetime | None]  # when its latest attempt started; null while queued
     finished_at: Mapped[datetime | None]
 
     # The model choice it was queued with; null when it had none to take (no default was

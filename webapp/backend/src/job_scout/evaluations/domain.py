@@ -55,20 +55,25 @@ class CheckedResult(BaseModel):
     summary: str
 
 
-def queued(posting: JobPosting) -> Evaluation:
-    """A new queued Evaluation of a posting that has none under way; the caller adds it
-    and enqueues its task."""
-    return Evaluation(owner_id=posting.owner_id, job_posting_id=posting.id, status="queued")
+def queued(posting: JobPosting, *, automatic: bool = False) -> Evaluation:
+    """A new queued Evaluation of a posting that has none under way, which the user started
+    unless `automatic`; the caller adds it and enqueues its task."""
+    return Evaluation(
+        owner_id=posting.owner_id,
+        job_posting_id=posting.id,
+        status="queued",
+        automatic=automatic,
+    )
 
 
 async def rerun(session: AsyncSession, posting: JobPosting) -> Evaluation:
     """A new queued Evaluation of the posting, with the current user inputs, added to the
     session; the caller enqueues its task. Earlier ones are kept as history. Raises
-    `llm_runs.RunUnderWay` while another is under way, unless that one is stuck: it is
-    then failed and replaced."""
+    `llm_runs.RunUnderWay` while another is under way, unless that one is automatic and
+    still waiting, or stuck: it is then replaced."""
     await session.refresh(posting, with_for_update=True)  # one rerun at a time
-    llm_runs.clear_the_way(
-        await history(session, owner_id=posting.owner_id, job_posting_id=posting.id)
+    await llm_runs.clear_the_way(
+        session, await history(session, owner_id=posting.owner_id, job_posting_id=posting.id)
     )
     run = queued(posting)
     session.add(run)
@@ -257,10 +262,15 @@ async def history(
 async def latest_by_posting(
     session: AsyncSession, *, owner_id: uuid.UUID, job_posting_ids: list[int]
 ) -> dict[int, Evaluation]:
-    """The latest Evaluation of each of the postings that has one, done or not."""
+    """The latest Evaluation of each of the postings that has one, done or not; one that was
+    skipped does not count."""
     runs = await session.scalars(
         select(Evaluation)
-        .where(Evaluation.owner_id == owner_id, Evaluation.job_posting_id.in_(job_posting_ids))
+        .where(
+            Evaluation.owner_id == owner_id,
+            Evaluation.job_posting_id.in_(job_posting_ids),
+            Evaluation.status != "skipped",
+        )
         .order_by(Evaluation.job_posting_id, Evaluation.id.desc())
         .ext(distinct_on(Evaluation.job_posting_id))
     )
@@ -286,14 +296,14 @@ async def current_by_posting(
 
 async def queued_unless_evaluated(session: AsyncSession, posting: JobPosting) -> Evaluation | None:
     """A new queued Evaluation of a posting with none done or under way, added to the
-    session; the caller enqueues its task. A failed one does not count, and a stuck one
-    is failed and replaced."""
+    session; the caller enqueues its task. A failed one does not count, and one automatic
+    and still waiting, or stuck, is replaced."""
     await job_postings.lock(session, posting)
     runs = await history(session, owner_id=posting.owner_id, job_posting_id=posting.id)
     if any(run.status == "done" for run in runs):
         return None
     try:
-        llm_runs.clear_the_way(runs)
+        await llm_runs.clear_the_way(session, runs)
     except llm_runs.RunUnderWay:
         return None
     run = queued(posting)
@@ -303,8 +313,8 @@ async def queued_unless_evaluated(session: AsyncSession, posting: JobPosting) ->
 
 async def rerun_unless_under_way(session: AsyncSession, posting: JobPosting) -> Evaluation | None:
     """A new queued Evaluation of the posting, as `rerun`, unless another is under way
-    (a queued one reads the user inputs and the posting when it starts). A stuck one is
-    failed and replaced."""
+    (a queued one reads the user inputs and the posting when it starts). One automatic and
+    still waiting, or stuck, is replaced."""
     try:
         return await rerun(session, posting)
     except llm_runs.RunUnderWay:

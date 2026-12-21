@@ -11,7 +11,8 @@ from job_scout.runtime import open_runtime
 
 
 async def run(settings: Settings, *, connect: Connect | None = None, wait: bool = True) -> None:
-    """Run queued tasks; with `wait=False`, return once the queue is empty.
+    """Run queued tasks, `worker_concurrency` at once; with `wait=False`, return once there is
+    none left to start, which with several at once can leave a task due a retry on the queue.
 
     Each LLM call goes to the API of the run's Provider with the run owner's key, read
     afresh for every attempt, unless another `connect` is given.
@@ -21,6 +22,7 @@ async def run(settings: Settings, *, connect: Connect | None = None, wait: bool 
         await runtime.task_queue.run_worker_async(
             additional_context=queue.worker_context(runtime.sessions, connect),
             wait=wait,
+            concurrency=settings.worker_concurrency,
         )
 
 

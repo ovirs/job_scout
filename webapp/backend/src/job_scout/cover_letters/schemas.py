@@ -11,7 +11,6 @@ from job_scout.cover_letters.models import (
 )
 from job_scout.fields import NonBlank
 from job_scout.llm.interface import Provider
-from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead, LlmRunStart, model_choice_read
 from job_scout.settings.schemas import ModelChoiceBody
@@ -91,7 +90,7 @@ class CoverLetterDraftRead(BaseModel):
 class CoverLetterGenerationRead(BaseModel):
     id: int
     status: RunStatus
-    stuck: bool  # queued or running for too long: request it again
+    stuck: bool  # its worker died, say, and it will never finish: request it again
     instruction: str | None
     evaluation_case: EvaluationCase
     revised_draft_id: int | None  # the draft a revision in words revises; null for generating
@@ -102,11 +101,11 @@ class CoverLetterGenerationRead(BaseModel):
     draft_id: int | None  # the draft it made, once done
 
     @classmethod
-    def of(cls, generation: CoverLetterGeneration) -> "CoverLetterGenerationRead":
+    def of(cls, generation: CoverLetterGeneration, *, stuck: bool) -> "CoverLetterGenerationRead":
         return cls(
             id=generation.id,
             status=generation.status,
-            stuck=llm_runs.stuck(generation),
+            stuck=stuck,
             instruction=generation.instruction,
             evaluation_case=generation.evaluation_case,
             revised_draft_id=generation.revised_draft_id,
@@ -158,7 +157,7 @@ class CoverLetterRead(BaseModel):
             sent=None if letter.sent is None else SentCoverLetterRead.of(letter.sent),
             generation=None
             if letter.generation is None
-            else CoverLetterGenerationRead.of(letter.generation),
+            else CoverLetterGenerationRead.of(letter.generation, stuck=letter.generation_stuck),
             evaluation=CoverLetterEvaluationRead(
                 case=source.case,
                 evaluation_id=None if source.evaluation is None else source.evaluation.id,

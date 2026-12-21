@@ -2,9 +2,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.clippings import domain as clippings
+from job_scout.clippings.models import Clipping
 from job_scout.clippings.schemas import ClippingConfirm, ClippingRead, ClippingSubmit
+from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.schemas import LlmRunStart
 
 # A route may build its response from the posting view, above it (see the import contract)
@@ -32,14 +35,14 @@ async def submit_clipping(
             url=body.url,
             choice=body.choice(),
         )
-    return ClippingRead.of(clipping)
+    return await _read(session, clipping)
 
 
 @router.get("/clippings/{clipping_id}")
 async def get_clipping(clipping_id: int, session: Session, owner: Owner) -> ClippingRead:
     with _refusals():
         clipping = await clippings.clipping(session, owner_id=owner, clipping_id=clipping_id)
-    return ClippingRead.of(clipping)
+    return await _read(session, clipping)
 
 
 @router.post("/clippings/{clipping_id}/retry", dependencies=[SET_UP])
@@ -63,7 +66,7 @@ async def retry_clipping(
             clipping_id=clipping_id,
             choice=None if body is None else body.choice(),
         )
-    return ClippingRead.of(clipping)
+    return await _read(session, clipping)
 
 
 @router.post("/clippings/{clipping_id}/confirm", status_code=201, dependencies=[SET_UP])
@@ -94,7 +97,11 @@ async def abandon_clipping(clipping_id: int, session: Session, owner: Owner) -> 
     stored; nothing is saved as a Job Posting."""
     with _refusals():
         clipping = await clippings.abandon(session, owner_id=owner, clipping_id=clipping_id)
-    return ClippingRead.of(clipping)
+    return await _read(session, clipping)
+
+
+async def _read(session: AsyncSession, clipping: Clipping) -> ClippingRead:
+    return ClippingRead.of(clipping, stuck=await llm_runs.stuck(session, clipping))
 
 
 @contextmanager

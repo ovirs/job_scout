@@ -58,8 +58,8 @@ async def rerun_unacted_evaluations(
 ) -> list[EvaluationRead]:
     """Queue a new Evaluation, with the current user inputs, of every open posting not
     acted on (with no Triage and no live Application); returns them. A posting whose
-    Evaluation is already under way is left to it, and a Pipeline posting that has not
-    screened in is left out."""
+    Evaluation is already under way is left to it, unless that one is automatic and still
+    waiting its turn; a Pipeline posting that has not screened in is left out."""
     runs = await applications.rerun_unacted(session, task_queue, lister, owner_id=owner)
     return [
         EvaluationRead.of(run, await session.get_one(JobPosting, run.job_posting_id))
