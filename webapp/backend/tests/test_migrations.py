@@ -200,7 +200,7 @@ async def test_a_reading_waiting_to_be_retried_before_tasks_said_when_they_were_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
-    migrations.downgrade(settings.database_url, "0025")
+    migrations.downgrade(settings.database_url, "0026")
     with psycopg.connect(settings.database_url) as conn:
         # Its first attempt failed 90 minutes ago; it was left running until the next one
         conn.execute(
@@ -210,7 +210,7 @@ async def test_a_reading_waiting_to_be_retried_before_tasks_said_when_they_were_
     assert as_it_was[0][-1] == {"run_id": clipping["id"]}
 
     migrations.upgrade(settings.database_url)
-    migrations.downgrade(settings.database_url, "0025")
+    migrations.downgrade(settings.database_url, "0026")
     assert clippings_and_tasks(settings) == as_it_was
     migrations.upgrade(settings.database_url)
 
@@ -230,7 +230,7 @@ async def test_a_reading_retried_before_tasks_said_when_they_were_queued_runs_on
     run_queued_tasks: RunTasks,
 ) -> None:
     clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
-    migrations.downgrade(settings.database_url, "0025")
+    migrations.downgrade(settings.database_url, "0026")
     with psycopg.connect(settings.database_url) as conn:
         # Retried while its first task still waited: the retry queued a second one
         conn.execute(
@@ -242,7 +242,7 @@ async def test_a_reading_retried_before_tasks_said_when_they_were_queued_runs_on
     assert len(as_it_was) == 2
 
     migrations.upgrade(settings.database_url)
-    migrations.downgrade(settings.database_url, "0025")
+    migrations.downgrade(settings.database_url, "0026")
     assert clippings_and_tasks(settings) == as_it_was
     migrations.upgrade(settings.database_url)
 
@@ -272,7 +272,7 @@ async def test_a_reading_retried_before_tasks_said_when_they_were_queued_is_reco
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clipping = (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()
-    migrations.downgrade(settings.database_url, "0025")
+    migrations.downgrade(settings.database_url, "0026")
     with psycopg.connect(settings.database_url) as conn:
         # Its older task waits for a later attempt; a worker took the newer one, then died
         conn.execute(
