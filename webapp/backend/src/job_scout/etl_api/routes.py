@@ -135,29 +135,19 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
     """Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
     marks the entry broken: it is no longer pulled, and its open postings close.
     `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
-    not an active Watchlist entry, except that a `failed` one already broken changes
+    not an active Watchlist entry, except that a report on one already broken changes
     nothing. A retry, known by its `pull_id`, changes nothing."""
-    now = datetime.now(UTC)
+    record = pulls.record_failure if body.outcome == "failed" else pulls.record_rate_limited
     try:
-        if body.outcome == "failed":
-            await pulls.record_failure(
-                session,
-                owner_id=owner,
-                ats=body.ats,
-                ats_board=body.ats_board,
-                pull_id=body.pull_id,
-                error=body.error,
-                now=now,
-            )
-        else:
-            await pulls.record_rate_limited(
-                session,
-                owner_id=owner,
-                ats=body.ats,
-                ats_board=body.ats_board,
-                error=body.error,
-                now=now,
-            )
+        await record(
+            session,
+            owner_id=owner,
+            ats=body.ats,
+            ats_board=body.ats_board,
+            pull_id=body.pull_id,
+            error=body.error,
+            now=datetime.now(UTC),
+        )
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
     await session.commit()

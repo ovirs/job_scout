@@ -2824,7 +2824,7 @@
     "/api/etl/boards/outcomes": {
       "post": {
         "summary": "Report Pull Outcome",
-        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a `failed` one already broken changes\nnothing. A retry, known by its `pull_id`, changes nothing.",
+        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a report on one already broken changes\nnothing. A retry, known by its `pull_id`, changes nothing.",
         "operationId": "report_pull_outcome",
         "requestBody": {
           "content": {

@@ -44,8 +44,13 @@ def upgrade() -> None:
         sa.Column("last_snapshot_pull_id", sa.String(), nullable=True),
     )
 
+    op.add_column(
+        "watchlist_entries", sa.Column("last_rate_limited_pull_id", sa.String(), nullable=True)
+    )
+
 
 def downgrade() -> None:
+    op.drop_column("watchlist_entries", "last_rate_limited_pull_id")
     op.drop_column("watchlist_entries", "last_snapshot_pull_id")
     op.drop_column("watchlist_entries", "consecutive_empty_snapshots")
     op.drop_column("watchlist_entries", "last_failed_pull_id")

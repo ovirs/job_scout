@@ -117,20 +117,15 @@ async def record_failure(
     now: datetime,
 ) -> None:
     """The pull failed. The seventh in a row marks the board broken: it is no longer pulled,
-    and its open postings close. The caller commits. Raises `NotWatched`, but not for a board
-    already broken, which stays as it is: the report that broke it may be sent again."""
-    entry = await _entry(session, owner_id, ats, ats_board)
-    if entry is not None and entry.status == "broken":
+    and its open postings close. The caller commits. Raises `NotWatched`."""
+    entry = await _entry_without_snapshot(session, owner_id, ats, ats_board, pull_id)
+    if entry is None or entry.last_failed_pull_id == pull_id:
         return
-    if entry is None or entry.status != "active":
-        raise NotWatched(ats, ats_board)
-    if pull_id in (entry.last_failed_pull_id, entry.last_snapshot_pull_id):
-        return  # a retry, or a pull whose snapshot was stored though its answer was lost
     entry.last_pull_at = now
     entry.last_pull_status = "failed"
     entry.last_pull_error = error
-    entry.consecutive_failures += 1
     entry.last_failed_pull_id = pull_id
+    entry.consecutive_failures += 1
     if entry.consecutive_failures >= BROKEN_AFTER:
         entry.status = "broken"
         for posting in await job_postings.lock_board(
@@ -145,12 +140,30 @@ async def record_rate_limited(
     owner_id: uuid.UUID,
     ats: str,
     ats_board: str,
+    pull_id: str,
     error: str,
     now: datetime,
 ) -> None:
     """The ATS put the pull off, which says nothing about the board: recorded, and neither
     counted as a failure nor as a success. The caller commits. Raises `NotWatched`."""
-    entry = await active_entry(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    entry = await _entry_without_snapshot(session, owner_id, ats, ats_board, pull_id)
+    if entry is None or entry.last_rate_limited_pull_id == pull_id:
+        return
     entry.last_pull_at = now
     entry.last_pull_status = "rate_limited"
     entry.last_pull_error = error
+    entry.last_rate_limited_pull_id = pull_id
+
+
+async def _entry_without_snapshot(
+    session: AsyncSession, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
+) -> WatchlistEntry | None:
+    """The active entry, locked, to record a pull that produced no snapshot on; None when
+    there is nothing to record: the pull's snapshot was stored, though its answer was lost,
+    or the board is broken, maybe by this very report sent before. Raises `NotWatched`."""
+    entry = await _entry(session, owner_id, ats, ats_board)
+    if entry is not None and entry.status == "broken":
+        return None
+    if entry is None or entry.status != "active":
+        raise NotWatched(ats, ats_board)
+    return None if already_stored(entry, pull_id) else entry

@@ -575,6 +575,22 @@ async def test_a_rate_limited_pull_is_only_recorded(api: httpx.AsyncClient) -> N
     assert await open_ids(api) == {"p1"}
 
 
+@pytest.mark.parametrize("outcome", ["failed", "rate_limited"])
+async def test_an_outcome_reported_again_changes_nothing(
+    api: httpx.AsyncClient, outcome: str
+) -> None:
+    await report(api, outcome, "The first", pull_id="monday")
+    recorded = await entry(api)
+
+    assert (await report(api, outcome, "The first", pull_id="monday")).status_code == 204
+    assert await entry(api) == recorded
+
+    await report(api, outcome, "The second", pull_id="tuesday")
+    updated = await entry(api)
+    assert updated["last_pull_error"] == "The second"
+    assert updated["last_pull_at"] > recorded["last_pull_at"]
+
+
 async def test_an_outcome_the_contract_does_not_name_is_refused(api: httpx.AsyncClient) -> None:
     assert (await report(api, "ok")).status_code == 422
     assert (await report(api, "failed", " ")).status_code == 422
@@ -615,8 +631,9 @@ async def test_a_failure_reported_again_counts_once(api: httpx.AsyncClient) -> N
     assert broken["status"] == "broken"
 
     # The report that broke it, sent again because its answer was lost
-    assert (await report(api, pull_id="seventh")).status_code == 204
-    assert await entry(api) == broken
+    for outcome in ("failed", "rate_limited"):
+        assert (await report(api, outcome, pull_id="seventh")).status_code == 204
+        assert await entry(api) == broken
 
 
 async def test_the_failure_that_broke_a_board_does_not_count_again_after_another_try(
@@ -634,12 +651,17 @@ async def test_the_failure_that_broke_a_board_does_not_count_again_after_another
     assert (await entry(api))["status"] == "broken"
 
 
-async def test_a_pull_whose_snapshot_was_stored_cannot_also_fail(api: httpx.AsyncClient) -> None:
-    # The snapshot's answer was lost, so the ETL took the pull for a failed one
+@pytest.mark.parametrize("outcome", ["failed", "rate_limited"])
+async def test_a_pull_whose_snapshot_was_stored_stays_a_success(
+    api: httpx.AsyncClient, outcome: str
+) -> None:
+    # An earlier attempt's report sent again, or the snapshot's answer lost
+    await report(api, outcome, pull_id="monday")
     await ingested(api, pulled("p1"), pull_id="monday")
     stored = await entry(api)
+    assert stored["last_pull_status"] == "ok"
 
-    assert (await report(api, pull_id="monday")).status_code == 204
+    assert (await report(api, outcome, pull_id="monday")).status_code == 204
 
     assert await entry(api) == stored
 

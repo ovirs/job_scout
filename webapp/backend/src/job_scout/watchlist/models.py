@@ -47,8 +47,8 @@ class WatchlistEntry(Base):
     # What the lifecycle rules in `pulls.py` count
     consecutive_failures: Mapped[int] = mapped_column(default=0, server_default="0")
     consecutive_empty_snapshots: Mapped[int] = mapped_column(default=0, server_default="0")
-    # The last pull that failed and the last whose snapshot was stored, so a retry is known;
-    # kept when the counts start again
+    # The last pull reported each way, so a retry is known; kept when the counts start again
     last_failed_pull_id: Mapped[str | None]
+    last_rate_limited_pull_id: Mapped[str | None]
     last_snapshot_pull_id: Mapped[str | None]
     deleted_at: Mapped[datetime | None]
