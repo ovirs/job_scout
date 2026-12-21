@@ -3,13 +3,11 @@
 
 import gzip
 import json
+import uuid
 from typing import Any
 
 import httpx
-import psycopg
 from test_etl_api import ETL
-
-from job_scout.config import Settings
 
 SNAPSHOTS = "/api/etl/boards/snapshots"
 OUTCOMES = "/api/etl/boards/outcomes"
@@ -37,7 +35,9 @@ def many(count: int) -> list[dict[str, Any]]:
 def snapshot(
     *postings: dict[str, Any], ats: str = "lever", ats_board: str = "acme", **fields: Any
 ) -> dict[str, Any]:
+    """The snapshot of a new pull, unless given its `pull_id`."""
     return {
+        "pull_id": str(uuid.uuid4()),
         "ats": ats,
         "ats_board": ats_board,
         "complete": True,
@@ -78,30 +78,26 @@ async def report(
     *,
     ats: str = "lever",
     ats_board: str = "acme",
+    pull_id: str | None = None,
 ) -> httpx.Response:
+    """Report a new pull, unless given its `pull_id`, that produced no snapshot."""
     return await client.post(
         OUTCOMES,
-        json={"ats": ats, "ats_board": ats_board, "outcome": outcome, "error": error},
+        json={
+            "pull_id": pull_id or str(uuid.uuid4()),
+            "ats": ats,
+            "ats_board": ats_board,
+            "outcome": outcome,
+            "error": error,
+        },
         headers=ETL,
     )
 
 
-async def fail_daily(client: httpx.AsyncClient, settings: Settings, days: int) -> None:
-    """The board's daily pull fails this many days in a row."""
-    for _ in range(days):
-        a_day_passes(settings)
+async def fail(client: httpx.AsyncClient, times: int) -> None:
+    """This many pulls of the board fail in a row."""
+    for _ in range(times):
         assert (await report(client)).status_code == 204
-
-
-def a_day_passes(settings: Settings) -> None:
-    """The next report is of the next day's pull."""
-    with psycopg.connect(settings.database_url) as conn:
-        conn.execute(
-            "UPDATE watchlist_entries SET"
-            " last_pull_at = last_pull_at - interval '1 day',"
-            " last_failure_counted_at = last_failure_counted_at - interval '1 day',"
-            " last_empty_counted_at = last_empty_counted_at - interval '1 day'"
-        )
 
 
 async def board_postings(client: httpx.AsyncClient) -> dict[str, dict[str, Any]]:

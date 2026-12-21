@@ -84,11 +84,12 @@ async def lock(session: AsyncSession, posting: JobPosting) -> None:
     await session.refresh(posting, with_for_update=True)
 
 
-def close(posting: JobPosting) -> None:
+def close(posting: JobPosting, *, at: datetime | None = None) -> None:
     """Mark the posting closed (the role is filled, the posting is gone); it is never
-    deleted. Closing a closed posting keeps the date it first closed on."""
+    deleted. It closes now unless `at` says when; closing a closed posting keeps the date
+    it first closed on."""
     if posting.closed_at is None:
-        posting.closed_at = datetime.now(UTC)
+        posting.closed_at = at or datetime.now(UTC)
 
 
 def reopen(posting: JobPosting) -> None:

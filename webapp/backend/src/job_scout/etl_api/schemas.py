@@ -1,6 +1,6 @@
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
 
 from job_scout.discovery import domain as discovery
 from job_scout.etl_api import domain as etl_api
@@ -47,13 +47,21 @@ def _without_nul(value: Any) -> Any:
     return value
 
 
-_Stored = AfterValidator(_without_nul)
+# Before any other check, so a text of nothing else is blank
+_Stored = BeforeValidator(_without_nul)
+
+# What identifies something: never altered to fit, so refused with a NUL in it
+_Identifier = Annotated[NonBlank, Field(pattern=r"^[^\x00]*$")]
+
+# Names one pull of one board: made by the ETL, and the same on every retry of it, so that a
+# pull reported twice counts once
+PullId = Annotated[_Identifier, Field(examples=["4b0a7c8e-7f0e-4d0c-9a55-0f5f6c1d2e3a"])]
 
 
 class SnapshotPosting(BaseModel):
     """One posting on the board, as the ETL's adapter mapped it."""
 
-    ats_posting_id: Annotated[NonBlank, _Stored]  # the ATS's own id, unique on the board
+    ats_posting_id: _Identifier  # the ATS's own id, unique on the board
     title: Annotated[NonBlank, _Stored]
     location_text: Annotated[str | None, _Stored] = None
     workplace_type: WorkplaceType | None = None  # only what the ATS itself says
@@ -67,8 +75,9 @@ class SnapshotPosting(BaseModel):
 class BoardSnapshot(BaseModel):
     """Everything one pull read from a board."""
 
-    ats: str
-    ats_board: str
+    pull_id: PullId
+    ats: _Identifier
+    ats_board: _Identifier
     complete: bool  # whether these are all the board's postings: only then may others close
     includes_descriptions: bool
     board_name: Annotated[str | None, _Stored] = None  # the company, as the ATS names it
@@ -126,8 +135,9 @@ class SnapshotIngested(BaseModel):
 class PullOutcome(BaseModel):
     """A pull that produced no snapshot."""
 
-    ats: str
-    ats_board: str
+    pull_id: PullId
+    ats: _Identifier
+    ats_board: _Identifier
     outcome: Literal["failed", "rate_limited"]
     error: Annotated[NonBlank, _Stored] = Field(examples=["Greenhouse answered 404 Not Found"])
 

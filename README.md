@@ -41,7 +41,7 @@ The app makes **Searches** from the Screening Rules: one for each Target Title w
 
 ## Discovery results
 
-The ETL submits each Search run's raw result URLs, and the app files every one through the known-ATS registry: a board, or a posting on it, on a supported ATS joins the Watchlist unverified, recording the Search that found it and when, unless the Watchlist already holds it (watched, removed by you, rejected by Discovery or broken); a posting on a known but unsupported ATS becomes a **Lead**, one per posting, keeping the first Search that found it and Serper's title when there is one (Brave's results are URLs only); anything else, a bare board on an unsupported ATS included, is dropped. The app never fetches a Lead's page. The Setting **Limit companies added per run** (under Discovery in Settings; on at 50 by default) caps the companies a day's runs add, in the search providers' ranking order, counting the UTC day; boards over it are added by a later day's run.
+The ETL submits each Search run's raw result URLs, and the app files every one through the known-ATS registry: a board, or a posting on it, on a supported ATS joins the Watchlist unverified, recording the Search that found it and when, unless the Watchlist already holds it (watched, removed by you or rejected by Discovery; a broken one gets another try); a posting on a known but unsupported ATS becomes a **Lead**, one per posting, keeping the first Search that found it and Serper's title when there is one (Brave's results are URLs only); anything else, a bare board on an unsupported ATS included, is dropped. The app never fetches a Lead's page. The Setting **Limit companies added per run** (under Discovery in Settings; on at 50 by default) caps the companies a day's runs add, in the search providers' ranking order, counting the UTC day; boards over it are added by a later day's run.
 
 ## Watchlist and the known ATSs
 
@@ -62,15 +62,15 @@ Discovery reads the active Searches, with every known ATS search host, from `GET
 
 Each pull of a watched board ends in one of two calls, and the Watchlist page shows when the last one was and how it went:
 
-- `POST /api/etl/boards/snapshots`: every posting the pull read, as JSON up to 50 MB, normally gzip-compressed (`Content-Encoding: gzip`). The app stores all of them ([ADR 0002](docs/adr/0002-every-job-posting-is-stored-screening-only-gates-extraction.md)), overwrites those whose title, location or description changed, and reopens closed ones that are back. A `complete` snapshot also closes the open postings it does not contain; when it is empty, a board with 5 or more open postings closes only on the second day's empty one in a row. A successful pull marks the company verified, and the name the board gives (`board_name`) becomes the company's unless you renamed it.
-- `POST /api/etl/boards/outcomes`: a pull that produced no snapshot, and why. `failed` seven days in a row marks the company **broken**: it is no longer pulled, and its open postings close. Pasting its URL again, or Discovery finding it again, gives it another try. `rate_limited` is only recorded.
+- `POST /api/etl/boards/snapshots`: every posting the pull read, as JSON up to 50 MB, normally gzip-compressed (`Content-Encoding: gzip`). The app stores all of them ([ADR 0002](docs/adr/0002-every-job-posting-is-stored-screening-only-gates-extraction.md)), overwrites those whose title, location or description changed, and reopens closed ones that are back. A `complete` snapshot also closes the open postings it does not contain; when it is empty, a board with 5 or more open postings closes only on the second pull in a row that comes back empty. A successful pull marks the company verified, and the name the board gives (`board_name`) becomes the company's unless you renamed it.
+- `POST /api/etl/boards/outcomes`: a pull that produced no snapshot, and why. `failed` seven pulls in a row marks the company **broken**: it is no longer pulled, and its open postings close. Pasting its URL again, or Discovery finding it again, gives it another try. `rate_limited` is only recorded.
 
-Both refuse (409) a board that is not an active Watchlist entry. A retried call is safe: failures and empty snapshots less than 12 hours apart count as the same day's.
+Both refuse (409) a board that is not an active Watchlist entry. Each call names its pull by a `pull_id` the ETL makes and repeats on every retry, so a pull reported twice counts once.
 
 To try it by hand, watch `https://jobs.lever.co/acme`, then:
 
 ```sh
-echo '{"ats": "lever", "ats_board": "acme", "complete": true, "includes_descriptions": true,
+echo '{"pull_id": "by-hand-1", "ats": "lever", "ats_board": "acme", "complete": true, "includes_descriptions": true,
   "postings": [{"ats_posting_id": "1", "title": "Data Engineer", "location_text": "New York, NY",
   "workplace_type": "hybrid", "description": "Build pipelines.", "url": "https://example.com/1",
   "ats_published_at": "2026-12-01T09:00:00Z", "raw_payload": {}}]}' | gzip |

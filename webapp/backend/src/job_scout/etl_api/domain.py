@@ -44,6 +44,7 @@ async def ingest_snapshot(
     owner_id: uuid.UUID,
     ats: str,
     ats_board: str,
+    pull_id: str,
     complete: bool,
     board_name: str | None,
     postings: Sequence[PulledPosting],
@@ -70,9 +71,13 @@ async def ingest_snapshot(
     contained = {posting.ats_posting_id for posting in postings}
     missing = [posting for posting in open_before if posting.ats_posting_id not in contained]
     if not pulls.closes_missing(
-        entry, complete=complete, empty=not postings, open_postings=len(open_before), now=now
+        entry,
+        pull_id=pull_id,
+        complete=complete,
+        empty=not postings,
+        open_postings=len(open_before),
     ):
         missing = []
     for posting in missing:
-        job_postings.close(posting)
+        job_postings.close(posting, at=now)
     return Ingested(stored=stored, closed=len(missing))

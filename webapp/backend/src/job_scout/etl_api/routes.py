@@ -109,15 +109,16 @@ async def submit_board_snapshot(
     stored, unscreened; those stored already are updated when their text changed, and
     reopened when closed. A `complete` snapshot closes the open postings it does not
     contain, except that a board with 5 or more open closes on an empty one only from the
-    second day's in a row. Records the pull as a success, which verifies the entry. 409 when
+    second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
     the board is not an active Watchlist entry. A snapshot without descriptions is refused
-    (422) for now. Idempotent on retry."""
+    (422) for now. Idempotent on retry, by its `pull_id`."""
     try:
         ingested = await etl_api.ingest_snapshot(
             session,
             owner_id=owner,
             ats=snapshot.ats,
             ats_board=snapshot.ats_board,
+            pull_id=snapshot.pull_id,
             complete=snapshot.complete,
             board_name=(snapshot.board_name or "").strip() or None,
             postings=snapshot.pulled(),
@@ -130,21 +131,32 @@ async def submit_board_snapshot(
 
 @router.post("/boards/outcomes", status_code=204)
 async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner) -> None:
-    """Endpoint 3: a pull that produced no snapshot, and why. The seventh day's `failed` in a
-    row marks the entry broken: it is no longer pulled, and its open postings close.
+    """Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
+    marks the entry broken: it is no longer pulled, and its open postings close.
     `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
-    not an active Watchlist entry. Idempotent on retry: a failure reported again the same
-    day counts once."""
-    record = pulls.record_failure if body.outcome == "failed" else pulls.record_rate_limited
+    not an active Watchlist entry, except that a `failed` one already broken changes
+    nothing. Idempotent on retry, by its `pull_id`."""
+    now = datetime.now(UTC)
     try:
-        await record(
-            session,
-            owner_id=owner,
-            ats=body.ats,
-            ats_board=body.ats_board,
-            error=body.error,
-            now=datetime.now(UTC),
-        )
+        if body.outcome == "failed":
+            await pulls.record_failure(
+                session,
+                owner_id=owner,
+                ats=body.ats,
+                ats_board=body.ats_board,
+                pull_id=body.pull_id,
+                error=body.error,
+                now=now,
+            )
+        else:
+            await pulls.record_rate_limited(
+                session,
+                owner_id=owner,
+                ats=body.ats,
+                ats_board=body.ats_board,
+                error=body.error,
+                now=now,
+            )
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
     await session.commit()
@@ -166,10 +178,10 @@ async def submit_search_results(
 ) -> SearchResultsFiled:
     """Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
     is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
-    unverified (unless the Watchlist already holds it, watched, removed, rejected or
-    broken), while the day's limit on companies added allows; a posting on a known
-    unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
-    Records the run as a success. Idempotent on retry. 404 for no such Search."""
+    unverified (unless the Watchlist already holds it, watched, removed or rejected; a
+    broken one gets another try), while the day's limit on companies added allows; a posting
+    on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
+    dropped. Records the run as a success. Idempotent on retry. 404 for no such Search."""
     try:
         filed = await discovery.file_results(
             session,

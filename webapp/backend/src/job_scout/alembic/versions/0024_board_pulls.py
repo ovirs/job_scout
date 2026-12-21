@@ -33,7 +33,7 @@ def upgrade() -> None:
     )
     op.add_column(
         "watchlist_entries",
-        sa.Column("last_failure_counted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_failed_pull_id", sa.String(), nullable=True),
     )
     op.add_column(
         "watchlist_entries",
@@ -41,14 +41,14 @@ def upgrade() -> None:
     )
     op.add_column(
         "watchlist_entries",
-        sa.Column("last_empty_counted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_empty_pull_id", sa.String(), nullable=True),
     )
 
 
 def downgrade() -> None:
-    op.drop_column("watchlist_entries", "last_empty_counted_at")
+    op.drop_column("watchlist_entries", "last_empty_pull_id")
     op.drop_column("watchlist_entries", "consecutive_empty_snapshots")
-    op.drop_column("watchlist_entries", "last_failure_counted_at")
+    op.drop_column("watchlist_entries", "last_failed_pull_id")
     op.drop_column("watchlist_entries", "consecutive_failures")
     op.drop_column("watchlist_entries", "last_pull_error")
     op.drop_column("watchlist_entries", "last_pull_status")

@@ -2645,19 +2645,32 @@
     "/api/etl/boards/snapshots": {
       "post": {
         "summary": "Submit Board Snapshot",
-        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond day's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. Idempotent on retry.",
+        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. Idempotent on retry, by its `pull_id`.",
         "operationId": "submit_board_snapshot",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
+                  "pull_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
+                    "title": "Pull Id",
+                    "examples": [
+                      "4b0a7c8e-7f0e-4d0c-9a55-0f5f6c1d2e3a"
+                    ]
+                  },
                   "ats": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
                     "title": "Ats"
                   },
                   "ats_board": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00]*$",
                     "title": "Ats Board"
                   },
                   "complete": {
@@ -2685,6 +2698,7 @@
                         "ats_posting_id": {
                           "type": "string",
                           "minLength": 1,
+                          "pattern": "^[^\\x00]*$",
                           "title": "Ats Posting Id"
                         },
                         "title": {
@@ -2774,6 +2788,7 @@
                 },
                 "type": "object",
                 "required": [
+                  "pull_id",
                   "ats",
                   "ats_board",
                   "complete",
@@ -2809,7 +2824,7 @@
     "/api/etl/boards/outcomes": {
       "post": {
         "summary": "Report Pull Outcome",
-        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh day's `failed` in a\nrow marks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry. Idempotent on retry: a failure reported again the same\nday counts once.",
+        "description": "Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row\nmarks the entry broken: it is no longer pulled, and its open postings close.\n`rate_limited` is only recorded: neither a failure nor a success. 409 when the board is\nnot an active Watchlist entry, except that a `failed` one already broken changes\nnothing. Idempotent on retry, by its `pull_id`.",
         "operationId": "report_pull_outcome",
         "requestBody": {
           "content": {
@@ -2870,7 +2885,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed, rejected or\nbroken), while the day's limit on companies added allows; a posting on a known\nunsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.\nRecords the run as a success. Idempotent on retry. 404 for no such Search.",
+        "description": "Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run as a success. Idempotent on retry. 404 for no such Search.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {
@@ -5767,12 +5782,25 @@
       },
       "PullOutcome": {
         "properties": {
+          "pull_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Pull Id",
+            "examples": [
+              "4b0a7c8e-7f0e-4d0c-9a55-0f5f6c1d2e3a"
+            ]
+          },
           "ats": {
             "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Ats"
           },
           "ats_board": {
             "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Ats Board"
           },
           "outcome": {
@@ -5794,6 +5822,7 @@
         },
         "type": "object",
         "required": [
+          "pull_id",
           "ats",
           "ats_board",
           "outcome",

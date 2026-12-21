@@ -691,9 +691,9 @@ export const etlWatchlist = <ThrowOnError extends boolean = false>(options?: Opt
  * stored, unscreened; those stored already are updated when their text changed, and
  * reopened when closed. A `complete` snapshot closes the open postings it does not
  * contain, except that a board with 5 or more open closes on an empty one only from the
- * second day's in a row. Records the pull as a success, which verifies the entry. 409 when
+ * second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
  * the board is not an active Watchlist entry. A snapshot without descriptions is refused
- * (422) for now. Idempotent on retry.
+ * (422) for now. Idempotent on retry, by its `pull_id`.
  */
 export const submitBoardSnapshot = <ThrowOnError extends boolean = false>(options: Options<SubmitBoardSnapshotData, ThrowOnError>): RequestResult<SubmitBoardSnapshotResponses, unknown, ThrowOnError> => (options.client ?? client).post<SubmitBoardSnapshotResponses, unknown, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -708,11 +708,11 @@ export const submitBoardSnapshot = <ThrowOnError extends boolean = false>(option
 /**
  * Report Pull Outcome
  *
- * Endpoint 3: a pull that produced no snapshot, and why. The seventh day's `failed` in a
- * row marks the entry broken: it is no longer pulled, and its open postings close.
+ * Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
+ * marks the entry broken: it is no longer pulled, and its open postings close.
  * `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
- * not an active Watchlist entry. Idempotent on retry: a failure reported again the same
- * day counts once.
+ * not an active Watchlist entry, except that a `failed` one already broken changes
+ * nothing. Idempotent on retry, by its `pull_id`.
  */
 export const reportPullOutcome = <ThrowOnError extends boolean = false>(options: Options<ReportPullOutcomeData, ThrowOnError>): RequestResult<ReportPullOutcomeResponses, ReportPullOutcomeErrors, ThrowOnError> => (options.client ?? client).post<ReportPullOutcomeResponses, ReportPullOutcomeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -741,10 +741,10 @@ export const etlSearches = <ThrowOnError extends boolean = false>(options?: Opti
  *
  * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
- * unverified (unless the Watchlist already holds it, watched, removed, rejected or
- * broken), while the day's limit on companies added allows; a posting on a known
- * unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
- * Records the run as a success. Idempotent on retry. 404 for no such Search.
+ * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
+ * broken one gets another try), while the day's limit on companies added allows; a posting
+ * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
+ * dropped. Records the run as a success. Idempotent on retry. 404 for no such Search.
  */
 export const submitSearchResults = <ThrowOnError extends boolean = false>(options: Options<SubmitSearchResultsData, ThrowOnError>): RequestResult<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError> => (options.client ?? client).post<SubmitSearchResultsResponses, SubmitSearchResultsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

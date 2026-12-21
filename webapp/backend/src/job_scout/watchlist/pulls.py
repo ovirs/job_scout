@@ -1,13 +1,16 @@
 """What a pull does to its Watchlist entry: the record of how it went, and the rules on when
 a board's postings close and when a board that keeps failing is given up on.
 
-The ETL pulls each board daily and retries a call whose answer it did not get, so a report
-may arrive twice. Failures and empty snapshots are counted toward their rules at most once
-per `SAME_PULL`: a retry, of the call or of the whole pull, never counts as another day's.
+The ETL retries a call whose answer it did not get, so a report may arrive twice. Each names
+its pull by an id the ETL made, the same on every retry, and a pull counts once toward each
+rule, even when the board was given another try in between.
+
+Remembering the last pull each rule counted is enough: a board's pulls run one at a time, so
+none is retried once a later one has reported.
 """
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,10 +26,6 @@ BROKEN_AFTER = 7
 # snapshots in a row come back empty: one may be a glitch on the ATS's side
 GUARDED_FROM = 5
 EMPTY_SNAPSHOTS_TO_CLOSE = 2
-
-# Reports this close together are of the same day's pull. Well under the day between two
-# pulls, so a pull that starts early still counts, and well over any retrying
-SAME_PULL = timedelta(hours=12)
 
 
 class NotWatched(Exception):
@@ -79,7 +78,7 @@ async def record_success(
 
 
 def closes_missing(
-    entry: WatchlistEntry, *, complete: bool, empty: bool, open_postings: int, now: datetime
+    entry: WatchlistEntry, *, pull_id: str, complete: bool, empty: bool, open_postings: int
 ) -> bool:
     """Whether the open postings a snapshot does not contain are closed: only by a complete
     one, and by an empty one of a board with `GUARDED_FROM` or more open only when it is not
@@ -89,9 +88,9 @@ def closes_missing(
         return complete
     if not complete:
         return False
-    if _counts(entry.consecutive_empty_snapshots, entry.last_empty_counted_at, now):
+    if entry.last_empty_pull_id != pull_id:
         entry.consecutive_empty_snapshots += 1
-        entry.last_empty_counted_at = now
+        entry.last_empty_pull_id = pull_id
     return (
         open_postings < GUARDED_FROM
         or entry.consecutive_empty_snapshots >= EMPTY_SNAPSHOTS_TO_CLOSE
@@ -104,6 +103,7 @@ async def record_failure(
     owner_id: uuid.UUID,
     ats: str,
     ats_board: str,
+    pull_id: str,
     error: str,
     now: datetime,
 ) -> None:
@@ -118,15 +118,15 @@ async def record_failure(
     entry.last_pull_at = now
     entry.last_pull_status = "failed"
     entry.last_pull_error = error
-    if _counts(entry.consecutive_failures, entry.last_failure_counted_at, now):
+    if entry.last_failed_pull_id != pull_id:
         entry.consecutive_failures += 1
-        entry.last_failure_counted_at = now
+        entry.last_failed_pull_id = pull_id
     if entry.consecutive_failures >= BROKEN_AFTER:
         entry.status = "broken"
         for posting in await job_postings.lock_board(
             session, owner_id=owner_id, ats=ats, ats_board=ats_board
         ):
-            job_postings.close(posting)
+            job_postings.close(posting, at=now)
 
 
 async def record_rate_limited(
@@ -144,9 +144,3 @@ async def record_rate_limited(
     entry.last_pull_at = now
     entry.last_pull_status = "rate_limited"
     entry.last_pull_error = error
-
-
-def _counts(count: int, counted_at: datetime | None, now: datetime) -> bool:
-    """Whether a report counts as one more in the row, rather than as a retry of the pull
-    last counted."""
-    return count == 0 or counted_at is None or now - counted_at >= SAME_PULL

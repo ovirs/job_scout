@@ -1331,6 +1331,10 @@ export type ProviderRead = {
  */
 export type PullOutcome = {
     /**
+     * Pull Id
+     */
+    pull_id: string;
+    /**
      * Ats
      */
     ats: string;
@@ -3666,6 +3670,10 @@ export type SubmitBoardSnapshotData = {
      * Everything one pull read from a board.
      */
     body: {
+        /**
+         * Pull Id
+         */
+        pull_id: string;
         /**
          * Ats
          */

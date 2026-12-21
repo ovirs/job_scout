@@ -12,9 +12,8 @@ import psycopg
 import pytest
 from board_helpers import (
     SNAPSHOTS,
-    a_day_passes,
     board_postings,
-    fail_daily,
+    fail,
     ingested,
     many,
     open_ids,
@@ -300,14 +299,11 @@ async def test_closing_a_board_leaves_other_boards_and_manual_entries_alone(
     assert await open_ids(api) == {"theirs", "by-hand"}
 
 
-async def test_an_incomplete_snapshot_closes_nothing(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
+async def test_an_incomplete_snapshot_closes_nothing(api: httpx.AsyncClient) -> None:
     await ingested(api, *many(3))
 
     assert (await ingested(api, *many(1), complete=False))["closed"] == 0
     for _ in range(3):
-        a_day_passes(settings)
         assert (await ingested(api, complete=False))["closed"] == 0
 
     assert len(await open_ids(api)) == 3
@@ -352,52 +348,44 @@ async def test_a_board_with_under_5_open_postings_closes_on_the_first_empty_snap
 
 
 async def test_a_board_with_5_open_postings_closes_on_the_second_empty_snapshot_in_a_row(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
     await ingested(api, *many(5))
 
     assert (await ingested(api))["closed"] == 0
     assert len(await open_ids(api)) == 5
-    a_day_passes(settings)
     assert (await ingested(api))["closed"] == 5
 
     assert await open_ids(api) == set()
 
 
-async def test_an_empty_snapshot_submitted_again_the_same_day_counts_once(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
+async def test_an_empty_snapshot_submitted_again_counts_once(api: httpx.AsyncClient) -> None:
     await ingested(api, *many(5))
 
     for _ in range(3):
-        assert (await ingested(api))["closed"] == 0
+        assert (await ingested(api, pull_id="monday"))["closed"] == 0
 
-    a_day_passes(settings)
-    assert (await ingested(api))["closed"] == 5
+    assert (await ingested(api, pull_id="tuesday"))["closed"] == 5
 
 
 @pytest.mark.parametrize("complete", [True, False])
 async def test_a_snapshot_with_postings_between_two_empty_ones_starts_the_count_again(
-    api: httpx.AsyncClient, settings: Settings, complete: bool
+    api: httpx.AsyncClient, complete: bool
 ) -> None:
     await ingested(api, *many(5))
     await ingested(api)
-    a_day_passes(settings)
     await ingested(api, *many(5), complete=complete)
-    a_day_passes(settings)
 
     assert (await ingested(api))["closed"] == 0
 
 
 async def test_a_failed_pull_between_two_empty_snapshots_neither_counts_nor_resets(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
     await ingested(api, *many(5))
     await ingested(api)
-    a_day_passes(settings)
     await report(api)
     assert len(await open_ids(api)) == 5
-    a_day_passes(settings)
 
     assert (await ingested(api))["closed"] == 5
 
@@ -443,10 +431,8 @@ async def test_a_board_rejected_by_discovery_is_refused(
     assert (await report(api)).status_code == 409
 
 
-async def test_a_broken_board_is_refused_a_snapshot(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
-    await fail_daily(api, settings, 7)
+async def test_a_broken_board_is_refused_a_snapshot(api: httpx.AsyncClient) -> None:
+    await fail(api, 7)
 
     assert (await submit(api, snapshot(pulled("p1")))).status_code == 409
 
@@ -457,7 +443,11 @@ async def test_a_broken_board_is_refused_a_snapshot(
         (snapshot(pulled("p1", description=None)), "p1"),
         (snapshot(pulled("p1", description=None), includes_descriptions=False), "not ingested yet"),
         (snapshot(pulled("p1", title=" ")), "title"),
+        (snapshot(pulled("p1", title="\x00")), "title"),
         (snapshot(pulled(" ")), "ats_posting_id"),
+        (snapshot(pulled("p1"), pulled("p1\x00")), "ats_posting_id"),
+        (snapshot(pulled("p1"), ats_board="acme\x00"), "ats_board"),
+        (snapshot(pulled("p1"), pull_id=" "), "pull_id"),
         (snapshot(pulled("p1", workplace_type="office")), "workplace_type"),
         (snapshot(pulled("p1", ats_published_at="2026-12-01T00:00:00")), "ats_published_at"),
         ({"ats": "lever", "ats_board": "acme"}, "postings"),
@@ -537,13 +527,10 @@ async def test_the_first_successful_pull_verifies_the_entry(api: httpx.AsyncClie
     assert [e["verified"] for e in (await etl_watchlist(api)).json()] == [True]
 
 
-async def test_a_rate_limited_pull_is_only_recorded(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
+async def test_a_rate_limited_pull_is_only_recorded(api: httpx.AsyncClient) -> None:
     await ingested(api, pulled("p1"))
 
     for _ in range(10):
-        a_day_passes(settings)
         assert (await report(api, "rate_limited", "Too Many Requests")).status_code == 204
 
     shown = await entry(api)
@@ -564,63 +551,87 @@ async def test_an_outcome_the_contract_does_not_name_is_refused(api: httpx.Async
 
 
 async def test_the_seventh_failed_pull_in_a_row_breaks_the_board_and_closes_its_postings(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
     await ingested(api, *many(2))
     await ingested(api, *many(1))
     closed_before = (await board_postings(api))["p1"]["closed_at"]
 
-    await fail_daily(api, settings, 6)
+    await fail(api, 6)
     assert (await entry(api))["status"] == "active"
     assert await open_ids(api) == {"p0"}
-    await fail_daily(api, settings, 1)
+    await fail(api, 1)
 
     broken = await entry(api)
     assert (broken["status"], broken["last_pull_status"]) == ("broken", "failed")
     assert (await etl_watchlist(api)).json() == []
     postings = await board_postings(api)
-    assert postings["p0"]["closed_at"][:10] == broken["last_pull_at"][:10]
+    assert postings["p0"]["closed_at"] == broken["last_pull_at"]
     assert postings["p1"]["closed_at"] == closed_before
 
 
-async def test_a_failure_reported_again_the_same_day_counts_once(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
+async def test_a_failure_reported_again_counts_once(api: httpx.AsyncClient) -> None:
     for _ in range(10):
-        assert (await report(api)).status_code == 204
+        assert (await report(api, pull_id="first")).status_code == 204
     assert (await entry(api))["status"] == "active"
 
-    await fail_daily(api, settings, 6)
+    await fail(api, 5)
+    assert (await entry(api))["status"] == "active"
+    await report(api, pull_id="seventh")
     broken = await entry(api)
     assert broken["status"] == "broken"
 
     # The report that broke it, sent again because its answer was lost
-    assert (await report(api)).status_code == 204
+    assert (await report(api, pull_id="seventh")).status_code == 204
     assert await entry(api) == broken
 
 
-async def test_a_successful_pull_starts_the_count_of_failures_again(
-    api: httpx.AsyncClient, settings: Settings
+async def test_the_failure_that_broke_a_board_does_not_count_again_after_another_try(
+    api: httpx.AsyncClient,
 ) -> None:
-    await fail_daily(api, settings, 6)
-    a_day_passes(settings)
-    await ingested(api, pulled("p1"))
+    await fail(api, 6)
+    await report(api, pull_id="seventh")
+    await paste_it_again(api)
 
-    await fail_daily(api, settings, 6)
+    await report(api, pull_id="seventh")
+    await fail(api, 6)
 
     assert (await entry(api))["status"] == "active"
-    await fail_daily(api, settings, 1)
+    await fail(api, 1)
+    assert (await entry(api))["status"] == "broken"
+
+
+async def test_a_pull_that_fails_then_succeeds_when_retried_is_a_success(
+    api: httpx.AsyncClient,
+) -> None:
+    await fail(api, 5)
+    await report(api, pull_id="sixth")
+
+    await ingested(api, pulled("p1"), pull_id="sixth")
+
+    assert (await entry(api))["last_pull_status"] == "ok"
+    await fail(api, 6)
+    assert (await entry(api))["status"] == "active"
+
+
+async def test_a_successful_pull_starts_the_count_of_failures_again(api: httpx.AsyncClient) -> None:
+    await fail(api, 6)
+    await ingested(api, pulled("p1"))
+
+    await fail(api, 6)
+
+    assert (await entry(api))["status"] == "active"
+    await fail(api, 1)
     assert (await entry(api))["status"] == "broken"
 
 
 async def test_a_rate_limited_pull_does_not_start_the_count_of_failures_again(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
-    await fail_daily(api, settings, 6)
-    a_day_passes(settings)
+    await fail(api, 6)
     await report(api, "rate_limited", "Too Many Requests")
 
-    await fail_daily(api, settings, 1)
+    await fail(api, 1)
 
     assert (await entry(api))["status"] == "broken"
 
@@ -637,11 +648,11 @@ async def rediscover_it(client: httpx.AsyncClient) -> None:
 
 @pytest.mark.parametrize("give_another_try", [paste_it_again, rediscover_it])
 async def test_a_broken_board_found_again_gets_another_try_from_scratch(
-    api: httpx.AsyncClient, settings: Settings, give_another_try: Any
+    api: httpx.AsyncClient, give_another_try: Any
 ) -> None:
     await ingested(api, pulled("p1"))
     added = await entry(api)
-    await fail_daily(api, settings, 7)
+    await fail(api, 7)
 
     await give_another_try(api)
 
@@ -650,16 +661,16 @@ async def test_a_broken_board_found_again_gets_another_try_from_scratch(
     assert (again["status"], again["verified"]) == ("active", False)
     assert [e["ats_board"] for e in (await etl_watchlist(api)).json()] == ["acme"]
     # Its failures are counted afresh, and a pull reopens what is still on the board
-    await fail_daily(api, settings, 6)
+    await fail(api, 6)
     assert (await entry(api))["status"] == "active"
     assert (await ingested(api, pulled("p1")))["reopened"] == 1
     assert (await entry(api))["verified"] is True
 
 
 async def test_rediscovery_never_brings_back_a_broken_board_the_user_removed(
-    api: httpx.AsyncClient, settings: Settings
+    api: httpx.AsyncClient,
 ) -> None:
-    await fail_daily(api, settings, 7)
+    await fail(api, 7)
     await api.delete(f"/api/watchlist/{(await entry(api))['id']}")
 
     await rediscover_it(api)
@@ -668,15 +679,13 @@ async def test_rediscovery_never_brings_back_a_broken_board_the_user_removed(
     assert (await etl_watchlist(api)).json() == []
 
 
-async def test_rediscovery_leaves_a_working_board_as_it_is(
-    api: httpx.AsyncClient, settings: Settings
-) -> None:
+async def test_rediscovery_leaves_a_working_board_as_it_is(api: httpx.AsyncClient) -> None:
     await ingested(api, pulled("p1"))
-    await fail_daily(api, settings, 6)
+    await fail(api, 6)
     before = await entry(api)
 
     await rediscover_it(api)
 
     assert await entry(api) == before
-    await fail_daily(api, settings, 1)
+    await fail(api, 1)
     assert (await entry(api))["status"] == "broken"

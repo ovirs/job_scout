@@ -167,7 +167,7 @@ function WatchlistItem({ entry }: { entry: WatchlistEntryRead }) {
       {entry.last_pull_error !== null && <p className="hint">{entry.last_pull_error}</p>}
       {entry.status === 'broken' && (
         <p className="hint">
-          Its pull failed 7 days in a row, so it is no longer pulled and its open Job Postings were
+          Its pull failed 7 times in a row, so it is no longer pulled and its open Job Postings were
           closed. Paste its URL again to give it another try.
         </p>
       )}

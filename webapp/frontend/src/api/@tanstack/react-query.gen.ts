@@ -1353,9 +1353,9 @@ export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => quer
  * stored, unscreened; those stored already are updated when their text changed, and
  * reopened when closed. A `complete` snapshot closes the open postings it does not
  * contain, except that a board with 5 or more open closes on an empty one only from the
- * second day's in a row. Records the pull as a success, which verifies the entry. 409 when
+ * second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
  * the board is not an active Watchlist entry. A snapshot without descriptions is refused
- * (422) for now. Idempotent on retry.
+ * (422) for now. Idempotent on retry, by its `pull_id`.
  */
 export const submitBoardSnapshotMutation = (options?: Partial<Options<SubmitBoardSnapshotData>>): UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> => {
     const mutationOptions: UseMutationOptions<SubmitBoardSnapshotResponse, DefaultError, Options<SubmitBoardSnapshotData>> = {
@@ -1374,11 +1374,11 @@ export const submitBoardSnapshotMutation = (options?: Partial<Options<SubmitBoar
 /**
  * Report Pull Outcome
  *
- * Endpoint 3: a pull that produced no snapshot, and why. The seventh day's `failed` in a
- * row marks the entry broken: it is no longer pulled, and its open postings close.
+ * Endpoint 3: a pull that produced no snapshot, and why. The seventh `failed` in a row
+ * marks the entry broken: it is no longer pulled, and its open postings close.
  * `rate_limited` is only recorded: neither a failure nor a success. 409 when the board is
- * not an active Watchlist entry. Idempotent on retry: a failure reported again the same
- * day counts once.
+ * not an active Watchlist entry, except that a `failed` one already broken changes
+ * nothing. Idempotent on retry, by its `pull_id`.
  */
 export const reportPullOutcomeMutation = (options?: Partial<Options<ReportPullOutcomeData>>): UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> => {
     const mutationOptions: UseMutationOptions<ReportPullOutcomeResponse, ReportPullOutcomeError, Options<ReportPullOutcomeData>> = {
@@ -1420,10 +1420,10 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
  *
  * Endpoint 5: one Search run's raw results, in the provider's ranking order. Each URL
  * is filed: a board on a supported ATS, or a posting on one, joins the Watchlist
- * unverified (unless the Watchlist already holds it, watched, removed, rejected or
- * broken), while the day's limit on companies added allows; a posting on a known
- * unsupported ATS becomes a Lead, titled only from Serper; anything else is dropped.
- * Records the run as a success. Idempotent on retry. 404 for no such Search.
+ * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
+ * broken one gets another try), while the day's limit on companies added allows; a posting
+ * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
+ * dropped. Records the run as a success. Idempotent on retry. 404 for no such Search.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
     const mutationOptions: UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> = {

@@ -32,7 +32,13 @@ ETL_CALLS = [
     (
         "POST",
         "/api/etl/boards/outcomes",
-        {"ats": "lever", "ats_board": "acme", "outcome": "failed", "error": "Timed out"},
+        {
+            "pull_id": "1",
+            "ats": "lever",
+            "ats_board": "acme",
+            "outcome": "failed",
+            "error": "Timed out",
+        },
     ),
 ]
 
