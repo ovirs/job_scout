@@ -63,6 +63,10 @@ class Failure:
 
     kind: FailureKind
     reason: str
+    # Set when the call was never made: the adapter put it off for this many seconds, for
+    # its own pacing. The run is queued again for then as it was, its attempt not counted,
+    # and no Provider is taken to have refused anything.
+    put_off_for: float | None = None
 
 
 @dataclass(frozen=True)

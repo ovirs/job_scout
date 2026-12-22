@@ -18,7 +18,8 @@ the result. This module owns the rest:
 - attempts: a failed call, or an unexpected error, is retried on the queue, the run queued
   again until then, and only the last attempt's failure is stored; a call the Provider
   rejected as invalid, or refused because of the account, is not retried, since the same
-  request would be refused again;
+  request would be refused again; a call its adapter put off unmade, for its own pacing, is
+  no attempt: the run is queued again for later, in its place;
 - waiting (see `waits`): an automatic run that a wait covers is not called but waits, off the
   queue, held by that wait; one whose call the Provider refused because of the account, or
   put off for its rate limit past every retry, places a wait on the Provider and waits too.
@@ -253,14 +254,22 @@ async def commit_and_enqueue_chosen(
     for run, published_at in in_order:
         if run.status != "queued":
             continue
-        priority = (
-            queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
-        )
-        await _defer(session, task_queue, run, priority)
+        await _defer(session, task_queue, run, _priority(run, published_at))
+
+
+def _priority(run: LlmRun, published_at: datetime | None) -> int:
+    """The run's place on the queue: an automatic one by its posting's published date,
+    behind every run the user started."""
+    return queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
 
 
 async def _defer(
-    session: AsyncSession, task_queue: procrastinate.App, run: LlmRun, priority: int
+    session: AsyncSession,
+    task_queue: procrastinate.App,
+    run: LlmRun,
+    priority: int,
+    *,
+    after_seconds: float | None = None,
 ) -> None:
     """Put a queued run, committed, on the queue at the priority; fail it with the reason
     when that fails, so the user can retry it rather than wait for it to count as stuck. Only
@@ -268,7 +277,7 @@ async def _defer(
     with a task of its own."""
     queued_at = run.queued_at
     try:
-        await _enqueue(task_queue, run, priority)
+        await _enqueue(task_queue, run, priority, after_seconds=after_seconds)
     except Exception as error:
         logger.exception("Could not queue run %s of %s", run.id, run.task_name)
         await session.refresh(run, with_for_update=True)
@@ -482,6 +491,9 @@ async def _finish[R: LlmRun, I, T](
     # Before anything else, in a transaction of its own, so that nothing undoes it
     await _record_call(sessions, attempt, outcome, called_at)
     result = outcome.result
+    if isinstance(result, Failure) and result.put_off_for is not None:
+        await _put_off(sessions, task_queue, task, run_id, queued_at, result.put_off_for)
+        return
     if isinstance(result, Failure) and _retried(result, attempt, last_attempt):
         raise LlmCallFailed(result.reason)
     refused = _refused_for_the_account(result)
@@ -503,6 +515,29 @@ async def _finish[R: LlmRun, I, T](
         await waits.try_soon(task_queue)  # asked for while this call was under way
     elif wait is None and _went_through(outcome):
         await _lift(sessions, task_queue, every, attempt, called_at)
+
+
+async def _put_off[R: LlmRun](
+    sessions: async_sessionmaker[AsyncSession],
+    task_queue: procrastinate.App,
+    task: LlmRunTask[R, Any, Any],
+    run_id: int,
+    queued_at: datetime,
+    seconds: float,
+) -> None:
+    """Queue the run again, in its place, to start in `seconds`: its adapter put its call
+    off, unmade, so the attempt counts for nothing. Its task ends, freeing the worker's slot
+    for other work meanwhile."""
+    async with sessions() as session:
+        run = await _locked_if_under_way(session, task, run_id, queued_at)
+        if run is None:
+            return
+        priority = _priority(run, await _published_at(session, task, run))
+        run.status = "queued"
+        run.queued_at = _now()
+        run.started_at = None
+        await session.commit()
+        await _defer(session, task_queue, run, priority, after_seconds=seconds)
 
 
 def _retried(failure: Failure, attempt: _Attempt[Any], last_attempt: bool) -> bool:
@@ -818,12 +853,19 @@ async def _trying(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -
     return False
 
 
-async def _enqueue(task_queue: procrastinate.App, run: LlmRun, priority: int) -> None:
+async def _enqueue(
+    task_queue: procrastinate.App,
+    run: LlmRun,
+    priority: int,
+    *,
+    after_seconds: float | None = None,
+) -> None:
     """Put the run, queued in the session but not yet committed, on the queue at the
-    priority. Raises when that fails, for the caller to roll back."""
-    await task_queue.configure_task(run.task_name, priority=priority).defer_async(
-        run_id=run.id, queued_at=run.queued_at.isoformat()
-    )
+    priority, to start no sooner than `after_seconds` from now if given. Raises when that
+    fails, for the caller to roll back."""
+    schedule_in = None if after_seconds is None else {"seconds": after_seconds}
+    deferrer = task_queue.configure_task(run.task_name, priority=priority, schedule_in=schedule_in)
+    await deferrer.defer_async(run_id=run.id, queued_at=run.queued_at.isoformat())
 
 
 def _run_types(every: Sequence[AnyTask]) -> list[type[LlmRun]]:

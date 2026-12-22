@@ -535,6 +535,60 @@ async def test_a_focus_request_that_fails_records_the_first_request_all_the_same
     assert (await board_postings(api))["p1"]["screened_in"] is None
 
 
+async def test_a_call_the_worker_puts_off_for_its_pacing_is_made_later_and_places_no_wait(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    put_off = Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)
+    # More times than a run has attempts: none of them counts as one
+    fake_decisions.respond_with(put_off, put_off, put_off, put_off, {})
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert (await board_postings(api))["p1"]["screened_in"] is True
+    assert (await api.get("/api/waits")).json() == []
+    # Only the call made is recorded
+    assert len(decisions_calls(settings)) == 1
+
+
+async def test_google_putting_calls_off_past_every_retry_places_a_wait(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+) -> None:
+    fake_decisions.respond_with(Failure("rate_limited", "Google answered 429"))
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    [wait] = (await api.get("/api/waits")).json()
+    assert (wait["provider"], wait["waiting_postings"]) == ("google", 1)
+
+
+async def test_a_focus_request_that_raises_records_the_first_request_of_every_attempt(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+
+    def decide(request: DecisionRequest) -> Any:
+        if "focus_1" in request.questions:
+            raise ValueError("an answer of no known shape")
+        return {}
+
+    fake_decisions.decide_with(decide)
+
+    await ingested(api, pulled("p1", title=STAFF))
+    await run_queued_tasks()
+
+    # Three attempts, each with its first request answered and recorded
+    assert [call["outcome"] for call in decisions_calls(settings)] == ["ok"] * 3
+    assert (await board_postings(api))["p1"]["screened_in"] is None
+
+
 async def test_a_failed_screening_is_not_tried_again_until_the_google_key_is_saved(
     api: httpx.AsyncClient,
     run_queued_tasks: RunTasks,

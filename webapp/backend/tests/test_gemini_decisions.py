@@ -259,6 +259,13 @@ async def test_an_answer_that_is_not_json_is_a_failure_not_an_exception() -> Non
     assert outcome.result.kind in ("malformed", "error")
 
 
+async def test_answers_not_keyed_by_question_are_malformed_with_their_tokens() -> None:
+    outcome = await decide(Google((200, answer(["bad"]))))  # type: ignore[arg-type]
+
+    assert outcome.result == Failure("malformed", "The answers were not keyed by question")
+    assert outcome.usage is not None
+
+
 # Pacing
 
 
@@ -296,8 +303,8 @@ async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waits_
     held_back = await decide(google, pacer)
 
     assert first.result.kind == "rate_limited"
-    # Held back without a call, its worker slot given up rather than held for a minute
-    assert held_back.result.kind == "rate_limited"
+    # Put off without a call, for when the minute is up, rather than held for it
+    assert held_back.result.put_off_for == BACK_OFF_SECONDS
     assert held_back.usage is None
     assert len(google.requests) == 1
     assert clock.slept == []
@@ -325,7 +332,10 @@ async def test_a_call_kept_waiting_by_one_under_way_gives_up_its_turn(
     waiting = await decide(Google((200, answer())), pacer)
     released.set()
 
+    # Put off, unmade, for its run to be queued again
     assert waiting.result == Failure(
-        "rate_limited", "The worker held the call back to keep within Google's rate limit"
+        "rate_limited",
+        "The worker held the call back to keep within Google's rate limit",
+        put_off_for=0.05,
     )
     assert (await under_way).result["title"] == NoulAnswer(noul=0.93)

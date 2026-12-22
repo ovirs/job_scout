@@ -6,6 +6,9 @@ only when the first passes title and location for a Target Title with Focuses; e
 answered is recorded as a call of its own.
 """
 
+import logging
+from dataclasses import replace
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.job_postings.models import JobPosting
@@ -18,6 +21,8 @@ from job_scout.screening import questions
 from job_scout.screening.domain import Inputs
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import ScreeningScores
+
+logger = logging.getLogger(__name__)
 
 
 class ScreeningTask:
@@ -33,20 +38,33 @@ class ScreeningTask:
         return await screening.gather(session, run)
 
     async def call(self, llm: Llm, inputs: Inputs) -> Outcome[ScreeningScores]:
+        """Ask the first request, then the second if the first calls for it. Whatever goes
+        wrong once the first was answered, it is still reported, so its tokens are
+        recorded: an unexpected error is a failure to retry, not a raise."""
         first = await llm.decide(questions.first_request(inputs.rules, inputs.posting))
         if isinstance(first.result, Failure):
             return _worded(first, first.result)
-        answered = questions.first_answers(inputs.rules, first.result)
-        focuses = answered.focuses_to_ask(inputs.posting, questions.thresholds(inputs.model))
+        try:
+            answered = questions.first_answers(inputs.rules, first.result)
+            focuses = answered.focuses_to_ask(inputs.posting, questions.thresholds(inputs.model))
+        except Exception as error:
+            return _worded(first, _unexpected(error))
         if not focuses:
             return _worded(first, answered.scores())
-        second = await llm.decide(questions.focus_request(inputs.posting, focuses))
         earlier = (*first.earlier_calls, *((first.usage,) if first.usage else ()))
-        result: ScreeningScores | Failure = (
-            second.result
-            if isinstance(second.result, Failure)
-            else answered.scores(questions.focus_scores(focuses, second.result))
-        )
+        try:
+            second = await llm.decide(questions.focus_request(inputs.posting, focuses))
+        except Exception as error:
+            return replace(_worded(first, _unexpected(error)), usage=None, earlier_calls=earlier)
+        result: ScreeningScores | Failure
+        try:
+            result = (
+                second.result
+                if isinstance(second.result, Failure)
+                else answered.scores(questions.focus_scores(focuses, second.result))
+            )
+        except Exception as error:
+            result = _unexpected(error)
         return Outcome(
             result=result,
             provider=second.provider,
@@ -61,6 +79,11 @@ class ScreeningTask:
     ) -> Refusal | None:
         await screening.record(session, run, result)
         return None
+
+
+def _unexpected(error: Exception) -> Failure:
+    logger.exception("Screening failed after a Decisions request was answered")
+    return Failure("error", f"Unexpected error: {error!r}")
 
 
 def _worded(

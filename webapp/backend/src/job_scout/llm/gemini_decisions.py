@@ -4,9 +4,10 @@ owner's key.
 
 The worker paces its calls itself (see `Pacer`), so that a first run of tens of thousands
 of postings stays within the free tier's limits, and makes none for a while once Google puts
-one off for its rate limit. A call put off, by Google or by the pacing, is reported as
-`rate_limited`, which the run's queue retries later, so that no call waits long in one of the
-worker's slots. Tested against canned HTTP answers.
+one off for its rate limit. A call whose turn is too far off is not made but put off (see
+`Failure.put_off_for`), so that no call waits long in one of the worker's slots; one Google
+puts off is reported as `rate_limited`, which the run's queue retries. Tested against canned
+HTTP answers.
 """
 
 import asyncio
@@ -45,8 +46,8 @@ TOKENS_PER_MINUTE = 45_000
 BACK_OFF_SECONDS = 60.0
 
 # The longest a call waits for its turn while holding one of the worker's slots. A call that
-# would wait longer gives its slot up, reported as put off for the rate limit, for the run's
-# queue to retry later: Screening must never keep the user's own work from a slot.
+# would wait longer is put off, unmade, and its run queued again for later: Screening must
+# never keep the user's own work from a slot.
 LONGEST_TURN_WAIT_SECONDS = 10.0
 
 # What Google answers when it refuses every call because of the key or the project's billing,
@@ -58,7 +59,12 @@ TRANSIENT = frozenset({408})
 
 
 class NotYourTurn(Exception):
-    """The call's turn would come too late to wait for it."""
+    """The call's turn would come too late to wait for it: try again in `retry_in`
+    seconds."""
+
+    def __init__(self, retry_in: float) -> None:
+        super().__init__(retry_in)
+        self.retry_in = retry_in
 
 
 class Pacer:
@@ -90,11 +96,12 @@ class Pacer:
             async with asyncio.timeout(LONGEST_TURN_WAIT_SECONDS):
                 await lock.acquire()
         except TimeoutError:
-            raise NotYourTurn from None
+            # Others before it: by then, one of them will have had its turn
+            raise NotYourTurn(LONGEST_TURN_WAIT_SECONDS) from None
         try:
             wait = self._ready_at - self._clock()
             if wait > LONGEST_TURN_WAIT_SECONDS:
-                raise NotYourTurn
+                raise NotYourTurn(wait)
             if wait > 0:
                 await self._sleep(wait)
             turn = Turn()
@@ -147,9 +154,9 @@ async def decide(
     try:
         async with pacer.turn() as turn:
             return await _call(choice, api_key, request, options, turn)
-    except NotYourTurn:
+    except NotYourTurn as not_yet:
         reason = "The worker held the call back to keep within Google's rate limit"
-        return _outcome(choice, Failure("rate_limited", reason))
+        return _outcome(choice, Failure("rate_limited", reason, put_off_for=not_yet.retry_in))
 
 
 async def _call(
@@ -216,6 +223,8 @@ def _answers(response: Any, request: DecisionRequest) -> Answers | Failure:
         detail = feedback.block_reason_message or feedback.block_reason
         return Failure("refusal", f"Google blocked the input: {detail}")
     given = response.answers or {}
+    if not isinstance(given, Mapping):
+        return Failure("malformed", "The answers were not keyed by question")
     answers: dict[str, Answer] = {}
     for key, question in request.questions.items():
         answer = _answer(given.get(key), question)
