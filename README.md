@@ -198,7 +198,7 @@ The ETL's development environment installs the webapp backend from `webapp/backe
 
 ## Backend layout
 
-The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `ats_registry`, `searches`, `waits`) has no `routes.py` and, with nothing to parse or return, `searches` and `waits` have no `schemas.py`. `llm_runs` serves the waits' routes, since how many postings a wait holds and what trying again queues are its own:
+The backend in `webapp/backend/src/job_scout/` has one package per domain concept ([ADR-0004](docs/adr/0004-backend-code-is-one-package-per-domain-concept.md)). A change to one concept should stay inside its folder. Every package has the same four files, except that a package with no routes of its own (`triage`, `ats_registry`, `searches`, `waits`, `pipeline_extraction`) has no `routes.py` and, with nothing to parse or return, `searches`, `waits` and `pipeline_extraction` have no `schemas.py`. `llm_runs` serves the waits' routes, since how many postings a wait holds and what trying again queues are its own:
 
 - `routes.py`: the FastAPI routes. They parse the request, call the package and map its errors to HTTP. They hold no rules.
 - `schemas.py`: the Pydantic request and response models.
@@ -210,7 +210,7 @@ Some packages have more modules: `registry.py` (the declarative list of known AT
 A package imports only from the packages below it. From the top:
 
 1. `posting_view`: how a Job Posting appears in lists and on its page; `etl_api`: the ETL-facing HTTP contract, the service credential it requires, and what a board snapshot does across the Watchlist and the Job Postings
-2. `notes`, `cover_letters`
+2. `notes`, `cover_letters`; `pipeline_extraction`: the automatic work that takes a Pipeline posting that screened in to the Triage inbox, its Pipeline Extraction then its Evaluation, as LLM runs, and what is due it
 3. `clippings`, `applications`; `screening`: screens every open pulled Job Posting against the Screening Rules on Google's Gemini Decisions API, as LLM runs, and what waits to be screened
 4. `triage`, `evaluations`; `screening_rules`: the Target Titles and Acceptable Locations the user wants, versioned as one set, the LLM run that writes each location's search words, and the Searches each version makes; `discovery`: records each Search Run and files its results into the Watchlist and Leads under the daily limit on companies added, and shows the ATSs searched, how each Search last ran and what it found on the Searches screen
 5. `posting_text`: a Job Posting as the LLM reads it, and the check that a quote is in it; `llm_runs`: the lifecycle of every background job that calls the LLM (queueing, order, status, retries, failures, stuck runs, and the runs a wait holds), which each feature plugs into with a job in its `tasks.py`; `watchlist`: the companies the Pipelines pull; `leads`: the postings Discovery found on unsupported ATSs; `search_providers`: the owner's key for each Search Provider, checked before it is saved and handed to the ETL

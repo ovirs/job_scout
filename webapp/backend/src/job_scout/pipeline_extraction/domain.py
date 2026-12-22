@@ -1,0 +1,316 @@
+"""Pipeline Extraction, and the automatic work that takes a Pipeline posting that screened in
+to the Triage inbox: its extraction, then its Evaluation.
+
+A Pipeline posting is due this work while it is open, screened in on its current text
+(ADR 0002) and unacted (see `applications`). Screened-out and unscreened postings never are,
+nor Manual Entries, which are extracted from their Clipping. An acted-on posting gets no
+more automatic work: it keeps the Evaluation it has, outdated once its text changed, so that
+past Triage and Applications stay anchored to what the user judged, and a re-run is the
+user's to ask for. Its facts, like any Pipeline posting's, go as its text changes; its
+extraction runs keep them.
+
+Each change of a posting's text is a new version of it (see `job_postings.set_text`), and
+each run is for the version current when it was queued. A posting needs its extraction while
+none has read its current version, and its Evaluation once that extraction ended, done or
+failed (the facts are for display, never an input to the Evaluation, ADR 0003), while no
+Evaluation has judged that version. So every substantive edit runs both again, even one back
+to an earlier text, and one at a time. A run that failed counts as read: its failure is
+shown, and the user re-runs the Evaluation, since the same call would likely fail the same
+way. One whose worker died does not count, nor one skipped. A posting loses the facts of its
+earlier text as it changes, which its earlier runs keep. Work for an earlier version, still
+under way, never holds up the current one's.
+
+What is due is looked for every minute, and at once when it may have changed: whenever a
+Screening or an extraction run ends. Each look queues the runs due, the newest published
+posting first, up to `QUEUED_PER_LOOK` of each step, and the next look the rest: work under
+way, waiting or not, never keeps a newer posting's off the queue, where it goes ahead of
+every older one. Each run is automatic work: it waits behind every user-started run, starts
+with the newest published posting, and waits off the queue while its Provider refuses calls
+because of the account (see `llm_runs` and `waits`). As its turn comes it is skipped, without
+a call, once no longer wanted: its posting closed, its text changed since it was queued, its
+current text is not screened in, or the user acted on it. Its calls are recorded with their
+tokens. A run takes its step's default model choice, the extraction step's being the one a
+Manual Entry is read with.
+"""
+
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+import procrastinate
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from job_scout import queue
+from job_scout.applications import domain as applications
+from job_scout.evaluations import domain as evaluations
+from job_scout.evaluations.models import Evaluation
+from job_scout.job_postings.extraction import ExtractedFields
+from job_scout.job_postings.models import JobPosting
+from job_scout.llm.interface import ModelLister
+from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_runs.domain import Refusal
+from job_scout.pipeline_extraction.models import PipelineExtraction
+from job_scout.posting_text import PostingText
+
+# The most runs of each step one look queues for one owner: well above what the worker gets
+# through in the minute until the next look
+QUEUED_PER_LOOK = 500
+
+# How often the worker looks for postings due their extraction or Evaluation
+LOOK_CRON = "* * * * *"
+
+
+def _due_work(owner_id: uuid.UUID | None = None) -> ColumnElement[bool]:
+    """The open Pipeline postings, of the owner if given, that screened in on their current
+    text and are unacted: the only ones automatic extraction and Evaluation are for."""
+    clauses = [
+        JobPosting.ats.is_not(None),
+        JobPosting.closed_at.is_(None),
+        JobPosting.screened_in.is_(True),
+        JobPosting.screened_content_hash == JobPosting.content_hash,
+        applications.unacted(),
+    ]
+    if owner_id is not None:
+        clauses.append(JobPosting.owner_id == owner_id)
+    return and_(*clauses)
+
+
+def _for_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
+    """A run of the posting, for the current version of its text."""
+    return and_(
+        run_type.job_posting_id == JobPosting.id,
+        run_type.content_hash == JobPosting.content_hash,
+        run_type.content_version == JobPosting.content_version,
+    )
+
+
+def _under_way(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
+    """Whether a run for the posting's current text is under way: queued, running or held by
+    a wait. A user-started one counts whatever text it was queued for, since it reads the
+    posting as it starts; an automatic one for an earlier version is skipped as its turn
+    comes, if not already ended."""
+    return exists().where(
+        run_type.job_posting_id == JobPosting.id,
+        run_type.status.in_(llm_runs.UNDER_WAY),
+        or_(~run_type.automatic, _for_its_text(run_type)),
+    )
+
+
+def _read_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
+    """Whether a run for the posting's current text ended, done or failed. A run replaced as
+    stuck, or skipped, never ended its work."""
+    return exists().where(
+        _for_its_text(run_type),
+        run_type.status.in_(("done", "failed")),
+        run_type.failure_kind.is_distinct_from("stuck"),
+    )
+
+
+def _needs_extraction() -> ColumnElement[bool]:
+    return and_(~_under_way(PipelineExtraction), ~_read_its_text(PipelineExtraction))
+
+
+def _needs_evaluation() -> ColumnElement[bool]:
+    """Its extraction ended on its current text, and no Evaluation judged that text yet."""
+    return and_(
+        ~_under_way(PipelineExtraction),
+        _read_its_text(PipelineExtraction),
+        ~_under_way(Evaluation),
+        ~_read_its_text(Evaluation),
+    )
+
+
+async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[PipelineExtraction]:
+    """Queue a Pipeline Extraction of each of the owner's postings that needs one, in the
+    session, and return them for the caller to commit and enqueue. A posting read before
+    queued again after a failure of the current text loses the facts of an earlier one."""
+    postings = await _due(session, owner_id, PipelineExtraction, _needs_extraction())
+    for posting in postings:
+        posting.extracted_fields = None
+    runs = [
+        PipelineExtraction(
+            owner_id=owner_id,
+            job_posting_id=posting.id,
+            status="queued",
+            automatic=True,  # every Pipeline Extraction is the app's own work
+            content_hash=posting.content_hash,
+            content_version=posting.content_version,
+        )
+        for posting in postings
+    ]
+    session.add_all(runs)
+    return runs
+
+
+async def due_evaluation(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Evaluation]:
+    """Queue an automatic Evaluation of each of the owner's postings that needs one, in the
+    session, and return them for the caller to commit and enqueue."""
+    postings = await _due(session, owner_id, Evaluation, _needs_evaluation())
+    runs = [automatic_evaluation(posting) for posting in postings]
+    session.add_all(runs)
+    return runs
+
+
+def automatic_evaluation(posting: JobPosting) -> Evaluation:
+    """A queued automatic Evaluation of the posting's current text, not yet added."""
+    run = evaluations.queued(posting, automatic=True)
+    # The text it is queued for, until it reads the posting as it starts: one failed before
+    # then still counts as having judged that text
+    run.content_hash = posting.content_hash
+    run.content_version = posting.content_version
+    return run
+
+
+async def _due(
+    session: AsyncSession,
+    owner_id: uuid.UUID,
+    run_type: type[PipelineExtraction] | type[Evaluation],
+    needs: ColumnElement[bool],
+) -> list[JobPosting]:
+    """The owner's postings that need a run of the table, the newest published first, up to
+    `QUEUED_PER_LOOK`, locked until the transaction ends. Gives up first on the owner's runs
+    of the table that are stuck, automatic or for due work, so that their postings get new
+    ones.
+
+    A posting the user is acting on at the same time, which locks it, is left to the next
+    look. Those found are read again once locked, so that a run, a Triage or an Application
+    committed in the meantime counts."""
+    # A user-started run under way holds the posting's work back (see `_under_way`) only
+    # while it is not lost
+    await llm_runs.give_up_on_stuck(
+        session,
+        run_type,
+        owner_id=owner_id,
+        including=run_type.job_posting_id.in_(select(JobPosting.id).where(_due_work(owner_id))),
+    )
+    wanted = and_(_due_work(owner_id), needs)
+    newest_first = (
+        func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),
+        JobPosting.id.desc(),
+    )
+    locked = (
+        await session.scalars(
+            select(JobPosting.id)
+            .where(wanted)
+            .order_by(*newest_first)
+            .limit(QUEUED_PER_LOOK)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    if not locked:
+        return []
+    found = await session.scalars(
+        select(JobPosting)
+        .where(JobPosting.id.in_(locked), wanted)
+        .order_by(*newest_first)
+        .execution_options(populate_existing=True)
+    )
+    return list(found)
+
+
+async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
+    """Lock the owner's look until the transaction ends, so that two looks never queue the
+    same posting twice."""
+    key = func.hashtextextended(f"pipeline-work:{owner_id}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
+
+
+def register(
+    task_queue: procrastinate.App, extraction: llm_runs.AnyTask, evaluation: llm_runs.AnyTask
+) -> None:
+    """Register the look for postings due their extraction or Evaluation, every minute and
+    when asked (see `queue.look_soon`), which queues runs of these tasks."""
+
+    async def look(context: procrastinate.JobContext, timestamp: int) -> None:
+        sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
+        lister: ModelLister = context.additional_context["lister"]
+        assert context.app is not None
+        await queue_work(sessions, context.app, lister, extraction, evaluation)
+
+    registered = task_queue.task(
+        name=queue.PIPELINE_WORK_TASK, pass_context=True, queueing_lock=queue.PIPELINE_WORK_TASK
+    )(look)
+    task_queue.periodic(cron=LOOK_CRON, priority=queue.USER_STARTED_PRIORITY)(registered)
+
+
+async def queue_work(
+    sessions: async_sessionmaker[AsyncSession],
+    task_queue: procrastinate.App,
+    lister: ModelLister,
+    extraction: llm_runs.AnyTask,
+    evaluation: llm_runs.AnyTask,
+) -> None:
+    """Queue the extraction and Evaluation due for every owner's postings."""
+    async with sessions() as session:
+        owners: Sequence[uuid.UUID] = (
+            await session.scalars(select(JobPosting.owner_id).where(_due_work()).distinct())
+        ).all()
+    for owner_id in owners:
+        async with sessions() as session:
+            await _lock(session, owner_id)
+            extractions = await due_extraction(session, owner_id=owner_id)
+            await llm_runs.commit_and_enqueue(session, task_queue, lister, extraction, *extractions)
+        async with sessions() as session:
+            await _lock(session, owner_id)
+            runs = await due_evaluation(session, owner_id=owner_id)
+            await llm_runs.commit_and_enqueue(session, task_queue, lister, evaluation, *runs)
+
+
+async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluation) -> bool:
+    """Whether an extraction or Evaluation of a Pipeline posting is still wanted as its turn
+    comes. An automatic one only while it is for the posting's current text (once the text
+    changed, even back to the same, the new version is screened, and a run for it follows),
+    that text screened in, and the user has not acted on it. A user-started one always is,
+    the user having asked for it, unless it was asked for only with the rest, for the text
+    that screened in (see `applications.rerun_unacted`): that one only while its text is the
+    current one, and still screens in."""
+    posting = await session.get_one(JobPosting, run.job_posting_id)
+    if posting.ats is None:
+        return True  # a Manual Entry's
+    if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):
+        return True
+    if not _reads_its_text(run, posting) or not _screened_in_as_it_is(posting):
+        return False
+    if not run.automatic:
+        return True  # the user's, acted on or not
+    return not await applications.acted_on(session, posting)
+
+
+def _screened_in_as_it_is(posting: JobPosting) -> bool:
+    """Whether the posting's current text screened in."""
+    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
+
+
+def _reads_its_text(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:
+    """Whether the run is for the current version of the posting's text."""
+    return (run.content_hash, run.content_version) == (
+        posting.content_hash,
+        posting.content_version,
+    )
+
+
+async def gather(session: AsyncSession, run: PipelineExtraction) -> PostingText | Refusal:
+    """The posting's text as it is now, recorded on the run; or why it cannot run."""
+    posting = await session.get_one(JobPosting, run.job_posting_id)
+    if posting.ats is None:
+        return Refusal("locked", "A Manual Entry is read from its Clipping")
+    run.content_hash = posting.content_hash
+    run.content_version = posting.content_version
+    return PostingText.of(posting)
+
+
+async def record(session: AsyncSession, run: PipelineExtraction, result: ExtractedFields) -> None:
+    """Store the facts read on the run, and on the posting if its text is still the one read:
+    one that changed since needs its extraction again. The posting's workplace type is filled
+    in from them only when its ATS gave none, so the ATS's own never is overwritten."""
+    stored: dict[str, Any] = result.model_dump(mode="json")
+    run.extracted_fields = stored
+    posting = await session.get_one(
+        JobPosting, run.job_posting_id, with_for_update=True, populate_existing=True
+    )
+    if not _reads_its_text(run, posting):
+        return
+    posting.extracted_fields = stored
+    if posting.workplace_type is None:
+        posting.workplace_type = result.workplace_type

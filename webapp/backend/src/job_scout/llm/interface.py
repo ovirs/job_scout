@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from job_scout.clippings.extraction import ManualEntryExtraction
     from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
     from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
+    from job_scout.job_postings.extraction import ExtractedFields
     from job_scout.screening_rules.search_words import LocationSearchWords
 
 # The call failed (retried); the Provider put it off for its rate limit (retried); the model
@@ -38,9 +39,9 @@ type Provider = Literal["anthropic", "openai", "google"]
 
 PROVIDERS: tuple[Provider, ...] = ("anthropic", "openai", "google")
 
-# Each step that calls the LLM: reading a Clipping, evaluating a Job Posting, writing a
-# Cover Letter (generating and revising share it), and writing an Acceptable Location's
-# search words
+# Each step that calls the LLM: reading a Clipping or a Pipeline posting, evaluating a Job
+# Posting, writing a Cover Letter (generating and revising share it), and writing an
+# Acceptable Location's search words
 type Step = Literal["extraction", "evaluation", "cover_letter", "location_search_words"]
 
 STEPS: tuple[Step, ...] = ("extraction", "evaluation", "cover_letter", "location_search_words")
@@ -115,6 +116,10 @@ class Outcome[T]:
 class Llm(Decisions, Protocol):
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         """Read a Clipping's pasted text."""
+        ...
+
+    async def extract_pipeline_posting(self, posting: str) -> Outcome[ExtractedFields]:
+        """Read a Pipeline posting, laid out as its Posting Text (see `posting_text`)."""
         ...
 
     async def evaluate(self, prompt: EvaluationPrompt) -> Outcome[EvaluationResult]:

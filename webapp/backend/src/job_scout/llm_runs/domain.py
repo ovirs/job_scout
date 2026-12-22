@@ -12,8 +12,9 @@ the result. This module owns the rest:
   user can fix Settings or retry it;
 - the order: user-started runs start before every automatic one waiting, and automatic
   ones start with the newest published posting;
-- skipping: an automatic run is skipped, not failed, when its posting closed before it
-  started, or when the user starts a run of the same thing while it waits;
+- skipping: a run is skipped, not failed, when its task no longer wants it as its turn
+  comes (the posting changed, say), and an automatic one also when its posting closed
+  before it started, or when the user starts a run of the same thing while it waits;
 - the status, from queued to running to done, failed or skipped, and its timestamps;
 - attempts: a failed call, or an unexpected error, is retried on the queue, the run queued
   again until then, and only the last attempt's failure is stored; a call the Provider
@@ -36,6 +37,8 @@ the result. This module owns the rest:
 - the Provider: every attempt calls the run's model choice with the run owner's key for
   its Provider, read afresh, so a replaced key takes effect on the next attempt; a run
   whose owner has no key is failed without a retry;
+- what follows: once a run ends, done or failed, or is held or put off, the looks its task
+  names for the work that follows it are queued at once, rather than at their next minute;
 - usage: every call a Provider answered is recorded with the tokens it used (see
   `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its
   run stopped being under way; an attempt that made several calls, such as Screening's
@@ -58,7 +61,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import procrastinate
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -134,9 +137,21 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
         given one; or a Decisions step, whose runs are always queued with their choice."""
         ...
 
+    @property
+    def follow_ups(self) -> tuple[str, ...]:
+        """The looks (see `queue.look_soon`) for the work that may follow one of its runs,
+        queued at once each time an attempt of one ends without a retry."""
+        ...
+
     async def posting(self, session: AsyncSession, run: R) -> JobPosting | None:
         """The Job Posting the run is about, if any: an automatic run waits its turn by when
         the posting was published, and is skipped once it closes."""
+        ...
+
+    async def still_wanted(self, session: AsyncSession, run: R) -> bool:
+        """Whether the run is still wanted as its turn comes, user-started or automatic, or
+        as the wait holding an automatic one resumes it; one that is not is skipped, without
+        a call. Read in the transaction that would mark it running."""
         ...
 
     async def gather(self, session: AsyncSession, run: R) -> I | Refusal:
@@ -380,32 +395,34 @@ async def execute[R: LlmRun, I, T](
     connect: Connect = context.additional_context["connect"]
     attempts = _attempts_made(context, earlier_attempts)
     last_attempt = attempts >= ATTEMPTS - 1
+    task_queue = _task_queue(context)
     try:
         attempt = await _start(sessions, task, run_id, queued_at)
         if attempt is not None:
             await _finish(
-                sessions,
-                connect,
-                _task_queue(context),
-                task,
-                run_id,
-                queued_at,
-                attempt,
-                attempts,
-                every,
+                sessions, connect, task_queue, task, run_id, queued_at, attempt, attempts, every
             )
     except Exception as error:
         async with sessions.begin() as session:
             run = await _locked_if_under_way(session, task, run_id, queued_at)
-            if run is None:
-                return  # nothing left to retry
-            if last_attempt:
-                run.provider = run.model = run.prompt_version = None
-                _fail(run, "error", f"Unexpected error: {error!r}")
-                return
-            run.status = "queued"
-            run.started_at = None
-        raise
+            if run is not None and not last_attempt:
+                run.status = "queued"
+                run.started_at = None
+                retried = True
+            else:
+                if run is not None:
+                    run.provider = run.model = run.prompt_version = None
+                    _fail(run, "error", f"Unexpected error: {error!r}")
+                retried = False
+        if retried:
+            raise
+    await _follow_up(task_queue, task)
+
+
+async def _follow_up(task_queue: procrastinate.App, task: AnyTask) -> None:
+    """Ask for the looks for the work that may follow the task's run, which never fail."""
+    for look in task.follow_ups:
+        await queue.look_soon(task_queue, look)
 
 
 @dataclass(frozen=True)
@@ -435,7 +452,8 @@ async def _start[R: LlmRun, I, T](
         if run is None:
             return None
         posting = await task.posting(session, run)
-        if run.automatic and posting is not None and posting.closed_at is not None:
+        closed = run.automatic and posting is not None and posting.closed_at is not None
+        if closed or not await task.still_wanted(session, run):
             _skip(run)
             return None
         # Only automatic work counts toward a First Run
@@ -732,17 +750,23 @@ async def _try(
 
 
 async def held(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> int:
-    """How many runs the wait holds, the call tried for it included. Each is automatic work
-    on one Job Posting, so this is how many postings wait."""
-    total = 0
-    for run_type in _run_types(every):
-        found = await session.scalar(
-            select(func.count())
-            .select_from(run_type)
-            .where(run_type.wait_id == wait.id, run_type.status.in_(UNDER_WAY))
+    """How many postings the wait holds work on, the call tried for it included. Each run
+    held is automatic work on one Job Posting, and a posting may have more than one: work for
+    an earlier version of its text, which is skipped as its turn comes, and its current one's."""
+    postings: set[int] = set()
+    others = 0
+    for task in {task.run_type: task for task in every}.values():
+        run_type = task.run_type
+        runs = await session.scalars(
+            select(run_type).where(run_type.wait_id == wait.id, run_type.status.in_(UNDER_WAY))
         )
-        total += found or 0
-    return total
+        for run in runs:
+            posting = await task.posting(session, run)
+            if posting is None:
+                others += 1
+            else:
+                postings.add(posting.id)
+    return len(postings) + others
 
 
 async def shown(
@@ -820,7 +844,7 @@ async def _held_in_order(
     """The runs the locked wait holds, locked, in the order they start: the newest published
     posting first; and with `queued_too`, the automatic work on the wait's Provider still
     waiting its turn on the queue as well, which the wait would hold as it starts. One whose
-    posting closed meanwhile is skipped, and left out."""
+    posting closed meanwhile, or that its task no longer wants, is skipped, and left out."""
     tasks = {task.run_type: task for task in every}
     found: list[_Held] = []
     for run_type, task in tasks.items():
@@ -840,7 +864,8 @@ async def _held_in_order(
         )
         for run in runs:
             posting = await task.posting(session, run)
-            if posting is not None and posting.closed_at is not None:
+            closed = posting is not None and posting.closed_at is not None
+            if closed or not await task.still_wanted(session, run):
                 _skip(run)
                 continue
             found.append(
@@ -918,6 +943,29 @@ def _overdue(run: LlmRun) -> bool:
     ago."""
     since = (run.started_at if run.status == "running" else None) or run.queued_at
     return run.status in ON_THE_QUEUE and since < _now() - STUCK_AFTER
+
+
+async def give_up_on_stuck(
+    session: AsyncSession,
+    run_type: type[LlmRun],
+    *,
+    owner_id: uuid.UUID,
+    including: ColumnElement[bool] | None = None,
+) -> None:
+    """Fail the owner's automatic runs of the table that are stuck: their worker died, say.
+    For what queues automatic runs by itself, so that their work is queued again. Its
+    user-started runs that match `including` too: those it would queue that work in place
+    of, as the user starting it again would (see `clear_the_way`)."""
+    overdue = await session.scalars(
+        select(run_type).where(
+            run_type.owner_id == owner_id,
+            run_type.automatic if including is None else or_(run_type.automatic, including),
+            run_type.status.in_(ON_THE_QUEUE),
+            func.coalesce(run_type.started_at, run_type.queued_at) < _now() - STUCK_AFTER,
+        )
+    )
+    for run in overdue:
+        await give_up_if_stuck(session, run)
 
 
 async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:

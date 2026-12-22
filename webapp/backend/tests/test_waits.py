@@ -18,19 +18,28 @@ from procrastinate.jobs import Job
 from procrastinate.manager import JobManager
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
-from test_run_order import NEWER, NEWEST, OLD, board, evaluate, evaluated, queue_automatic, statuses
+from test_run_order import (
+    NEWER,
+    NEWEST,
+    OLD,
+    automatic_evaluation,
+    board,
+    evaluate,
+    evaluated,
+    queue_automatic,
+    statuses,
+)
 from test_watchlist import WAVE_1, watched
 
 from job_scout import queue, worker
 from job_scout.config import Settings
-from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.tasks import EVALUATION
-from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import ListedModel, ModelChoice
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.owners import LOCAL_USER_ID
+from job_scout.pipeline_extraction.tasks import WORKER_EVALUATION
 from job_scout.runtime import LLM_TASKS, Runtime, open_runtime
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -108,7 +117,9 @@ def the_look_every_minute(
     has to run."""
     context: Any = SimpleNamespace(
         app=runtime.task_queue,
-        additional_context=queue.worker_context(runtime.sessions, fake_llm.connect),
+        additional_context=queue.worker_context(
+            runtime.sessions, fake_llm.connect, FakeModelLister()
+        ),
     )
 
     async def look() -> None:
@@ -226,9 +237,7 @@ async def test_automatic_work_on_another_provider_goes_on(
     ids = await refused(api, runtime, fake_llm, run_queued_tasks, on_openai=OLD)
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
     async with runtime.sessions() as session:
-        run = evaluations.queued(
-            await session.get_one(JobPosting, ids["on_openai"]), automatic=True
-        )
+        run = await automatic_evaluation(session, ids["on_openai"])
         run.requested = ModelChoice(provider="openai", model="gpt-5", effort=None)
         session.add(run)
         await llm_runs.commit_and_enqueue(
@@ -971,7 +980,7 @@ async def test_work_that_started_before_the_wait_was_placed_never_sees_it_lifted
     ids = await board(api, posting=NEWEST)
     await queue_automatic(runtime, ids["posting"])
     fake_llm.evaluation.respond_with(RATE_LIMITED)  # each retry would call the Provider again
-    gather = EVALUATION.gather
+    gather = WORKER_EVALUATION.gather
     looks: list[asyncio.Task[None]] = []
     placed: list[int] = []
 
@@ -994,7 +1003,7 @@ async def test_work_that_started_before_the_wait_was_placed_never_sees_it_lifted
             await asyncio.sleep(0.2)  # the look waits for this run's lock
         return await gather(session, run)
 
-    monkeypatch.setattr(EVALUATION, "gather", gather_while_another_worker_is_refused)
+    monkeypatch.setattr(WORKER_EVALUATION, "gather", gather_while_another_worker_is_refused)
 
     await run_queued_tasks()
     await looks[0]

@@ -12,6 +12,7 @@ import pytest
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.llm.gemini_adapter import GeminiLlm
 from job_scout.llm.interface import Failure, ModelChoice, Usage
+from job_scout.prompts import PIPELINE_EXTRACTION
 
 PROMPT = CoverLetterPrompt(user_inputs="My Career Profile", request="Write for this posting")
 
@@ -78,6 +79,25 @@ async def test_the_request_carries_the_effort_as_the_thinking_level_and_the_step
             "parts": [{"text": "My Career Profile"}, {"text": "Write for this posting"}],
         }
     ]
+
+
+async def test_a_pipeline_extraction_sends_its_prompt_and_the_posting_text_alone() -> None:
+    google = Google(200, answer("{}"))
+    llm = GeminiLlm(
+        ModelChoice(provider="google", model="gemini-2.5-pro", effort=None),
+        "a-key",
+        uuid.uuid4(),
+        http=httpx2.AsyncClient(transport=httpx2.MockTransport(google)),
+    )
+
+    await llm.extract_pipeline_posting("Posting text")
+
+    [request] = google.requests
+    assert request["systemInstruction"]["parts"] == [{"text": PIPELINE_EXTRACTION.text}]
+    assert request["contents"] == [{"role": "user", "parts": [{"text": "Posting text"}]}]
+    schema = request["generationConfig"]["responseJsonSchema"]
+    assert "salary_ranges" in schema["properties"]
+    assert "description_first_line" not in schema["properties"]
 
 
 async def test_no_thinking_level_is_sent_for_the_providers_default_effort() -> None:

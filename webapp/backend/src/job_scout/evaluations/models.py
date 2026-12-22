@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, String, func
+from sqlalchemy import ForeignKey, String, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -46,6 +46,11 @@ class Evaluation(Base, LlmRun):
     )
     deal_breaker_set_version: Mapped[DealBreakerSetVersion | None] = relationship(lazy="selectin")
     content_hash: Mapped[str | None]  # the posting's, when it was evaluated
+    content_version: Mapped[int | None]  # the posting's text version, when it was evaluated
+    # Whether it was asked for only as the Evaluation of a Pipeline posting's text that
+    # screened in: wanted only while that text is the posting's and still screens in (see
+    # `applications.rerun_unacted`); one the user asks for of the posting itself is not
+    for_screened_text: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     # Once done: the checked result, with where each quote was found, and the hard gate
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

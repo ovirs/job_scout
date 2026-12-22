@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false, func
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,6 +47,9 @@ class JobPosting(Base):
     url: Mapped[str | None]  # a reference, never fetched
     pasted_text: Mapped[str | None]  # a Manual Entry's whole Clipping, kept next to it
     content_hash: Mapped[str]
+    # How many times the content hash changed: work done on an earlier version is not the
+    # current text's, even once the text is the same again
+    content_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # When the ATS says it was published, unlike `created_at`, when Job Scout first saw it
     ats_published_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

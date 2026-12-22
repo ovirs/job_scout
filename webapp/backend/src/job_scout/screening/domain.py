@@ -188,7 +188,7 @@ async def to_screen(
     found = await basis(session, owner_id=owner_id)
     if found is None:
         return []
-    await _give_up_on_stuck(session, owner_id)
+    await llm_runs.give_up_on_stuck(session, ScreeningRun, owner_id=owner_id)
     under_way = await session.scalar(
         select(func.count())
         .select_from(ScreeningRun)
@@ -228,20 +228,6 @@ async def to_screen(
     ]
     session.add_all(runs)
     return runs
-
-
-async def _give_up_on_stuck(session: AsyncSession, owner_id: uuid.UUID) -> None:
-    """Fail the owner's Screening runs that are stuck: their worker died, say."""
-    overdue = await session.scalars(
-        select(ScreeningRun).where(
-            ScreeningRun.owner_id == owner_id,
-            ScreeningRun.status.in_(llm_runs.ON_THE_QUEUE),
-            func.coalesce(ScreeningRun.started_at, ScreeningRun.queued_at)
-            < _now() - llm_runs.STUCK_AFTER,
-        )
-    )
-    for run in overdue:
-        await llm_runs.give_up_if_stuck(session, run)
 
 
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:

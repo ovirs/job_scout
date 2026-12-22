@@ -17,11 +17,15 @@ class SearchWordsWriting:
 
     run_type = LocationSearchWordsRun
     step: Step = "location_search_words"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(
         self, session: AsyncSession, run: LocationSearchWordsRun
     ) -> JobPosting | None:
         return None
+
+    async def still_wanted(self, session: AsyncSession, run: LocationSearchWordsRun) -> bool:
+        return True
 
     async def gather(self, session: AsyncSession, run: LocationSearchWordsRun) -> str | Refusal:
         refusal = await screening_rules.search_words_wanted(session, run)

@@ -172,7 +172,10 @@ def fake_llm() -> FakeLlm:
 
 @pytest.fixture
 def run_queued_tasks(
-    settings: Settings, fake_llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    fake_llm: FakeLlm,
+    fake_lister: FakeModelLister,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[[], Awaitable[None]]:
     """Run every queued task to completion, retries included, then return. The worker's
     periodic tasks are not queued, which would otherwise come at each new minute; a test
@@ -184,21 +187,22 @@ def run_queued_tasks(
     monkeypatch.setattr(PeriodicDeferrer, "worker", no_periodic_tasks)
 
     async def run() -> None:
-        await worker.run(settings, connect=fake_llm.connect, wait=False)
+        await worker.run(settings, connect=fake_llm.connect, lister=fake_lister, wait=False)
 
     return run
 
 
 @pytest.fixture
 def queued_tasks(settings: Settings) -> Callable[[], Awaitable[list[str]]]:
-    """The names of the tasks waiting in the queue, but for the looks for tries due and for
-    postings to screen, which the worker queues every minute."""
+    """The names of the tasks waiting in the queue, but for the looks for tries due, for
+    postings to screen and for those due their extraction or Evaluation, which the worker
+    queues every minute."""
 
     async def list_queued() -> list[str]:
         task_queue = queue.build(settings)
         async with task_queue.open_async():
             jobs = await task_queue.job_manager.list_jobs_async(status="todo")
-        looks = (waits.TRY_TASK, queue.SCREENING_TASK)
+        looks = (waits.TRY_TASK, queue.SCREENING_TASK, queue.PIPELINE_WORK_TASK)
         return [job.task_name for job in jobs if job.task_name not in looks]
 
     return list_queued

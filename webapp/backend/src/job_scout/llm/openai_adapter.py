@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
+from job_scout.job_postings.extraction import ExtractedFields
 from job_scout.llm import openai_client, openai_schema
 from job_scout.llm.decisions import DECISIONS_VERSION, Answers, DecisionRequest
 from job_scout.llm.interface import Failure, ModelChoice, Outcome, Step, Usage
@@ -29,6 +30,7 @@ from job_scout.prompts import (
     EVALUATION,
     LOCATION_SEARCH_WORDS,
     MANUAL_ENTRY_EXTRACTION,
+    PIPELINE_EXTRACTION,
     Prompt,
 )
 from job_scout.screening_rules.search_words import LocationSearchWords
@@ -72,6 +74,12 @@ class OpenAiLlm:
             prompt=MANUAL_ENTRY_EXTRACTION,
             parts=[pasted_text],
             schema=ManualEntryExtraction,
+        )
+
+    async def extract_pipeline_posting(self, posting: str) -> Outcome[ExtractedFields]:
+        # For a Pipeline posting the user part is its Posting Text and nothing else
+        return await self._complete(
+            step="extraction", prompt=PIPELINE_EXTRACTION, parts=[posting], schema=ExtractedFields
         )
 
     async def evaluate(self, prompt: EvaluationPrompt) -> Outcome[EvaluationResult]:

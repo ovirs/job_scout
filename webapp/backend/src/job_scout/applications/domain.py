@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import get_args
 
 import procrastinate
-from sqlalchemy import Exists, exists, select
+from sqlalchemy import ColumnElement, Exists, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.applications.models import Application, ApplicationState, ApplicationStateChange
@@ -259,23 +259,35 @@ async def rerun_unacted(
     """Queue a new Evaluation, with the current user inputs, of every open posting the
     user has not acted on, committed; returns them. A posting whose Evaluation is under
     way is left to it, unless that one is automatic and still waiting; a Pipeline posting
-    that has not screened in is left out (ADR 0002)."""
+    whose current text has not screened in is left out (ADR 0002), and one whose text
+    changes, or screens out, before its Evaluation starts has it skipped."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
-        .where(~_has_triage(), ~_has_live_application())
-        .where(JobPosting.ats.is_(None) | JobPosting.screened_in.is_(True))
+        .where(unacted())
+        .where(JobPosting.ats.is_(None) | _screened_in_as_it_is())
         .order_by(JobPosting.id)
     )
     runs = []
     for posting in postings:
         await job_postings.lock(session, posting)
-        # Triaged, applied for or closed since it was found
-        if posting.closed_at is not None or await acted_on(session, posting):
+        # Triaged, applied for, closed or edited since it was found
+        if (
+            posting.closed_at is not None
+            or await acted_on(session, posting)
+            or (posting.ats is not None and not _is_screened_in_as_it_is(posting))
+        ):
             continue
         run = await evaluations.rerun_unless_under_way(session, posting)
-        if run is not None:
-            runs.append(run)
+        if run is None:
+            continue
+        if posting.ats is not None:
+            # For the text that screened in: skipped if the posting changes, or screens out,
+            # before it starts (see `pipeline_extraction.still_wanted`)
+            run.content_hash = posting.content_hash
+            run.content_version = posting.content_version
+            run.for_screened_text = True
+        runs.append(run)
     await llm_runs.commit_and_enqueue(session, task_queue, lister, EVALUATION, *runs)
     return runs
 
@@ -306,8 +318,9 @@ async def update_text(
     starts; a running one has read the old text, so its result shows outdated until the
     posting is re-run by hand or by a re-run of every unacted one); an acted-on posting keeps its
     Evaluation, which is now outdated. The user has no action for it, and a board snapshot
-    does not use it (see `job_postings.store_pulled`): Pipeline postings are not screened
-    yet, so a change to one queues nothing. Other changes the caller made to the posting
+    does not use it (see `job_postings.store_pulled`): a changed Pipeline posting is screened
+    again, and only one that screens in goes on to Evaluation (see `pipeline_extraction`),
+    under the same rule. Other changes the caller made to the posting
     (its dates, its metadata) are committed with it, and trigger nothing."""
     await session.flush()  # so the lock, which reloads the posting, keeps those changes
     await job_postings.lock(session, posting)
@@ -321,6 +334,23 @@ async def update_text(
         runs = [] if run is None else [run]
     await llm_runs.commit_and_enqueue(session, task_queue, lister, EVALUATION, *runs)
     return runs[0] if runs else None
+
+
+def _screened_in_as_it_is() -> ColumnElement[bool]:
+    """A Pipeline posting whose current text screened in: none other is evaluated."""
+    return JobPosting.screened_in.is_(True) & (
+        JobPosting.screened_content_hash == JobPosting.content_hash
+    )
+
+
+def _is_screened_in_as_it_is(posting: JobPosting) -> bool:
+    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
+
+
+def unacted() -> ColumnElement[bool]:
+    """Whether a Job Posting is unacted, in a query: it has neither a Triage nor a live
+    Application."""
+    return ~_has_triage() & ~_has_live_application()
 
 
 def _has_triage() -> Exists:

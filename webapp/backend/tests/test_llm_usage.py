@@ -18,14 +18,13 @@ from test_cover_letters import a_letter, generate
 from test_discovery import a_search, filed, result
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
+from test_run_order import automatic_evaluation
 from test_screening_rules import REMOTE_US, location, saved
 from test_search_runs import LEVER
 
 from job_scout import migrations
 from job_scout.config import Settings
-from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.tasks import EVALUATION
-from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
 from job_scout.llm.fake import A_CALLS_USAGE, NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import Usage
@@ -220,12 +219,10 @@ async def pull(api: httpx.AsyncClient, board: str, *posting_ids: str) -> None:
 
 
 async def queue_automatic(runtime: Runtime, *posting_ids: int) -> None:
-    """Queue an automatic Evaluation of each posting, as Screening will (#131)."""
+    """Queue an automatic Evaluation of each posting, as the Pipeline look does once it
+    screened in."""
     async with runtime.sessions() as session:
-        runs = [
-            evaluations.queued(await session.get_one(JobPosting, posting_id), automatic=True)
-            for posting_id in posting_ids
-        ]
+        runs = [await automatic_evaluation(session, posting_id) for posting_id in posting_ids]
         session.add_all(runs)
         await llm_runs.commit_and_enqueue(
             session, runtime.task_queue, FakeModelLister(), EVALUATION, *runs

@@ -13,6 +13,7 @@ from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt
 from job_scout.llm.interface import Failure, ModelChoice, Usage
 from job_scout.llm.openai_adapter import OpenAiLlm
+from job_scout.prompts import PIPELINE_EXTRACTION
 
 PROMPT = CoverLetterPrompt(user_inputs="My Career Profile", request="Write for this posting")
 
@@ -123,13 +124,28 @@ async def test_each_step_has_its_own_cache_key() -> None:
 
     await connected(openai).evaluate(EvaluationPrompt(user_inputs="Inputs", posting="Posting"))
     await connected(openai).extract_manual_entry("Pasted text")
+    await connected(openai).extract_pipeline_posting("Posting text")
     await connected(openai).write_location_search_words("remote in US")
 
     assert [request["prompt_cache_key"] for request in openai.requests] == [
         f"{OWNER}:evaluation",
         f"{OWNER}:extraction",
+        f"{OWNER}:extraction",  # a Manual Entry's and a Pipeline posting's share the step
         f"{OWNER}:location_search_words",
     ]
+
+
+async def test_a_pipeline_extraction_sends_its_prompt_and_the_posting_text_alone() -> None:
+    openai = OpenAi(200, response(text("{}")))
+
+    await connected(openai).extract_pipeline_posting("Posting text")
+
+    [request] = openai.requests
+    assert request["instructions"] == PIPELINE_EXTRACTION.text
+    assert request["input"] == [
+        {"role": "user", "content": [{"type": "input_text", "text": "Posting text"}]}
+    ]
+    assert request["text"]["format"]["name"] == "ExtractedFields"
 
 
 async def test_no_reasoning_is_sent_for_the_providers_default_effort() -> None:

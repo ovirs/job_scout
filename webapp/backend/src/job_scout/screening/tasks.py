@@ -17,6 +17,7 @@ from dataclasses import asdict, replace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout import queue
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers, DecisionRequest
 from job_scout.llm.interface import Failure, Llm, Outcome
@@ -36,9 +37,14 @@ class ScreeningTask:
 
     run_type = ScreeningRun
     step: CallStep = "screening"
+    # Once screened in, a posting goes on to its extraction and Evaluation
+    follow_ups: tuple[str, ...] = (queue.PIPELINE_WORK_TASK,)
 
     async def posting(self, session: AsyncSession, run: ScreeningRun) -> JobPosting | None:
         return await session.get_one(JobPosting, run.job_posting_id)
+
+    async def still_wanted(self, session: AsyncSession, run: ScreeningRun) -> bool:
+        return True  # what it screens is read as it starts
 
     async def gather(self, session: AsyncSession, run: ScreeningRun) -> Inputs | Refusal:
         return await screening.gather(session, run)

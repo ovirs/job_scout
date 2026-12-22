@@ -11,6 +11,7 @@ import pytest
 from job_scout.evaluations.prompt import EvaluationPrompt
 from job_scout.llm.anthropic_adapter import AnthropicLlm
 from job_scout.llm.interface import Failure, ModelChoice, Usage
+from job_scout.prompts import PIPELINE_EXTRACTION
 
 OWNER = uuid.UUID("0f0e0d0c-0b0a-0908-0706-050403020100")
 
@@ -62,6 +63,27 @@ async def test_an_evaluation_at_the_providers_default_effort_names_none() -> Non
     request = await evaluate(None)
 
     assert "effort" not in request["output_config"]
+
+
+async def test_a_pipeline_extraction_sends_its_prompt_and_the_posting_text_alone() -> None:
+    anthropic = Anthropic()
+    llm = AnthropicLlm(
+        ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort=None),
+        "a-key",
+        OWNER,
+        http=httpx2.AsyncClient(transport=httpx2.MockTransport(anthropic)),
+    )
+
+    await llm.extract_pipeline_posting("<job_posting>\nTitle: Data Engineer\n</job_posting>")
+
+    [request] = anthropic.requests
+    assert request["system"] == PIPELINE_EXTRACTION.text
+    assert request["messages"] == [
+        {"role": "user", "content": "<job_posting>\nTitle: Data Engineer\n</job_posting>"}
+    ]
+    schema = request["output_config"]["format"]["schema"]
+    assert "salary_ranges" in schema["properties"]
+    assert "description_first_line" not in schema["properties"]
 
 
 # The tokens each call used

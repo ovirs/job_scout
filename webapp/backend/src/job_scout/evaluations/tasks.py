@@ -4,6 +4,8 @@ Each attempt reads the user inputs and posting afresh. A result failing a check 
 failed call, retried like any other.
 """
 
+from collections.abc import Awaitable, Callable
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.evaluations import domain as evaluations
@@ -13,15 +15,28 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
 from job_scout.llm_runs.domain import Refusal
 
+# Whether an automatic Evaluation is still wanted as its turn comes
+type Wanted = Callable[[AsyncSession, Evaluation], Awaitable[bool]]
+
 
 class EvaluationTask:
-    """Judges the posting against the current user inputs and stores the gated result."""
+    """Judges the posting against the current user inputs and stores the gated result.
+
+    What starts automatic Evaluations, above this package, gives the worker's task the
+    check of whether one is still wanted (see `llm_runs`); without one, every one is."""
+
+    def __init__(self, wanted: Wanted | None = None) -> None:
+        self._wanted = wanted
 
     run_type = Evaluation
     step: Step = "evaluation"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(self, session: AsyncSession, run: Evaluation) -> JobPosting | None:
         return await session.get_one(JobPosting, run.job_posting_id)
+
+    async def still_wanted(self, session: AsyncSession, run: Evaluation) -> bool:
+        return True if self._wanted is None else await self._wanted(session, run)
 
     async def gather(self, session: AsyncSession, run: Evaluation) -> Inputs | Refusal:
         inputs = await evaluations.gather(session, run)

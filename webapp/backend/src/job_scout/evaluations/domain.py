@@ -130,6 +130,7 @@ async def gather(session: AsyncSession, run: Evaluation) -> Inputs:
     run.preferences_version_id = _id(inputs.preferences)
     run.deal_breaker_set_version_id = _id(inputs.deal_breakers)
     run.content_hash = inputs.content_hash
+    run.content_version = posting.content_version
     return inputs
 
 
