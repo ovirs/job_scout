@@ -3,9 +3,11 @@ to the Triage inbox: its extraction, then its Evaluation.
 
 A Pipeline posting is due this work while it is open, screened in on its current text
 (ADR 0002) and unacted (see `applications`). Screened-out and unscreened postings never are,
-nor Manual Entries, which are extracted from their Clipping. An acted-on posting keeps the
-extraction and the Evaluation it has, outdated once its text changed, so that past Triage
-and Applications stay anchored to what the user judged; a re-run is the user's to ask for.
+nor Manual Entries, which are extracted from their Clipping. An acted-on posting gets no
+more automatic work: it keeps the Evaluation it has, outdated once its text changed, so that
+past Triage and Applications stay anchored to what the user judged, and a re-run is the
+user's to ask for. Its facts, like any Pipeline posting's, go as its text changes; its
+extraction runs keep them.
 
 Each change of a posting's text is a new version of it (see `job_postings.set_text`), and
 each run is for the version current when it was queued. A posting needs its extraction while
