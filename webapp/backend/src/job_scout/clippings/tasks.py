@@ -18,6 +18,7 @@ class ClippingExtraction:
 
     run_type = Clipping
     step: Step = "extraction"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(self, session: AsyncSession, run: Clipping) -> JobPosting | None:
         return None  # a Clipping is not a Job Posting yet

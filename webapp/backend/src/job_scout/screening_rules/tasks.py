@@ -17,6 +17,7 @@ class SearchWordsWriting:
 
     run_type = LocationSearchWordsRun
     step: Step = "location_search_words"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(
         self, session: AsyncSession, run: LocationSearchWordsRun

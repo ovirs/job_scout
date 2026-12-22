@@ -108,7 +108,9 @@ def the_look_every_minute(
     has to run."""
     context: Any = SimpleNamespace(
         app=runtime.task_queue,
-        additional_context=queue.worker_context(runtime.sessions, fake_llm.connect),
+        additional_context=queue.worker_context(
+            runtime.sessions, fake_llm.connect, FakeModelLister()
+        ),
     )
 
     async def look() -> None:

@@ -174,8 +174,8 @@ async def test_a_pulled_posting_is_screened_on_its_title_and_location_string_alo
         "None of the target titles: different work or a different level.",
     ]
     assert list(choice.options)[-1] == "other"
-    # On gemini-decision-2, with the Google key
-    assert fake_llm.connections[-1] == (
+    # On gemini-decision-2, with the Google key; the posting's extraction follows, on its own
+    assert fake_llm.connections[0] == (
         ModelChoice(provider="google", model="gemini-decision-2", effort=None),
         GOOGLE_KEY,
     )

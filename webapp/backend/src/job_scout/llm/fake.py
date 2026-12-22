@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
+from job_scout.job_postings.extraction import ExtractedFields
 from job_scout.llm.decisions import (
     DECISIONS_VERSION,
     Answer,
@@ -32,6 +33,7 @@ from job_scout.prompts import (
     EVALUATION,
     LOCATION_SEARCH_WORDS,
     MANUAL_ENTRY_EXTRACTION,
+    PIPELINE_EXTRACTION,
     Prompt,
 )
 from job_scout.screening_rules.search_words import LocationSearchWords
@@ -109,7 +111,8 @@ class FakeDecisions:
     question `CLEAR_YES`, every choice its first option. An exception given as a response is
     raised, as an unexpected error would be. It records every request in `calls`, and
     reports `usage` as the tokens used, except for a failure of a request that got no
-    answer (`UNANSWERED`).
+    answer (`UNANSWERED`). A hook given to `while_answering` runs during each request,
+    before it answers, as the user acting meanwhile would.
     """
 
     def __init__(self) -> None:
@@ -117,6 +120,10 @@ class FakeDecisions:
         self.usage = A_DECISIONS_USAGE
         self._responses: list[DecisionsResponse | Exception] = [{}]
         self._decide: Callable[[DecisionRequest], DecisionsResponse] | None = None
+        self._while_answering: Callable[[DecisionRequest], Awaitable[None]] | None = None
+
+    def while_answering(self, hook: Callable[[DecisionRequest], Awaitable[None]]) -> None:
+        self._while_answering = hook
 
     def respond_with(self, *responses: DecisionsResponse | Exception) -> None:
         self._responses = list(responses)
@@ -127,6 +134,8 @@ class FakeDecisions:
 
     async def __call__(self, choice: ModelChoice, request: DecisionRequest) -> Outcome[Answers]:
         self.calls.append(request)
+        if self._while_answering is not None:
+            await self._while_answering(request)
         if self._decide is not None:
             response: DecisionsResponse | Exception = self._decide(request)
         elif len(self._responses) > 1:
@@ -180,6 +189,11 @@ NOTHING_FOUND = ManualEntryExtraction(
     nice_to_have_technologies=[],
 )
 
+# What a Pipeline posting that states none of the facts reads as
+NO_FACTS = ExtractedFields.model_validate(
+    NOTHING_FOUND.model_dump(include=set(ExtractedFields.model_fields))
+)
+
 # Passes the checks for a posting judged against no Deal Breakers
 NO_DEAL_BREAKERS_JUDGED = EvaluationResult(
     deal_breaker_verdicts=[],
@@ -213,6 +227,9 @@ class FakeLlm:
         self.manual_entry_extraction = FakeStep[str, ManualEntryExtraction](
             default=NOTHING_FOUND, prompt=MANUAL_ENTRY_EXTRACTION
         )
+        self.pipeline_extraction = FakeStep[str, ExtractedFields](
+            default=NO_FACTS, prompt=PIPELINE_EXTRACTION
+        )
         self.evaluation = FakeStep[EvaluationPrompt, EvaluationResult](
             default=NO_DEAL_BREAKERS_JUDGED, prompt=EVALUATION
         )
@@ -238,6 +255,9 @@ class FakeConnection:
 
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         return await self._llm.manual_entry_extraction(self._choice, pasted_text)
+
+    async def extract_pipeline_posting(self, posting: str) -> Outcome[ExtractedFields]:
+        return await self._llm.pipeline_extraction(self._choice, posting)
 
     async def evaluate(self, prompt: EvaluationPrompt) -> Outcome[EvaluationResult]:
         return await self._llm.evaluation(self._choice, prompt)

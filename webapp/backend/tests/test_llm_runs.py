@@ -54,6 +54,7 @@ class ExampleTask:
 
     run_type = ExampleRun
     step: Step = "extraction"
+    follow_ups: tuple[str, ...] = ()
 
     def __init__(self, during_call: Callable[[], Awaitable[None]] | None = None) -> None:
         self._during_call = during_call  # runs while the LLM is answering
@@ -142,7 +143,10 @@ def run_worker(
         llm_runs.register(task_queue, settings, [task])
         async with task_queue.open_async():
             await task_queue.run_worker_async(
-                additional_context=queue.worker_context(sessions, fake_llm.connect), wait=False
+                additional_context=queue.worker_context(
+                    sessions, fake_llm.connect, FakeModelLister()
+                ),
+                wait=False,
             )
 
     return run
@@ -507,7 +511,8 @@ async def test_a_run_waiting_for_its_next_attempt_is_queued_again_and_not_stuck(
     llm_runs.register(task_queue, later, [TASK])
     async with task_queue.open_async():
         await task_queue.run_worker_async(
-            additional_context=queue.worker_context(sessions, fake_llm.connect), wait=False
+            additional_context=queue.worker_context(sessions, fake_llm.connect, FakeModelLister()),
+            wait=False,
         )
 
     # However long ago it was queued, and its first attempt was

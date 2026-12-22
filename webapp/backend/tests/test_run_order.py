@@ -1,7 +1,8 @@
 """The order LLM runs start in: several at once, user-started before automatic, and automatic
 ones the newest published posting first, skipping those closed meanwhile.
 
-Nothing queues automatic Evaluations yet, so these tests queue them directly."""
+These tests queue automatic Evaluations directly, to set up each order exactly;
+`test_pipeline_extraction` follows the automatic work of screened-in postings end to end."""
 
 import asyncio
 import re

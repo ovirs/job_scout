@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout.config import Settings
-from job_scout.llm.interface import Connect
+from job_scout.llm.interface import Connect, ModelLister
 
 # A task starts before every waiting one of a lower priority, and among equals in the order
 # they were queued. User-started work has the queue's default priority, the highest used.
@@ -34,6 +34,11 @@ _WORKER_DEAD_AFTER = timedelta(seconds=30)
 # what Screening needs (a Google key, say) can ask for it at once without depending on it.
 SCREENING_TASK = "queue_screening"
 
+# The task that queues the automatic extraction and Evaluation of the open Pipeline postings
+# that screened in; what it does is `pipeline_extraction`'s, which registers it to run every
+# minute. Named here, so that the runs it follows (see `llm_runs`) can ask for it at once.
+PIPELINE_WORK_TASK = "queue_pipeline_work"
+
 logger = logging.getLogger(__name__)
 
 
@@ -45,11 +50,12 @@ def build(settings: Settings) -> procrastinate.App:
 
 
 def worker_context(
-    sessions: async_sessionmaker[AsyncSession], connect: Connect
+    sessions: async_sessionmaker[AsyncSession], connect: Connect, lister: ModelLister
 ) -> dict[str, object]:
     """What the worker hands every task, as `JobContext.additional_context`: the database
-    sessions, and how to connect to a Provider with a key."""
-    return {"sessions": sessions, "connect": connect}
+    sessions, how to connect to a Provider with a key, and the Providers' model lister, which
+    automatic work takes its step's default with, and which never fetches a listing there."""
+    return {"sessions": sessions, "connect": connect, "lister": lister}
 
 
 def automatic_priority(published_at: datetime | None) -> int:
@@ -90,11 +96,18 @@ async def screen_soon(task_queue: procrastinate.App) -> None:
     """Look for postings to screen at once, ahead of automatic work, rather than at the next
     minute. Only a convenience: when it cannot be queued, or one is queued already, the next
     minute's look finds them all the same."""
+    await look_soon(task_queue, SCREENING_TASK)
+
+
+async def look_soon(task_queue: procrastinate.App, look: str) -> None:
+    """Queue the look, a task run every minute, at once, ahead of automatic work. Only a
+    convenience: when it cannot be queued, or one is queued already, the next minute's look
+    finds the same work."""
     try:
         await task_queue.configure_task(
-            SCREENING_TASK, priority=USER_STARTED_PRIORITY, queueing_lock=SCREENING_TASK
+            look, priority=USER_STARTED_PRIORITY, queueing_lock=look
         ).defer_async(timestamp=int(time.time()))
     except procrastinate.exceptions.AlreadyEnqueued:
         pass
     except Exception:
-        logger.exception("Could not queue a look for postings to screen; the next minute's will")
+        logger.exception("Could not queue the look %s at once; the next minute's will", look)

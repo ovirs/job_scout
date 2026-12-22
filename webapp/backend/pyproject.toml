@@ -80,7 +80,8 @@ layers = [
     "app : worker : openapi : runtime : tables : llm.providers : llm.anthropic_adapter : llm.openai_adapter : llm.gemini_adapter : llm.gemini_decisions : llm.fake",
     # The ETL-facing HTTP contract coordinates the concepts the ETL feeds
     "posting_view | etl_api",
-    "notes | cover_letters",
+    # Pipeline postings that screened in go on to extraction and Evaluation, unless acted on
+    "notes | cover_letters | pipeline_extraction",
     # Screening runs on what the Screening Rules hold
     "clippings | applications | screening",
     # Discovery files what Searches find into the Watchlist and Leads

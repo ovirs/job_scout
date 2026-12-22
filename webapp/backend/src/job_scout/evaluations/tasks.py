@@ -19,6 +19,7 @@ class EvaluationTask:
 
     run_type = Evaluation
     step: Step = "evaluation"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(self, session: AsyncSession, run: Evaluation) -> JobPosting | None:
         return await session.get_one(JobPosting, run.job_posting_id)

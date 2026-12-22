@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import get_args
 
 import procrastinate
-from sqlalchemy import Exists, exists, select
+from sqlalchemy import ColumnElement, Exists, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.applications.models import Application, ApplicationState, ApplicationStateChange
@@ -263,7 +263,7 @@ async def rerun_unacted(
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
-        .where(~_has_triage(), ~_has_live_application())
+        .where(unacted())
         .where(JobPosting.ats.is_(None) | JobPosting.screened_in.is_(True))
         .order_by(JobPosting.id)
     )
@@ -306,8 +306,9 @@ async def update_text(
     starts; a running one has read the old text, so its result shows outdated until the
     posting is re-run by hand or by a re-run of every unacted one); an acted-on posting keeps its
     Evaluation, which is now outdated. The user has no action for it, and a board snapshot
-    does not use it (see `job_postings.store_pulled`): Pipeline postings are not screened
-    yet, so a change to one queues nothing. Other changes the caller made to the posting
+    does not use it (see `job_postings.store_pulled`): a changed Pipeline posting is screened
+    again, and only one that screens in goes on to Evaluation (see `pipeline_extraction`),
+    under the same rule. Other changes the caller made to the posting
     (its dates, its metadata) are committed with it, and trigger nothing."""
     await session.flush()  # so the lock, which reloads the posting, keeps those changes
     await job_postings.lock(session, posting)
@@ -321,6 +322,12 @@ async def update_text(
         runs = [] if run is None else [run]
     await llm_runs.commit_and_enqueue(session, task_queue, lister, EVALUATION, *runs)
     return runs[0] if runs else None
+
+
+def unacted() -> ColumnElement[bool]:
+    """Whether a Job Posting is unacted, in a query: it has neither a Triage nor a live
+    Application."""
+    return ~_has_triage() & ~_has_live_application()
 
 
 def _has_triage() -> Exists:

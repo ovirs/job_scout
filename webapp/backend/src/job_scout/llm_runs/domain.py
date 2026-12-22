@@ -36,6 +36,8 @@ the result. This module owns the rest:
 - the Provider: every attempt calls the run's model choice with the run owner's key for
   its Provider, read afresh, so a replaced key takes effect on the next attempt; a run
   whose owner has no key is failed without a retry;
+- what follows: once a run ends, done or failed, or is held or put off, the looks its task
+  names for the work that follows it are queued at once, rather than at their next minute;
 - usage: every call a Provider answered is recorded with the tokens it used (see
   `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its
   run stopped being under way; an attempt that made several calls, such as Screening's
@@ -132,6 +134,12 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
     def step(self) -> CallStep:
         """The step it calls: an LLM step, whose default model choice its runs take unless
         given one; or a Decisions step, whose runs are always queued with their choice."""
+        ...
+
+    @property
+    def follow_ups(self) -> tuple[str, ...]:
+        """The looks (see `queue.look_soon`) for the work that may follow one of its runs,
+        queued at once each time an attempt of one ends without a retry."""
         ...
 
     async def posting(self, session: AsyncSession, run: R) -> JobPosting | None:
@@ -380,32 +388,34 @@ async def execute[R: LlmRun, I, T](
     connect: Connect = context.additional_context["connect"]
     attempts = _attempts_made(context, earlier_attempts)
     last_attempt = attempts >= ATTEMPTS - 1
+    task_queue = _task_queue(context)
     try:
         attempt = await _start(sessions, task, run_id, queued_at)
         if attempt is not None:
             await _finish(
-                sessions,
-                connect,
-                _task_queue(context),
-                task,
-                run_id,
-                queued_at,
-                attempt,
-                attempts,
-                every,
+                sessions, connect, task_queue, task, run_id, queued_at, attempt, attempts, every
             )
     except Exception as error:
         async with sessions.begin() as session:
             run = await _locked_if_under_way(session, task, run_id, queued_at)
-            if run is None:
-                return  # nothing left to retry
-            if last_attempt:
-                run.provider = run.model = run.prompt_version = None
-                _fail(run, "error", f"Unexpected error: {error!r}")
-                return
-            run.status = "queued"
-            run.started_at = None
-        raise
+            if run is not None and not last_attempt:
+                run.status = "queued"
+                run.started_at = None
+                retried = True
+            else:
+                if run is not None:
+                    run.provider = run.model = run.prompt_version = None
+                    _fail(run, "error", f"Unexpected error: {error!r}")
+                retried = False
+        if retried:
+            raise
+    await _follow_up(task_queue, task)
+
+
+async def _follow_up(task_queue: procrastinate.App, task: AnyTask) -> None:
+    """Ask for the looks for the work that may follow the task's run, which never fail."""
+    for look in task.follow_ups:
+        await queue.look_soon(task_queue, look)
 
 
 @dataclass(frozen=True)
@@ -918,6 +928,23 @@ def _overdue(run: LlmRun) -> bool:
     ago."""
     since = (run.started_at if run.status == "running" else None) or run.queued_at
     return run.status in ON_THE_QUEUE and since < _now() - STUCK_AFTER
+
+
+async def give_up_on_stuck(
+    session: AsyncSession, run_type: type[LlmRun], *, owner_id: uuid.UUID
+) -> None:
+    """Fail the owner's automatic runs of the table that are stuck: their worker died, say.
+    For what queues automatic runs by itself, so that their work is queued again."""
+    overdue = await session.scalars(
+        select(run_type).where(
+            run_type.owner_id == owner_id,
+            run_type.automatic,
+            run_type.status.in_(ON_THE_QUEUE),
+            func.coalesce(run_type.started_at, run_type.queued_at) < _now() - STUCK_AFTER,
+        )
+    )
+    for run in overdue:
+        await give_up_if_stuck(session, run)
 
 
 async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:

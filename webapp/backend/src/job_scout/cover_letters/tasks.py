@@ -23,6 +23,7 @@ class CoverLetterGenerationTask:
 
     run_type = CoverLetterGeneration
     step: Step = "cover_letter"
+    follow_ups: tuple[str, ...] = ()
 
     async def posting(self, session: AsyncSession, run: CoverLetterGeneration) -> JobPosting | None:
         return (await session.get_one(Application, run.application_id)).job_posting

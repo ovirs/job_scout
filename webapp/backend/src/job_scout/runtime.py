@@ -13,12 +13,21 @@ from job_scout.config import Settings
 from job_scout.cover_letters.tasks import GENERATION
 from job_scout.evaluations.tasks import EVALUATION
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.pipeline_extraction import domain as pipeline_extraction
+from job_scout.pipeline_extraction.tasks import PIPELINE_EXTRACTION
 from job_scout.screening import domain as screening
 from job_scout.screening.tasks import SCREENING
 from job_scout.screening_rules.tasks import SEARCH_WORDS
 
 # Every task that calls the LLM, or Google's Decisions API, registered on the queue
-LLM_TASKS: list[llm_runs.AnyTask] = [EXTRACTION, EVALUATION, GENERATION, SEARCH_WORDS, SCREENING]
+LLM_TASKS: list[llm_runs.AnyTask] = [
+    EXTRACTION,
+    EVALUATION,
+    GENERATION,
+    SEARCH_WORDS,
+    SCREENING,
+    PIPELINE_EXTRACTION,
+]
 
 
 @dataclass(frozen=True)
@@ -34,6 +43,7 @@ async def open_runtime(settings: Settings) -> AsyncIterator[Runtime]:
     task_queue = queue.build(settings)
     llm_runs.register(task_queue, settings, LLM_TASKS)
     screening.register(task_queue, SCREENING)
+    pipeline_extraction.register(task_queue, PIPELINE_EXTRACTION, EVALUATION)
     try:
         async with task_queue.open_async():
             yield Runtime(db.create_sessionmaker(engine), task_queue)

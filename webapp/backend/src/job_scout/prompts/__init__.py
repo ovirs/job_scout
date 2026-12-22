@@ -28,7 +28,20 @@ def tagged(tag: str, text: str) -> str:
     return f"<{tag}>\n{text.strip()}\n</{tag}>"
 
 
+def without_section(prompt: Prompt, heading: str, *, version_prefix: str) -> Prompt:
+    """The prompt cut before its section of that heading, which runs to its end, in a version
+    of its own that follows the prompt's: a change to the prompt changes this one too."""
+    text, found, _ = prompt.text.partition(f"\n\n{heading}\n")
+    if not found:
+        raise ValueError(f"The prompt has no section {heading!r} to leave out")
+    return Prompt(version=f"{version_prefix}{prompt.version}", text=text.strip())
+
+
 MANUAL_ENTRY_EXTRACTION = load("manual-entry-extraction")
+# A Pipeline posting's facts are read as a Manual Entry's are; its Envelope came from the ATS
+PIPELINE_EXTRACTION = without_section(
+    MANUAL_ENTRY_EXTRACTION, "MANUAL ENTRY ONLY", version_prefix="pipeline-"
+)
 EVALUATION = load("evaluation")
 COVER_LETTER = load("cover-letter")
 LOCATION_SEARCH_WORDS = load("location-search-words")
