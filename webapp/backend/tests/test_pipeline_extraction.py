@@ -19,6 +19,7 @@ from test_evaluations import write_career_profile
 from test_screening import DATA, add_google_key, by_title, noul, rules
 from test_watchlist import WAVE_1, watched
 
+from job_scout import migrations
 from job_scout.config import Settings
 from job_scout.job_postings.extraction import ExtractedFields, SalaryRange
 from job_scout.llm.decisions import DecisionRequest
@@ -908,6 +909,25 @@ async def test_evaluating_every_unacted_posting_again_skips_one_edited_before_it
         skipped, latest = latest, skipped
         assert latest["outdated"] is True
     assert (skipped["status"], skipped["failure"]) == ("skipped", None)
+
+
+async def test_an_evaluation_the_user_asked_for_before_the_upgrade_still_runs(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm, settings: Settings
+) -> None:
+    """Asked for, of an acted-on posting, before Evaluations recorded the version of the text
+    they read: once upgraded, it still reads the text as it starts."""
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    await triage(api, posting_id, "maybe")
+    assert (await api.post(f"/api/job-postings/{posting_id}/evaluations")).status_code == 201
+    migrations.downgrade(settings.database_url, "0030")
+
+    migrations.upgrade(settings.database_url)
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == [DATA, DATA]
+    assert [run["status"] for run in await evaluations(api, posting_id)] == ["done", "done"]
 
 
 # What an edit leaves
