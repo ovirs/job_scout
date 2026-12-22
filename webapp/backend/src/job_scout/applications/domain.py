@@ -260,7 +260,7 @@ async def rerun_unacted(
     user has not acted on, committed; returns them. A posting whose Evaluation is under
     way is left to it, unless that one is automatic and still waiting; a Pipeline posting
     whose current text has not screened in is left out (ADR 0002), and one whose text
-    changes before its Evaluation starts has it skipped."""
+    changes, or screens out, before its Evaluation starts has it skipped."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
@@ -282,10 +282,11 @@ async def rerun_unacted(
         if run is None:
             continue
         if posting.ats is not None:
-            # For the text that screened in: skipped if the posting changes before it starts
-            # (see `pipeline_extraction.still_wanted`), its new text screened first
+            # For the text that screened in: skipped if the posting changes, or screens out,
+            # before it starts (see `pipeline_extraction.still_wanted`)
             run.content_hash = posting.content_hash
             run.content_version = posting.content_version
+            run.for_screened_text = True
         runs.append(run)
     await llm_runs.commit_and_enqueue(session, task_queue, lister, EVALUATION, *runs)
     return runs

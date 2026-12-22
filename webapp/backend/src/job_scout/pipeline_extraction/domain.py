@@ -261,20 +261,25 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     """Whether an extraction or Evaluation of a Pipeline posting is still wanted as its turn
     comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
-    that text screened in, and the user has not acted on it. A user-started one is, unless
-    it is for a version of the text that is no longer current: one asked for with the rest
-    (see `applications.rerun_unacted`) is for the text that screened in then, and one tried
-    again after an attempt read the text, for that text."""
+    that text screened in, and the user has not acted on it. A user-started one always is,
+    the user having asked for it, unless it was asked for only with the rest, for the text
+    that screened in (see `applications.rerun_unacted`): that one only while its text is the
+    current one, and still screens in."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
         return True  # a Manual Entry's
+    if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):
+        return True
+    if not _reads_its_text(run, posting) or not _screened_in_as_it_is(posting):
+        return False
     if not run.automatic:
-        return run.content_version is None or _reads_its_text(run, posting)
-    if not _reads_its_text(run, posting):
-        return False
-    if posting.screened_in is not True or posting.screened_content_hash != posting.content_hash:
-        return False
+        return True  # the user's, acted on or not
     return not await applications.acted_on(session, posting)
+
+
+def _screened_in_as_it_is(posting: JobPosting) -> bool:
+    """Whether the posting's current text screened in."""
+    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
 
 
 def _reads_its_text(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:

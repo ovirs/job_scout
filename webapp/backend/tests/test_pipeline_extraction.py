@@ -911,6 +911,35 @@ async def test_evaluating_every_unacted_posting_again_skips_one_edited_before_it
     assert (skipped["status"], skipped["failure"]) == ("skipped", None)
 
 
+async def test_evaluating_every_unacted_posting_again_skips_one_screened_out_before_its_turn(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    """The Screening Rules change, and while the posting is screened again, its text the
+    same, the user asks for every Evaluation again: it screens out, so its is skipped."""
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    asked: list[int] = []
+
+    async def while_screening(_: DecisionRequest) -> None:
+        if not asked:
+            response = await api.post("/api/evaluations/rerun-unacted")
+            asked.append(len(response.json()))
+
+    fake_llm.decisions.decide_with(screen_out(DATA))
+    fake_llm.decisions.while_answering(while_screening)
+
+    await rules(api, locations=["remote in Canada"])
+    await run_queued_tasks()
+
+    assert asked == [1]
+    assert (await posting(api, "p1"))["screened_in"] is False
+    assert evaluated(fake_llm) == [DATA]
+    skipped, first = await evaluations(api, posting_id)
+    assert (skipped["status"], skipped["failure"]) == ("skipped", None)
+    assert first["status"] == "done"
+
+
 async def test_an_evaluation_the_user_asked_for_before_the_upgrade_still_runs(
     api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm, settings: Settings
 ) -> None:

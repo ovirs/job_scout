@@ -61,12 +61,19 @@ def upgrade() -> None:
         sa.Column("content_version", sa.Integer(), server_default=sa.text("0"), nullable=False),
     )
     op.add_column("evaluations", sa.Column("content_version", sa.Integer(), nullable=True))
+    op.add_column(
+        "evaluations",
+        sa.Column(
+            "for_screened_text", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+    )
     # Every text so far is its posting's first version, and each Evaluation that read one
     # read that; one yet to read it (queued, with no text recorded) reads it as it starts
     op.execute("UPDATE evaluations SET content_version = 0 WHERE content_hash IS NOT NULL")
 
 
 def downgrade() -> None:
+    op.drop_column("evaluations", "for_screened_text")
     op.drop_column("evaluations", "content_version")
     op.drop_column("job_postings", "content_version")
     op.drop_table("pipeline_extractions")
