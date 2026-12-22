@@ -324,6 +324,42 @@ async def test_a_call_that_goes_through_but_was_sent_before_the_latest_refusal_l
     assert wait["waiting_postings"] == 3
 
 
+async def test_a_refusal_stored_late_keeps_the_latest_refusal_a_call_sent_between_lifts_nothing(
+    api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    late = datetime.now(UTC)  # refusal A's time, taken before the user's call is sent
+    stored: list[bool] = []
+
+    async def refused_meanwhile_then_late(_: object) -> None:
+        if stored:
+            return
+        stored.append(True)
+        await asyncio.sleep(0.01)  # refusal C comes after the user's call was sent
+        for detail, now in (("C, the latest", datetime.now(UTC)), ("A, stored late", late)):
+            async with runtime.sessions() as session:
+                await waits.account_refused(
+                    session, owner_id=LOCAL_USER_ID, provider="anthropic", detail=detail, now=now
+                )
+                await session.commit()
+
+    fake_llm.evaluation.while_answering(refused_meanwhile_then_late)
+
+    assert (await evaluate(api, ids["by_the_user"])).status_code == 201
+    await run_queued_tasks()
+
+    # The user's call, sent before refusal C, lifted nothing: no automatic work called
+    assert evaluated(fake_llm) == ["newest", "by_the_user"]
+    assert await statuses(api, ids["by_the_user"]) == ["done"]
+    assert [await statuses(api, ids[title]) for title in ("newest", "newer", "old")] == [
+        ["waiting"]
+    ] * 3
+    [wait] = await waiting(api)
+    assert (wait["detail"], wait["waiting_postings"]) == ("C, the latest", 3)
+    assert datetime.fromisoformat(wait["next_try_at"]) > datetime.now(UTC) + timedelta(minutes=14)
+
+
 async def test_a_waiting_posting_can_be_evaluated_now(
     api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
 ) -> None:

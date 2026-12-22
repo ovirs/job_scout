@@ -75,13 +75,20 @@ async def account_refused(
     session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, detail: str, now: datetime
 ) -> tuple[Wait, bool]:
     """Place the wait for the Provider's refusal of the owner's account, or keep the one in
-    place, with the Provider's latest words, refused now. Its next call is tried `TRY_EVERY`
-    from now, unless a try is due already: one the user asked for, say, while this call was
-    under way, which still comes at once. Whether it is due is read under the wait's lock,
-    by the database's clock, which every try asked for is stamped with, so a try asked for
-    a moment after `now` is never lost. Returns the wait, locked until the transaction ends,
-    and whether its try is due; the caller commits."""
+    place, refused now. Its next call is tried `TRY_EVERY` from now, unless a try is due
+    already: one the user asked for, say, while this call was under way, which still comes
+    at once. Whether it is due is read under the wait's lock, by the database's clock, which
+    every try asked for is stamped with, so a try asked for a moment after `now` is never
+    lost.
+
+    A refusal stored after a later one (it took longer to reach the lock) changes nothing
+    but keeps a due try due: the wait keeps the latest refusal's time, words and next try,
+    so that a call sent before the latest refusal never lifts it (see `lifted_by`).
+
+    Returns the wait, locked until the transaction ends, and whether its try is due; the
+    caller commits."""
     due_now = Wait.next_try_at <= func.clock_timestamp()
+    latest = Wait.refused_at.is_(None) | (Wait.refused_at < now)
     placed = await session.execute(
         insert(Wait)
         .values(
@@ -96,9 +103,13 @@ async def account_refused(
         .on_conflict_do_update(
             index_elements=[Wait.owner_id, Wait.reason, Wait.provider],
             set_={
-                "detail": detail,
-                "refused_at": now,
-                "next_try_at": case((due_now, Wait.next_try_at), else_=now + TRY_EVERY),
+                "detail": case((latest, detail), else_=Wait.detail),
+                "refused_at": func.greatest(Wait.refused_at, now),
+                "next_try_at": case(
+                    (due_now, Wait.next_try_at),
+                    (latest, now + TRY_EVERY),
+                    else_=Wait.next_try_at,
+                ),
             },
         )
         .returning(Wait.id, due_now)
