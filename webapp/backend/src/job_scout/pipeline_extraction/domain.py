@@ -169,13 +169,21 @@ async def _due(
     needs: ColumnElement[bool],
 ) -> list[JobPosting]:
     """The owner's postings that need a run of the table, the newest published first, up to
-    `QUEUED_PER_LOOK`, locked until the transaction ends. Gives up on the owner's automatic
-    runs that are stuck first, so that their postings get new ones.
+    `QUEUED_PER_LOOK`, locked until the transaction ends. Gives up first on the owner's runs
+    of the table that are stuck, automatic or for due work, so that their postings get new
+    ones.
 
     A posting the user is acting on at the same time, which locks it, is left to the next
     look. Those found are read again once locked, so that a run, a Triage or an Application
     committed in the meantime counts."""
-    await llm_runs.give_up_on_stuck(session, run_type, owner_id=owner_id)
+    # A user-started run under way holds the posting's work back (see `_under_way`) only
+    # while it is not lost
+    await llm_runs.give_up_on_stuck(
+        session,
+        run_type,
+        owner_id=owner_id,
+        including=run_type.job_posting_id.in_(select(JobPosting.id).where(_due_work(owner_id))),
+    )
     wanted = and_(_due_work(owner_id), needs)
     newest_first = (
         func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),

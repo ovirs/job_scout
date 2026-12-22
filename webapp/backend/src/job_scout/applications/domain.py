@@ -259,19 +259,23 @@ async def rerun_unacted(
     """Queue a new Evaluation, with the current user inputs, of every open posting the
     user has not acted on, committed; returns them. A posting whose Evaluation is under
     way is left to it, unless that one is automatic and still waiting; a Pipeline posting
-    that has not screened in is left out (ADR 0002)."""
+    whose current text has not screened in is left out (ADR 0002)."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
         .where(unacted())
-        .where(JobPosting.ats.is_(None) | JobPosting.screened_in.is_(True))
+        .where(JobPosting.ats.is_(None) | _screened_in_as_it_is())
         .order_by(JobPosting.id)
     )
     runs = []
     for posting in postings:
         await job_postings.lock(session, posting)
-        # Triaged, applied for or closed since it was found
-        if posting.closed_at is not None or await acted_on(session, posting):
+        # Triaged, applied for, closed or edited since it was found
+        if (
+            posting.closed_at is not None
+            or await acted_on(session, posting)
+            or (posting.ats is not None and not _is_screened_in_as_it_is(posting))
+        ):
             continue
         run = await evaluations.rerun_unless_under_way(session, posting)
         if run is not None:
@@ -322,6 +326,17 @@ async def update_text(
         runs = [] if run is None else [run]
     await llm_runs.commit_and_enqueue(session, task_queue, lister, EVALUATION, *runs)
     return runs[0] if runs else None
+
+
+def _screened_in_as_it_is() -> ColumnElement[bool]:
+    """A Pipeline posting whose current text screened in: none other is evaluated."""
+    return JobPosting.screened_in.is_(True) & (
+        JobPosting.screened_content_hash == JobPosting.content_hash
+    )
+
+
+def _is_screened_in_as_it_is(posting: JobPosting) -> bool:
+    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
 
 
 def unacted() -> ColumnElement[bool]:

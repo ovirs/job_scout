@@ -4,6 +4,7 @@ against a real Postgres, with the fake LLM and the fake Decisions API answering.
 
 import re
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ from job_scout.job_postings.extraction import ExtractedFields, SalaryRange
 from job_scout.llm.decisions import DecisionRequest
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, NO_FACTS, FakeLlm
 from job_scout.llm.interface import Failure
+from job_scout.llm_runs import domain as llm_runs
 from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.prompts import MANUAL_ENTRY_EXTRACTION, PIPELINE_EXTRACTION
 
@@ -402,15 +404,17 @@ async def test_an_evaluation_the_user_asks_for_meanwhile_is_the_only_one(
     """While the posting is extracted, the user pastes a Clipping, and while that is read,
     asks for the posting's Evaluation: the look that follows the extraction queues none."""
 
+    answered: list[int] = []  # asserted here, since the worker would retry a failed hook
+
     async def while_extracting(_: str) -> None:
         response = await api.post("/api/clippings", json={"pasted_text": PASTED_TEXT})
-        assert response.status_code == 201
+        answered.append(response.status_code)
 
     async def while_reading_the_clipping(_: str) -> None:
         response = await api.post(
             f"/api/job-postings/{(await posting(api, 'p1'))['id']}/evaluations"
         )
-        assert response.status_code == 202, response.text
+        answered.append(response.status_code)
 
     fake_llm.pipeline_extraction.while_answering(while_extracting)
     fake_llm.manual_entry_extraction.while_answering(while_reading_the_clipping)
@@ -418,6 +422,7 @@ async def test_an_evaluation_the_user_asks_for_meanwhile_is_the_only_one(
     await ingested(api, pulled("p1"))
     await run_queued_tasks()
 
+    assert answered == [201, 201]
     assert [call["automatic"] for call in calls(settings, "evaluation")] == [False]
     [run] = await evaluations(api, (await posting(api, "p1"))["id"])
     assert run["status"] == "done"
@@ -820,6 +825,57 @@ async def test_an_edit_back_to_a_screened_text_after_a_failed_screening_is_scree
     assert len(fake_llm.pipeline_extraction.calls) == len(fake_llm.evaluation.calls) == 1
 
 
+async def test_an_evaluation_the_user_asked_for_that_was_lost_gives_way_after_an_edit(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user asks for an Evaluation again, whose worker dies before starting it; the
+    posting is then edited, and screens in: it is extracted and evaluated afresh."""
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    assert (await api.post(f"/api/job-postings/{posting_id}/evaluations")).status_code == 201
+    with psycopg.connect(settings.database_url) as conn:
+        # A worker took the task from the queue, then died: its heartbeat stopped
+        conn.execute(
+            "WITH dead AS (INSERT INTO procrastinate_workers (last_heartbeat)"
+            " VALUES (now() - interval '2 hours') RETURNING id)"
+            " UPDATE procrastinate_jobs SET status = 'doing', worker_id = (SELECT id FROM dead)"
+            " WHERE task_name = 'evaluate' AND status = 'todo'"
+        )
+    monkeypatch.setattr(llm_runs, "STUCK_AFTER", timedelta(0))  # as if long ago
+
+    await ingested(api, pulled("p1", description="Build pipelines, remotely."))
+    await run_queued_tasks()
+
+    assert extracted(fake_llm) == evaluated(fake_llm) == [DATA, DATA]
+    latest, lost, first = await evaluations(api, posting_id)
+    assert (latest["status"], latest["outdated"]) == ("done", False)
+    assert (lost["status"], lost["failure"]["kind"]) == ("failed", "stuck")
+    assert first["status"] == "done"
+
+
+async def test_evaluating_every_unacted_posting_again_leaves_out_an_edit_not_yet_screened_in(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    fake_llm.decisions.respond_with(Failure("rejected", "Unknown model"))
+    await ingested(api, pulled("p1", title="Pastry Chef"))
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["screened_in"] is True  # as its earlier text was
+
+    response = await api.post("/api/evaluations/rerun-unacted")
+
+    assert (response.status_code, response.json()) == (201, [])
+    await run_queued_tasks()
+    assert evaluated(fake_llm) == [DATA]
+
+
+# What an edit leaves
 # What an edit leaves
 
 

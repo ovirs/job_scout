@@ -61,7 +61,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import procrastinate
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -948,14 +948,20 @@ def _overdue(run: LlmRun) -> bool:
 
 
 async def give_up_on_stuck(
-    session: AsyncSession, run_type: type[LlmRun], *, owner_id: uuid.UUID
+    session: AsyncSession,
+    run_type: type[LlmRun],
+    *,
+    owner_id: uuid.UUID,
+    including: ColumnElement[bool] | None = None,
 ) -> None:
     """Fail the owner's automatic runs of the table that are stuck: their worker died, say.
-    For what queues automatic runs by itself, so that their work is queued again."""
+    For what queues automatic runs by itself, so that their work is queued again. Its
+    user-started runs that match `including` too: those it would queue that work in place
+    of, as the user starting it again would (see `clear_the_way`)."""
     overdue = await session.scalars(
         select(run_type).where(
             run_type.owner_id == owner_id,
-            run_type.automatic,
+            run_type.automatic if including is None else or_(run_type.automatic, including),
             run_type.status.in_(ON_THE_QUEUE),
             func.coalesce(run_type.started_at, run_type.queued_at) < _now() - STUCK_AFTER,
         )
