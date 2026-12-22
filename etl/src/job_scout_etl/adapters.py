@@ -2,6 +2,8 @@
 run, and the webapp supports exactly the ATSs the latest report names (ADR 0001), so an ATS
 is never declared supported in two places."""
 
-# The ATSs the ETL has Pipelines for, by the name the webapp's known-ATS registry gives each.
-# None yet: each adapter adds its ATS's name here.
-ADAPTERS: tuple[str, ...] = ()
+from job_scout_etl import greenhouse
+
+# The ATSs the ETL has Pipelines for, by the name the webapp's known-ATS registry gives each,
+# the same name each adapter pulls its Watchlist entries by. Each adapter adds its ATS here.
+ADAPTERS: tuple[str, ...] = (greenhouse.ATS,)

@@ -5,18 +5,21 @@ Every call presents the service credential, and every call is retried when the w
 not answer it (see `retries`). The webapp makes each ETL-facing endpoint idempotent, so
 retrying is safe even when the first attempt was applied and only its answer was lost. Any
 other error answer (a refusal, such as a 401 or a 422, or a 5xx that retrying cannot fix,
-such as a 501) is not retried.
+such as a 501) is not retried. A board snapshot is sent gzip-compressed.
 """
 
+import gzip
+import json as jsonlib
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any, Literal
 
 import httpx2
 from pydantic import SecretStr
 
-from job_scout_etl import retries
+from job_scout_etl import retries, unstorable
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.search_providers import SearchProviderKey, SearchResult
 
@@ -69,6 +72,43 @@ class SearchRun:
     requests: int  # those the provider answered, retries included
 
 
+@dataclass(frozen=True)
+class WatchedBoard:
+    """A Watchlist entry to pull: a board on one ATS."""
+
+    ats: str
+    ats_board: str
+    verified: bool  # whether a pull of it has succeeded yet
+    company_name: str
+
+
+@dataclass(frozen=True)
+class SnapshotPosting:
+    """One posting on a board, as an ATS adapter maps it into the webapp's Envelope."""
+
+    ats_posting_id: str  # the ATS's own id, unique on the board
+    title: str
+    location_text: str | None
+    workplace_type: Literal["remote", "hybrid", "onsite"] | None  # only what the ATS says
+    description: str | None  # the complete plain text; None only in a snapshot without
+    url: str | None
+    ats_published_at: datetime | None  # with its time zone
+    raw_payload: dict[str, Any]  # the posting as the ATS sent it
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """Everything one pull read from a board."""
+
+    pull_id: str  # the same on every retry of the submission, so that it is counted once
+    ats: str
+    ats_board: str
+    complete: bool  # whether these are all the board's postings: only then may others close
+    includes_descriptions: bool
+    board_name: str | None  # the company, as the ATS names it
+    postings: list[SnapshotPosting]
+
+
 class WebappApi:
     """The webapp's ETL-facing endpoints, one method each."""
 
@@ -97,6 +137,55 @@ class WebappApi:
         answer = await self._call("POST", "/api/etl/adapters", json={"adapters": list(adapters)})
         supported: list[str] = answer["supported"]
         return supported
+
+    async def watchlist(self, ats: str) -> list[WatchedBoard]:
+        """Endpoint 1: the Watchlist entries on `ats` to pull, neither removed nor broken."""
+        answer = await self._call("GET", "/api/etl/watchlist", params={"ats": ats})
+        return [
+            WatchedBoard(
+                ats=entry["ats"],
+                ats_board=entry["ats_board"],
+                verified=entry["verified"],
+                company_name=entry["company_name"],
+            )
+            for entry in answer
+        ]
+
+    async def submit_snapshot(self, snapshot: Snapshot) -> None:
+        """Endpoint 2: a pull's snapshot of a board, gzip-compressed. Any character that
+        cannot be stored is left out of its texts first, so that one cannot keep the whole
+        board out."""
+        body = jsonlib.dumps(
+            unstorable.left_out_of_json(_snapshot_json(snapshot)), ensure_ascii=False
+        ).encode()
+        await self._call(
+            "POST",
+            "/api/etl/boards/snapshots",
+            content=gzip.compress(body, mtime=0),
+            headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
+        )
+
+    async def report_pull_outcome(
+        self,
+        board: WatchedBoard,
+        *,
+        pull_id: str,
+        outcome: Literal["failed", "rate_limited"],
+        error: str,
+    ) -> None:
+        """Endpoint 3: a pull of the board produced no snapshot, and why. Seven `failed` in a
+        row mark the entry broken; `rate_limited` is only recorded."""
+        await self._call(
+            "POST",
+            "/api/etl/boards/outcomes",
+            json={
+                "pull_id": pull_id,
+                "ats": board.ats,
+                "ats_board": board.ats_board,
+                "outcome": outcome,
+                "error": unstorable.left_out_of(error).strip() or outcome,
+            },
+        )
 
     async def searches(self) -> Searches:
         """Endpoint 4: the search providers to run with their keys, the active Searches, and
@@ -131,16 +220,31 @@ class WebappApi:
         results after."""
         await self._call("POST", "/api/etl/searches/failures", json={**asdict(run), "error": error})
 
-    async def _call(self, method: str, path: str, *, json: object = None) -> Any:
+    async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
         response = await retries.request(
             self._http,
             method,
             path,
             attempts=ATTEMPTS,
             wait_seconds=self._retry_wait_seconds,
-            json=json,
+            **kwargs,
         )
         return _answer(method, path, response)
+
+
+def _snapshot_json(snapshot: Snapshot) -> dict[str, Any]:
+    return {
+        **asdict(snapshot),
+        "postings": [
+            {
+                **asdict(posting),
+                "ats_published_at": None
+                if posting.ats_published_at is None
+                else posting.ats_published_at.isoformat(),
+            }
+            for posting in snapshot.postings
+        ],
+    }
 
 
 def _answer(method: str, path: str, response: httpx2.Response) -> Any:
