@@ -316,8 +316,38 @@ async def test_a_description_becomes_plain_text_with_its_headings_paragraphs_and
             "Base $1\n\nBonus",
         ),
         ("<p>Unclosed <b>bold", "Unclosed bold"),
+        (
+            "<html><head><title>Acme</title><body><h1>Data Engineer</h1><p>Do things</p>",
+            "Data Engineer\n\nDo things",
+        ),
+        (
+            "<head><meta charset='utf-8'><title>Acme</title><h1>Data Engineer</h1>",
+            "Data Engineer",
+        ),
+        (
+            "<p>We build <noscript><p>Enable JS</p></noscript> great tools.</p>",
+            "We build great tools.",
+        ),
+        ("<ol><li>One</li><noscript><li>Hidden</li></noscript><li>Two</li></ol>", "1. One\n2. Two"),
+        ("<template><pre>x</template><p>  hello   world</p>", "hello world"),
+        ("<noscript><ul><li>Enable JS</noscript><p>Actual description.</p>", "Actual description."),
     ],
-    ids=["empty", "text", "paragraphs", "nested-blocks", "empty-item", "pre", "table", "broken"],
+    ids=[
+        "empty",
+        "text",
+        "paragraphs",
+        "nested-blocks",
+        "empty-item",
+        "pre",
+        "table",
+        "broken",
+        "head-left-open-before-body",
+        "head-left-open",
+        "tags-in-noscript",
+        "items-in-noscript",
+        "pre-in-template",
+        "list-in-noscript",
+    ],
 )
 async def test_every_description_is_converted_in_full(
     etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse, content: str, text: str
@@ -485,6 +515,45 @@ async def test_a_snapshot_the_webapp_refuses_is_reported_as_a_failed_pull(
     assert entries["globex"]["last_pull_status"] == "ok"
 
 
+@pytest.mark.parametrize(
+    "failures",
+    [[429] * 3, [401], [403]],
+    ids=["rate-limited", "credential-refused", "forbidden"],
+)
+async def test_a_refusal_that_is_not_about_the_board_fails_the_task(
+    etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse, failures: list[int]
+) -> None:
+    await support(user, "greenhouse")
+    await watch(user, "https://job-boards.greenhouse.io/acme")
+    greenhouse.board("acme", job(101))
+    etl.webapp.fail_next(*failures, path="/api/etl/boards/snapshots")
+
+    with pytest.raises(WebappRefused) as refused:
+        await pull(etl)
+
+    assert refused.value.status_code == failures[0]
+    assert (await watchlist(user))["acme"]["last_pull_status"] is None  # not the board's fault
+
+
+async def test_a_board_whose_answer_the_etl_cannot_read_fails_alone(
+    etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse
+) -> None:
+    await support(user, "greenhouse")
+    await watch(user, "https://job-boards.greenhouse.io/acme")
+    await watch(user, "https://job-boards.greenhouse.io/globex")
+    # An entity too long for Python to read as a number
+    greenhouse.board("acme", job(101, content="&amp;#" + "9" * 5000 + ";"))
+    greenhouse.board("globex", job(301, "Platform Engineer"))
+
+    pulled = await pull(etl)
+
+    assert pulled == tasks.BoardPulls(boards=2, failed=1)
+    entries = await watchlist(user)
+    assert entries["acme"]["last_pull_status"] == "failed"
+    assert entries["acme"]["last_pull_error"].startswith("The ETL could not read the board")
+    assert entries["globex"]["last_pull_status"] == "ok"
+
+
 async def test_a_webapp_that_cannot_answer_fails_the_task(
     etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse
 ) -> None:
@@ -538,6 +607,45 @@ async def test_a_posting_gone_from_the_board_closes_and_one_back_reopens(
     assert (await postings(user))["Data Engineer"]["closed_at"] is None
 
 
+async def test_a_board_that_sends_fewer_jobs_than_it_counts_closes_nothing(
+    etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse
+) -> None:
+    await support(user, "greenhouse")
+    await watch(user, "https://job-boards.greenhouse.io/acme")
+    greenhouse.board("acme", job(101), job(102, "Platform Engineer"))
+    await pull(etl)
+
+    cut_short = {"jobs": [job(102, "Platform Engineer")], "meta": {"total": 2}}
+    greenhouse.answer_next("acme", httpx2.Response(200, json=cut_short))
+    pulled = await pull(etl)
+
+    assert pulled == tasks.BoardPulls(boards=1, failed=0)
+    assert (await postings(user))["Data Engineer"]["closed_at"] is None
+
+
+@pytest.mark.parametrize("content", ["missing", None], ids=["missing", "null"])
+async def test_a_job_without_its_description_is_left_out_and_keeps_the_one_stored(
+    etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse, content: str | None
+) -> None:
+    await support(user, "greenhouse")
+    await watch(user, "https://job-boards.greenhouse.io/acme")
+    greenhouse.board("acme", job(101), job(102, "Platform Engineer"))
+    await pull(etl)
+
+    undescribed = job(101)
+    if content == "missing":
+        del undescribed["content"]
+    else:
+        undescribed["content"] = None
+    greenhouse.board("acme", undescribed, job(102, "Platform Engineer"))
+    pulled = await pull(etl)
+
+    assert pulled == tasks.BoardPulls(boards=1, failed=0)
+    data = (await postings(user))["Data Engineer"]
+    assert data["description"] == "Build pipelines."
+    assert data["closed_at"] is None
+
+
 async def test_a_job_without_a_title_is_left_out_and_closes_nothing(
     etl: Etl, user: httpx2.AsyncClient, greenhouse: FakeGreenhouse
 ) -> None:
@@ -546,7 +654,8 @@ async def test_a_job_without_a_title_is_left_out_and_closes_nothing(
     greenhouse.board("acme", job(101), job(102, "Platform Engineer"))
     await pull(etl)
 
-    greenhouse.board("acme", job(101, "   "), job(102, "Platform Engineer"))
+    # A title of nothing but characters that cannot be stored is none either
+    greenhouse.board("acme", job(101, "   "), job(102, "\x00 "), job(103, "Platform Engineer"))
     pulled = await pull(etl)
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)

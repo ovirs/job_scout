@@ -60,8 +60,11 @@ _LISTS = frozenset({"ul", "ol"})
 # A table's cells, kept apart by a space
 _CELLS = frozenset({"td", "th"})
 
-# Elements whose content is not text
+# Elements whose content is not text: the tags inside them are ignored too
 _HIDDEN = frozenset({"head", "noscript", "script", "style", "template", "title"})
+
+# What a document's head holds. Any other element ends a head left open, as a browser reads it
+_IN_HEAD = frozenset({"base", "link", "meta", "noscript", "script", "style", "template", "title"})
 
 # Whitespace as HTML collapses it, non-breaking spaces included, so that text reads the same
 # however the ATS spaced it
@@ -94,12 +97,15 @@ class _Text(HTMLParser):
         self._line: list[str] = []  # the text of the line being read, in pieces
         self._marker: str | None = None  # an item's marker, waiting for the item's text
         self._lists: list[_List] = []  # the lists open, the innermost last
-        self._hidden = 0  # how deep inside elements whose content is not text
+        self._hidden: list[str] = []  # the elements open whose content is not text
         self._pre = 0  # how deep inside preformatted text
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._end_head_before(tag)
         if tag in _HIDDEN:
-            self._hidden += 1
+            self._hidden.append(tag)
+        elif self._hidden:
+            return
         elif tag == "br":
             self._end_line()
         elif tag in _LISTS:
@@ -123,12 +129,16 @@ class _Text(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         # `<br/>`, `<hr/>`; any other element opened and closed at once holds nothing
-        if tag in ("br", "hr"):
+        self._end_head_before(tag)
+        if tag in ("br", "hr") and not self._hidden:
             self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in _HIDDEN:
-            self._hidden = max(0, self._hidden - 1)
+        if tag in self._hidden:
+            # Closes it, and whatever was left open inside it
+            del self._hidden[len(self._hidden) - 1 - self._hidden[::-1].index(tag) :]
+        elif self._hidden or tag in _HIDDEN:
+            return
         elif tag in _LISTS:
             self._end_line()
             self._marker = None  # an item left empty
@@ -154,6 +164,12 @@ class _Text(HTMLParser):
         for line in rest:
             self._end_line(keep_blank=True)
             self._line.append(line)
+
+    def _end_head_before(self, tag: str) -> None:
+        """A head left open ends where an element that is not a head's begins, with whatever
+        was left open inside it."""
+        if "head" in self._hidden and tag not in _IN_HEAD:
+            del self._hidden[self._hidden.index("head") :]
 
     def text(self) -> str:
         self._end_block()

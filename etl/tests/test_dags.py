@@ -34,11 +34,13 @@ def test_the_daily_dag_reports_the_adapters_runs_discovery_then_pulls_the_boards
     }
 
 
-def test_the_board_pulls_run_even_when_discovery_failed(dag_bag: DagBag) -> None:
+def test_a_failed_task_fails_the_daily_run(dag_bag: DagBag) -> None:
     daily = dag_bag.dags["daily"]
 
-    # The boards already watched are pulled whatever Discovery found that day
-    assert daily.get_task("pull_greenhouse").trigger_rule == "all_done"
+    # Airflow judges a run by its last tasks: a board pull that ran whatever came before it
+    # would hide a failed Discovery. A task fails only when the webapp cannot be reached, and
+    # then no board can be pulled anyway
+    assert {task.trigger_rule for task in daily.tasks} == {"all_success"}
 
 
 def test_the_daily_dag_runs_every_day(dag_bag: DagBag) -> None:

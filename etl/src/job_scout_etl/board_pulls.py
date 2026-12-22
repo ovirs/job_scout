@@ -3,9 +3,10 @@
 (Endpoint 2), or report why it read nothing (Endpoint 3). The ETL keeps nothing it pulls.
 
 Each pull has an id made here, the same on every retry of its submission, so the webapp
-counts it once. A board that fails is reported and never stops the others, and neither does
-a snapshot the webapp refuses: that is reported as the board's failed pull. Only the
-webapp's not answering fails the run.
+counts it once. A board that fails is reported and never stops the others, whatever went
+wrong reading it, and neither does a snapshot the webapp refuses for what it holds (a 409,
+413 or 422): that is reported as the board's failed pull. The webapp's not answering, or any
+other refusal (a refused credential, say), fails the run.
 
 An adapter reads a board over HTTP through `get_json`, which retries a request the ATS could
 not answer (see `retries`) and fails the pull on any other error answer, or on one still
@@ -44,6 +45,10 @@ _DETAIL_LENGTH = 300
 
 # Who the requests to an ATS come from
 USER_AGENT = "job-scout-etl"
+
+# The webapp's refusals of one board's pull for that board's sake: it is no longer watched
+# (409), its snapshot is too large (413) or holds what the webapp cannot take (422)
+_REFUSED_FOR_THE_BOARD = frozenset({409, 413, 422})
 
 
 class PullFailed(Exception):
@@ -121,6 +126,13 @@ async def _pull(webapp: WebappApi, adapter: BoardAdapter, board: WatchedBoard) -
         log.warning("Pulling %s board %s failed: %s", board.ats, board.ats_board, failure)
         await _report(webapp, board, pull_id, failure.outcome, str(failure))
         return False
+    except Exception as error:  # what the adapter could not read must not stop the others
+        log.exception("Reading %s board %s failed", board.ats, board.ats_board)
+        detail = f"{type(error).__name__}: {error}"[:_DETAIL_LENGTH]
+        await _report(
+            webapp, board, pull_id, "failed", f"The ETL could not read the board: {detail}"
+        )
+        return False
     snapshot = Snapshot(
         pull_id=pull_id,
         ats=board.ats,
@@ -133,7 +145,7 @@ async def _pull(webapp: WebappApi, adapter: BoardAdapter, board: WatchedBoard) -
     try:
         await webapp.submit_snapshot(snapshot)
     except WebappRefused as refused:
-        if refused.status_code >= 500:
+        if refused.status_code not in _REFUSED_FOR_THE_BOARD:
             raise
         log.error("The webapp refused %s board %s: %s", board.ats, board.ats_board, refused)
         detail = str(refused.detail)[:_DETAIL_LENGTH]
@@ -150,12 +162,12 @@ async def _report(
     outcome: Literal["failed", "rate_limited"],
     error: str,
 ) -> None:
-    """Report the pull's outcome. One the webapp refuses, such as for a board removed from
-    the Watchlist since, is only logged."""
+    """Report the pull's outcome. One the webapp refuses for the board's sake, such as for a
+    board removed from the Watchlist since, is only logged."""
     try:
         await webapp.report_pull_outcome(board, pull_id=pull_id, outcome=outcome, error=error)
     except WebappRefused as refused:
-        if refused.status_code >= 500:
+        if refused.status_code not in _REFUSED_FOR_THE_BOARD:
             raise
         log.warning(
             "The webapp refused the outcome of %s board %s: %s", board.ats, board.ats_board, refused

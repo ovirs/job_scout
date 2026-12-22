@@ -233,14 +233,26 @@ class WebappApi:
 
 
 def _snapshot_json(snapshot: Snapshot) -> dict[str, Any]:
+    """The snapshot as JSON, built field by field: `asdict` would copy every raw payload."""
     return {
-        **asdict(snapshot),
+        "pull_id": snapshot.pull_id,
+        "ats": snapshot.ats,
+        "ats_board": snapshot.ats_board,
+        "complete": snapshot.complete,
+        "includes_descriptions": snapshot.includes_descriptions,
+        "board_name": snapshot.board_name,
         "postings": [
             {
-                **asdict(posting),
+                "ats_posting_id": posting.ats_posting_id,
+                "title": posting.title,
+                "location_text": posting.location_text,
+                "workplace_type": posting.workplace_type,
+                "description": posting.description,
+                "url": posting.url,
                 "ats_published_at": None
                 if posting.ats_published_at is None
                 else posting.ats_published_at.isoformat(),
+                "raw_payload": posting.raw_payload,
             }
             for posting in snapshot.postings
         ],
