@@ -52,8 +52,7 @@ class DecisionRequest:
     A request may be followed by another of the same work, asked because this one was
     answered: `follow_up_size` is what that one sends at most, and it is marked `follow_up`.
     An adapter that paces its calls keeps room for the follow-up when it lets this one
-    through, and never puts the follow-up off, so this one is never asked again for
-    nothing."""
+    through, so that the follow-up is rarely put off."""
 
     input: str
     questions: Mapping[str, Question]

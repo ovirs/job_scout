@@ -87,7 +87,8 @@ class Pacer:
     at once if the minute has room for it, and for its follow-up if it may have one;
     otherwise it is put off, unmade, for when the minute will have room (see
     `Failure.put_off_for`). None is let through for `BACK_OFF_SECONDS` after Google puts one
-    off for its rate limit. A follow-up is always let through, in the room kept for it.
+    off for its rate limit, a follow-up included; outside that, a follow-up of a call let
+    through is let through in the room kept for it.
 
     No call ever waits for its turn, so that none holds a worker's slot: a run whose call is
     put off is queued again for later. One per worker process, shared by every call it
@@ -104,14 +105,14 @@ class Pacer:
         now = self._clock()
         while self._made and self._made[0].at <= now - WINDOW_SECONDS:
             self._made.popleft()
-        tokens = _tokens(request.size())
-        if request.follow_up:
-            if following is not None:  # its room, kept, is now its own
-                following.kept_tokens = following.kept_requests = 0
-            return self._count(Made(now, tokens))
-        if now < self._backing_off_until:
+        if now < self._backing_off_until:  # no call at all, a follow-up included
             return max(self._backing_off_until - now, SHORTEST_PUT_OFF_SECONDS)
-        kept = _tokens(request.follow_up_size)
+        tokens = _tokens(request.size())
+        if request.follow_up and following is not None and following.kept_requests:
+            # In the room kept for it, which is now its own
+            following.kept_tokens = following.kept_requests = 0
+            return self._count(Made(now, tokens))
+        kept = 0 if request.follow_up else _tokens(request.follow_up_size)
         made = Made(now, tokens, kept_tokens=kept, kept_requests=1 if kept else 0)
         wait = self._until_room_for(now, made)
         if wait > 0:

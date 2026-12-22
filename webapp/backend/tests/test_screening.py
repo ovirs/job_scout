@@ -3,7 +3,7 @@
 real Postgres, with the fake Decisions API answering."""
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
@@ -26,6 +26,7 @@ from job_scout.llm.decisions import (
 )
 from job_scout.llm.fake import FakeDecisions, FakeLlm
 from job_scout.llm.interface import Failure, ModelChoice
+from job_scout.screening.tasks import ANSWERED_FIRST
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -39,6 +40,14 @@ BACKEND = {
     "is_not": "a specialized subfield such as infrastructure or machine learning",
 }
 PLATFORM = {"centres_on": "developer platforms", "is_not": None}
+
+
+@pytest.fixture(autouse=True)
+def forget_answered_first() -> Iterator[None]:
+    """No test goes on from another's answered first request."""
+    ANSWERED_FIRST.forget()
+    yield
+    ANSWERED_FIRST.forget()
 
 
 @pytest.fixture
@@ -566,6 +575,31 @@ async def test_google_putting_calls_off_past_every_retry_places_a_wait(
 
     [wait] = (await api.get("/api/waits")).json()
     assert (wait["provider"], wait["waiting_postings"]) == ("google", 1)
+
+
+async def test_a_focus_request_put_off_goes_on_later_without_asking_the_first_again(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+    put_off = Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)
+    fake_decisions.respond_with({}, put_off, {"focus_1": noul(0.9)})
+
+    await ingested(api, pulled("p1", title=STAFF))
+    await run_queued_tasks()
+
+    assert [set(call.questions) for call in fake_decisions.calls] == [
+        {"title", "location", "target_title"},
+        {"focus_1"},
+        {"focus_1"},
+    ]
+    # Each request answered recorded once
+    assert len(decisions_calls(settings)) == 2
+    posting = (await board_postings(api))["p1"]
+    assert posting["screened_in"] is True
+    assert posting["screening_scores"]["focuses"] == [{**BACKEND, "score": 0.9}]
 
 
 async def test_putting_calls_off_between_googles_refusals_keeps_counting_them_to_a_wait(

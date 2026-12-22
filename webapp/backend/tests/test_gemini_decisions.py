@@ -348,7 +348,7 @@ async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waited
     assert (await decide(google, pacer)).result["title"] == NoulAnswer(noul=0.93)
 
 
-async def test_a_follow_up_is_never_put_off_room_for_it_kept_when_the_call_before_went(
+async def test_a_follow_up_goes_in_the_room_kept_for_it_when_the_call_before_went(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(gemini_decisions, "REQUESTS_PER_MINUTE", 3)
@@ -380,3 +380,19 @@ async def test_a_call_that_may_be_followed_up_waits_for_room_for_both(
 
     assert outcome.result.put_off_for == 60.0
     assert len(google.requests) == 1
+
+
+async def test_no_follow_up_is_made_while_google_puts_calls_off_either() -> None:
+    clock = Clock()
+    pacer = a_pacer(clock)
+    google = Google((200, counted(10)), (429, error(429, "RESOURCE_EXHAUSTED", "Quota.")))
+    attempt = connect(google, pacer)
+    await attempt.decide(replace(REQUEST, follow_up_size=2_000))
+    await decide(google, pacer)  # another run's call, which Google puts off
+
+    clock.now += 1
+    outcome = await attempt.decide(replace(REQUEST, follow_up=True))
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.put_off_for == BACK_OFF_SECONDS - 1
+    assert len(google.requests) == 2

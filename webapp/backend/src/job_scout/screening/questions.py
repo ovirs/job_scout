@@ -141,10 +141,17 @@ def first_request(rules: Rules, posting: Posting) -> DecisionRequest:
     location string."""
     titles = "; ".join(title.title for title in rules.target_titles)
     locations = "; ".join(rules.acceptable_locations)
-    most_focuses = max((title.focuses for title in rules.target_titles), key=len, default=())
-    follow_up = focus_request(posting, most_focuses) if most_focuses else None
+    # The largest the Focus request can be, whichever Target Title matches
+    follow_up_size = max(
+        (
+            focus_request(posting, title.focuses).size()
+            for title in rules.target_titles
+            if title.focuses and posting.description
+        ),
+        default=0,
+    )
     return DecisionRequest(
-        follow_up_size=0 if follow_up is None or not posting.description else follow_up.size(),
+        follow_up_size=follow_up_size,
         input=json.dumps({"title": posting.title, "location": posting.location_text}),
         questions={
             TITLE: NoulQuestion(
