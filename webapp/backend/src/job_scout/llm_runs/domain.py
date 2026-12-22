@@ -629,6 +629,10 @@ async def _try(
         wait = await waits.locked_if_due(session, wait_id)
         if wait is None or await _trying(session, every, wait):
             return
+        # Read before the work on the queue: while the wait is locked, no run on the queue
+        # starts (`_start` takes its lock first), but one calling may fall back to the queue
+        # for a retry, so it is seen either calling here or on the queue below
+        started_before = await _started_before(session, every, wait)
         covered = await _held_in_order(session, every, wait, queued_too=True)
         if covered:
             run = covered[0].run
@@ -637,7 +641,7 @@ async def _try(
             run.wait_id = wait.id
             wait.next_try_at = run.queued_at + waits.TRY_EVERY
             await _enqueue(task_queue, run, TRY_PRIORITY)
-        elif not await _started_before(session, every, wait):
+        elif not started_before:
             await _release(session, every, wait)
         await session.commit()
 

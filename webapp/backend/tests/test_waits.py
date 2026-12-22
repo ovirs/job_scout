@@ -824,6 +824,59 @@ async def test_a_try_due_while_older_automatic_work_calls_the_provider_is_tried_
     assert await waiting(api) == []
 
 
+async def test_a_call_falling_back_to_the_queue_during_a_try_keeps_the_wait_in_place(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await board(api, posting=NEWEST)
+    await queue_automatic(runtime, ids["posting"])
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    held_in_order = llm_runs._held_in_order
+    after_the_look: list[list[dict[str, Any]]] = []
+
+    async def then_back_to_the_queue(*args: Any, **kwargs: Any) -> Any:
+        found = await held_in_order(*args, **kwargs)
+        # The call under way falls back to the queue for a retry, as a rate limit's would
+        with psycopg.connect(settings.database_url) as conn:
+            conn.execute("UPDATE evaluations SET status = 'queued' WHERE status = 'running'")
+        return found
+
+    async def another_worker_refused_then_looks(_: object) -> None:
+        if after_the_look:
+            return
+        async with runtime.sessions() as session:
+            await waits.account_refused(
+                session,
+                owner_id=LOCAL_USER_ID,
+                provider="anthropic",
+                detail=NO_CREDIT.reason,
+                now=datetime.now(UTC),
+            )
+            await session.commit()
+        tries_come_due(settings)
+        monkeypatch.setattr(llm_runs, "_held_in_order", then_back_to_the_queue)
+        await the_look_every_minute(runtime, fake_llm)()
+        monkeypatch.setattr(llm_runs, "_held_in_order", held_in_order)
+        after_the_look.append(await waiting(api))
+        with psycopg.connect(settings.database_url) as conn:  # the call goes on, as it was
+            conn.execute("UPDATE evaluations SET status = 'running' WHERE status = 'queued'")
+
+    fake_llm.evaluation.while_answering(another_worker_refused_then_looks)
+
+    await run_queued_tasks()
+
+    # The look saw the call under way, and lifted nothing; it was the only call made
+    [[wait]] = after_the_look
+    assert (wait["reason"], wait["provider"]) == ("account", "anthropic")
+    assert evaluated(fake_llm) == ["posting"]
+    [still] = await waiting(api)
+    assert still["id"] == wait["id"]
+
+
 # Other reasons to wait
 
 
