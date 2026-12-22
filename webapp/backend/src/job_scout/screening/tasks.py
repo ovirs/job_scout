@@ -47,10 +47,10 @@ class ScreeningTask:
         try:
             answered = questions.first_answers(inputs.rules, first.result)
             focuses = answered.focuses_to_ask(inputs.posting, questions.thresholds(inputs.model))
+            if not focuses:
+                return _worded(first, answered.scores())
         except Exception as error:
             return _worded(first, _unexpected(error))
-        if not focuses:
-            return _worded(first, answered.scores())
         earlier = (*first.earlier_calls, *((first.usage,) if first.usage else ()))
         try:
             second = await llm.decide(questions.focus_request(inputs.posting, focuses))

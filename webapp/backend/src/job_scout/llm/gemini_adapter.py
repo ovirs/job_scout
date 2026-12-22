@@ -73,6 +73,7 @@ class GeminiLlm:
         self._api_key = api_key
         self._http = http
         self._pacer = pacer
+        self._last_decision: gemini_decisions.Made | None = None
 
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         # For a manual entry the user part is the pasted text and nothing else
@@ -97,10 +98,18 @@ class GeminiLlm:
         )
 
     async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
-        # On the Gemini Decisions API, paced by the worker
-        return await gemini_decisions.decide(
-            self._choice, self._api_key, request, http=self._http, pacer=self._pacer
+        # On the Gemini Decisions API, paced by the worker. A connection is one attempt's,
+        # so a follow-up asked through it follows up the call it made last
+        outcome, made = await gemini_decisions.decide(
+            self._choice,
+            self._api_key,
+            request,
+            http=self._http,
+            pacer=self._pacer,
+            following=self._last_decision,
         )
+        self._last_decision = made
+        return outcome
 
     async def _complete[T: BaseModel](
         self, *, prompt: Prompt, parts: list[str], schema: type[T]

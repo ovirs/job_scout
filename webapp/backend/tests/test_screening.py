@@ -248,6 +248,8 @@ async def test_a_title_with_focuses_is_screened_on_its_description_too(
 
     first, second = fake_decisions.calls
     assert json.loads(second.input) == {"title": STAFF, "description": "Build APIs."}
+    # A follow-up, which the pacing keeps room for and never puts off
+    assert (second.follow_up, first.follow_up_size) == (True, second.size())
     assert second.questions == {
         "focus_1": NoulQuestion(
             instructions=(
@@ -564,6 +566,38 @@ async def test_google_putting_calls_off_past_every_retry_places_a_wait(
 
     [wait] = (await api.get("/api/waits")).json()
     assert (wait["provider"], wait["waiting_postings"]) == ("google", 1)
+
+
+async def test_putting_calls_off_between_googles_refusals_keeps_counting_them_to_a_wait(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+) -> None:
+    refused = Failure("rate_limited", "Google answered 429")
+    put_off = Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)
+    fake_decisions.respond_with(refused, put_off, refused, put_off, refused, {})
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    # The third of Google's refusals is the run's last attempt
+    [wait] = (await api.get("/api/waits")).json()
+    assert (wait["provider"], wait["waiting_postings"]) == ("google", 1)
+    assert len(fake_decisions.calls) == 5
+
+
+async def test_answers_that_cannot_be_scored_record_the_request_of_every_attempt(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    unscorable = ChoiceAnswer(choice="target_1", probabilities={"target_1": "bad"})  # type: ignore[dict-item]
+    fake_decisions.respond_with({"target_title": unscorable})
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert len(decisions_calls(settings)) == 3
+    assert (await board_postings(api))["p1"]["screened_in"] is None
 
 
 async def test_a_focus_request_that_raises_records_the_first_request_of_every_attempt(

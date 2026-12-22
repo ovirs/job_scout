@@ -2,9 +2,9 @@
 `google-genai` SDK reads: what it asks for, how each answer or failure becomes an outcome,
 and how the worker paces its calls. No real key is used."""
 
-import asyncio
 import json
 import uuid
+from dataclasses import replace
 from typing import Any
 
 import httpx2
@@ -80,34 +80,34 @@ class Google:
 
 
 class Clock:
-    """A clock that moves only when slept on."""
+    """A clock that moves only when told to."""
 
     def __init__(self) -> None:
         self.now = 1000.0
-        self.slept: list[float] = []
 
     def __call__(self) -> float:
         return self.now
 
-    async def sleep(self, seconds: float) -> None:
-        self.slept.append(round(seconds, 3))
-        self.now += seconds
-
 
 def a_pacer(clock: Clock | None = None) -> Pacer:
-    clock = clock or Clock()
-    return Pacer(clock=clock, sleep=clock.sleep)
+    return Pacer(clock=clock or Clock())
 
 
-async def decide(google: Google, pacer: Pacer | None = None) -> Any:
-    llm = GeminiLlm(
+def connect(google: Any, pacer: Pacer | None = None) -> GeminiLlm:
+    """One attempt's connection to Google."""
+    return GeminiLlm(
         CHOICE,
         "a-key",
         uuid.uuid4(),
         http=httpx2.AsyncClient(transport=httpx2.MockTransport(google)),
         pacer=pacer or a_pacer(),
     )
-    return await llm.decide(REQUEST)
+
+
+async def decide(
+    google: Any, pacer: Pacer | None = None, request: DecisionRequest = REQUEST
+) -> Any:
+    return await connect(google, pacer).decide(request)
 
 
 async def test_the_questions_go_to_the_v1beta_decisions_endpoint_with_the_model() -> None:
@@ -178,6 +178,14 @@ async def test_every_answer_is_returned_with_the_tokens_google_counted() -> None
             **ANSWERS,
             "target_title": {"type": "choice", "choice": "target_9", "probabilities": {}},
         },  # an option not offered
+        {
+            **ANSWERS,
+            "target_title": {
+                "type": "choice",
+                "choice": "target_1",
+                "probabilities": {"target_1": "bad", "other": 0.2},
+            },
+        },  # a probability that is not a number
     ],
 )
 async def test_an_answer_missing_or_not_as_asked_is_malformed(answers: dict[str, Any]) -> None:
@@ -259,6 +267,13 @@ async def test_an_answer_that_is_not_json_is_a_failure_not_an_exception() -> Non
     assert outcome.result.kind in ("malformed", "error")
 
 
+async def test_feedback_not_of_its_shape_blocks_nothing_and_raises_nothing() -> None:
+    outcome = await decide(Google((200, answer(prompt_feedback=["bad"]))))
+
+    assert outcome.result["title"] == NoulAnswer(noul=0.93)
+    assert outcome.usage is not None
+
+
 async def test_answers_not_keyed_by_question_are_malformed_with_their_tokens() -> None:
     outcome = await decide(Google((200, answer(["bad"]))))  # type: ignore[arg-type]
 
@@ -268,33 +283,55 @@ async def test_answers_not_keyed_by_question_are_malformed_with_their_tokens() -
 
 # Pacing
 
+PUT_OFF = "The worker put the call off to keep within Google's rate limit"
 
-async def test_calls_are_spaced_to_keep_within_the_free_tiers_requests_a_minute() -> None:
+
+def counted(tokens: int) -> dict[str, Any]:
+    return answer(usage={"total_input_tokens": tokens})
+
+
+async def test_calls_go_at_once_until_the_minute_has_no_room_left_for_another_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_decisions, "REQUESTS_PER_MINUTE", 2)
     clock = Clock()
     pacer = a_pacer(clock)
-    google = Google((200, answer(usage={"total_input_tokens": 10})))
+    google = Google((200, counted(10)))
 
-    for _ in range(3):
-        await decide(google, pacer)
+    await decide(google, pacer)
+    clock.now += 15
+    await decide(google, pacer)
+    put_off = await decide(google, pacer)
 
-    # The first goes at once; the others each a third of a second after the one before
-    spacing = round(60 / gemini_decisions.REQUESTS_PER_MINUTE, 3)
-    assert clock.slept == [spacing, spacing]
+    # Not made, nor waited for: put off until the first call leaves the minute
+    assert put_off.result == Failure("rate_limited", PUT_OFF, put_off_for=45.0)
+    assert put_off.usage is None
+    assert len(google.requests) == 2
+
+    clock.now += 45
+    assert (await decide(google, pacer)).result["title"] == NoulAnswer(noul=0.93)
 
 
-async def test_calls_are_spaced_by_the_tokens_each_used_within_the_tokens_a_minute() -> None:
+async def test_the_tokens_google_counted_are_kept_within_the_tokens_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_decisions, "TOKENS_PER_MINUTE", 1000)
     clock = Clock()
     pacer = a_pacer(clock)
-    google = Google((200, answer()))
+    google = Google((200, counted(600)))
 
     await decide(google, pacer)
-    await decide(google, pacer)
+    clock.now += 10
+    await decide(google, pacer)  # in the room left by the first one's estimate
+    clock.now += 10
+    put_off = await decide(google, pacer)
 
-    # 520 tokens, of the 45,000 a minute it keeps to
-    assert clock.slept == [round(520 * 60 / gemini_decisions.TOKENS_PER_MINUTE, 3)]
+    # 1,200 tokens counted: room again once the first call's 600 leave the minute
+    assert put_off.result.put_off_for == 40.0
+    assert len(google.requests) == 2
 
 
-async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waits_for_it() -> None:
+async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waited_for() -> None:
     clock = Clock()
     pacer = a_pacer(clock)
     google = Google((429, error(429, "RESOURCE_EXHAUSTED", "Quota exceeded.")), (200, answer()))
@@ -302,40 +339,44 @@ async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waits_
     first = await decide(google, pacer)
     held_back = await decide(google, pacer)
 
-    assert first.result.kind == "rate_limited"
-    # Put off without a call, for when the minute is up, rather than held for it
-    assert held_back.result.put_off_for == BACK_OFF_SECONDS
-    assert held_back.usage is None
+    # Google's own putting off is a failure for the queue to retry
+    assert (first.result.kind, first.result.put_off_for) == ("rate_limited", None)
+    assert held_back.result == Failure("rate_limited", PUT_OFF, put_off_for=BACK_OFF_SECONDS)
     assert len(google.requests) == 1
-    assert clock.slept == []
 
     clock.now += BACK_OFF_SECONDS
-    after = await decide(google, pacer)
-
-    assert after.result["title"] == NoulAnswer(noul=0.93)
+    assert (await decide(google, pacer)).result["title"] == NoulAnswer(noul=0.93)
 
 
-async def test_a_call_kept_waiting_by_one_under_way_gives_up_its_turn(
+async def test_a_follow_up_is_never_put_off_room_for_it_kept_when_the_call_before_went(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_decisions, "LONGEST_TURN_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(gemini_decisions, "REQUESTS_PER_MINUTE", 3)
     pacer = a_pacer()
-    released = asyncio.Event()
+    google = Google((200, counted(10)))
+    may_follow = replace(REQUEST, follow_up_size=2_000)
+    follow_up = replace(REQUEST, follow_up=True)
 
-    async def slow(request: httpx2.Request) -> httpx2.Response:
-        await released.wait()
-        return httpx2.Response(200, json=answer())
+    attempt = connect(google, pacer)
+    assert not isinstance((await attempt.decide(may_follow)).result, Failure)
+    # Its follow-up's request kept: one other request has room, the next none
+    assert not isinstance((await decide(google, pacer)).result, Failure)
+    assert (await decide(google, pacer)).result.put_off_for is not None
 
-    under_way = asyncio.create_task(decide(slow, pacer))  # type: ignore[arg-type]
-    await asyncio.sleep(0.01)
+    assert not isinstance((await attempt.decide(follow_up)).result, Failure)
+    assert len(google.requests) == 3
 
-    waiting = await decide(Google((200, answer())), pacer)
-    released.set()
 
-    # Put off, unmade, for its run to be queued again
-    assert waiting.result == Failure(
-        "rate_limited",
-        "The worker held the call back to keep within Google's rate limit",
-        put_off_for=0.05,
-    )
-    assert (await under_way).result["title"] == NoulAnswer(noul=0.93)
+async def test_a_call_that_may_be_followed_up_waits_for_room_for_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_decisions, "TOKENS_PER_MINUTE", 1000)
+    pacer = a_pacer()
+    google = Google((200, counted(500)))
+    await decide(google, pacer)
+
+    # 2,000 characters, about 500 tokens, may follow: no room for both until the minute is up
+    outcome = await decide(google, pacer, replace(REQUEST, follow_up_size=2_000))
+
+    assert outcome.result.put_off_for == 60.0
+    assert len(google.requests) == 1

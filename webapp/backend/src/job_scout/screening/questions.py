@@ -141,7 +141,10 @@ def first_request(rules: Rules, posting: Posting) -> DecisionRequest:
     location string."""
     titles = "; ".join(title.title for title in rules.target_titles)
     locations = "; ".join(rules.acceptable_locations)
+    most_focuses = max((title.focuses for title in rules.target_titles), key=len, default=())
+    follow_up = focus_request(posting, most_focuses) if most_focuses else None
     return DecisionRequest(
+        follow_up_size=0 if follow_up is None or not posting.description else follow_up.size(),
         input=json.dumps({"title": posting.title, "location": posting.location_text}),
         questions={
             TITLE: NoulQuestion(
@@ -179,6 +182,7 @@ def focus_request(posting: Posting, focuses: Sequence[Focus]) -> DecisionRequest
     """Request 2: one question per Focus of the Target Title matched, over the description,
     with the title it belongs to, as the wording was measured."""
     return DecisionRequest(
+        follow_up=True,
         input=json.dumps({"title": posting.title, "description": posting.description}),
         questions={
             _focus_key(position): _focus_question(focus) for position, focus in enumerate(focuses)

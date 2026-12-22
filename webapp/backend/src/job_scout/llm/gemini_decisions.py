@@ -3,17 +3,19 @@ through the `google-genai` SDK's `client.aio.decisions.create`, with a run's mod
 owner's key.
 
 The worker paces its calls itself (see `Pacer`), so that a first run of tens of thousands
-of postings stays within the free tier's limits, and makes none for a while once Google puts
-one off for its rate limit. A call whose turn is too far off is not made but put off (see
-`Failure.put_off_for`), so that no call waits long in one of the worker's slots; one Google
-puts off is reported as `rate_limited`, which the run's queue retries. Tested against canned
-HTTP answers.
+of postings stays within the free tier's limits a minute, and makes none for a while once
+Google puts one off for its rate limit. A call the pacing holds back is never made, nor
+waited for: it is put off (see `Failure.put_off_for`), and its run queued again for later.
+One Google puts off is reported as `rate_limited`, which the run's queue retries. Whatever
+Google answers is read without raising, so that the tokens of every call it answered are
+reported. Tested against canned HTTP answers.
 """
 
-import asyncio
+import math
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
@@ -41,14 +43,16 @@ API_VERSION = "v1beta"
 REQUESTS_PER_MINUTE = 180
 TOKENS_PER_MINUTE = 45_000
 
-# How long every call waits once Google put one off for its rate limit: its limits count
-# by the minute
+# How long no call is let through once Google put one off for its rate limit: its limits
+# count by the minute
 BACK_OFF_SECONDS = 60.0
 
-# The longest a call waits for its turn while holding one of the worker's slots. A call that
-# would wait longer is put off, unmade, and its run queued again for later: Screening must
-# never keep the user's own work from a slot.
-LONGEST_TURN_WAIT_SECONDS = 10.0
+# The minute the limits count over, and the shortest a call is put off for
+WINDOW_SECONDS = 60.0
+SHORTEST_PUT_OFF_SECONDS = 1.0
+
+# About how many characters make a token, to count a call's tokens before Google does
+CHARS_PER_TOKEN = 4
 
 # What Google answers when it refuses every call because of the key or the project's billing,
 # as for the Gemini API (see `gemini_adapter`)
@@ -58,78 +62,91 @@ RATE_LIMITED = 429
 TRANSIENT = frozenset({408})
 
 
-class NotYourTurn(Exception):
-    """The call's turn would come too late to wait for it: try again in `retry_in`
-    seconds."""
+@dataclass
+class Made:
+    """A call let through in the last minute: its tokens (estimated until Google counts
+    them), and the room kept for its follow-up, if it may have one."""
 
-    def __init__(self, retry_in: float) -> None:
-        super().__init__(retry_in)
-        self.retry_in = retry_in
+    at: float
+    tokens: int
+    kept_tokens: int = 0
+    kept_requests: int = 0
+
+    @property
+    def requests(self) -> int:
+        return 1 + self.kept_requests
+
+    @property
+    def all_tokens(self) -> int:
+        return self.tokens + self.kept_tokens
 
 
 class Pacer:
-    """Keeps one worker's Decisions calls within the free tier: one at a time, each spaced
-    from the last by the tokens it used, and none for `BACK_OFF_SECONDS` after Google puts
-    one off for its rate limit. A call whose turn is further off than
-    `LONGEST_TURN_WAIT_SECONDS` is not made (`NotYourTurn`), so that the calls waiting never
-    take every slot of the worker. One per worker process, shared by every call it makes."""
+    """Keeps one worker's Decisions calls within the free tier's limits, counting the
+    requests and tokens of the calls let through in the last minute. A call is let through
+    at once if the minute has room for it, and for its follow-up if it may have one;
+    otherwise it is put off, unmade, for when the minute will have room (see
+    `Failure.put_off_for`). None is let through for `BACK_OFF_SECONDS` after Google puts one
+    off for its rate limit. A follow-up is always let through, in the room kept for it.
 
-    def __init__(
-        self,
-        *,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-    ) -> None:
+    No call ever waits for its turn, so that none holds a worker's slot: a run whose call is
+    put off is queued again for later. One per worker process, shared by every call it
+    makes."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._sleep = sleep
-        self._ready_at = 0.0
-        # Made for the event loop in use, which a lock is bound to
-        self._lock: asyncio.Lock | None = None
-        self._loop: asyncio.AbstractEventLoop | None = None
+        self._made: deque[Made] = deque()
+        self._backing_off_until = -math.inf
 
-    @asynccontextmanager
-    async def turn(self) -> AsyncIterator["Turn"]:
-        """Wait for this call's turn, holding it until the call is done; or raise
-        `NotYourTurn` when it is too far off."""
-        lock = self._the_lock()
-        try:
-            async with asyncio.timeout(LONGEST_TURN_WAIT_SECONDS):
-                await lock.acquire()
-        except TimeoutError:
-            # Others before it: by then, one of them will have had its turn
-            raise NotYourTurn(LONGEST_TURN_WAIT_SECONDS) from None
-        try:
-            wait = self._ready_at - self._clock()
-            if wait > LONGEST_TURN_WAIT_SECONDS:
-                raise NotYourTurn(wait)
-            if wait > 0:
-                await self._sleep(wait)
-            turn = Turn()
-            try:
-                yield turn
-            finally:
-                self._ready_at = self._clock() + turn.spacing()
-        finally:
-            lock.release()
+    def let_through(self, request: DecisionRequest, following: Made | None) -> Made | float:
+        """The call, let through and counted; or how many seconds it is put off for.
+        `following` is the call the request follows up, if it was let through."""
+        now = self._clock()
+        while self._made and self._made[0].at <= now - WINDOW_SECONDS:
+            self._made.popleft()
+        tokens = _tokens(request.size())
+        if request.follow_up:
+            if following is not None:  # its room, kept, is now its own
+                following.kept_tokens = following.kept_requests = 0
+            return self._count(Made(now, tokens))
+        if now < self._backing_off_until:
+            return max(self._backing_off_until - now, SHORTEST_PUT_OFF_SECONDS)
+        kept = _tokens(request.follow_up_size)
+        made = Made(now, tokens, kept_tokens=kept, kept_requests=1 if kept else 0)
+        wait = self._until_room_for(now, made)
+        if wait > 0:
+            return max(wait, SHORTEST_PUT_OFF_SECONDS)
+        return self._count(made)
 
-    def _the_lock(self) -> asyncio.Lock:
-        loop = asyncio.get_running_loop()
-        if self._lock is None or self._loop is not loop:
-            self._lock, self._loop = asyncio.Lock(), loop
-        return self._lock
+    def counted(self, made: Made, tokens: int) -> None:
+        """Count the tokens Google counted for the call."""
+        made.tokens = tokens
+
+    def put_off_by_google(self) -> None:
+        """Google put a call off for its rate limit: let none through for a while."""
+        self._backing_off_until = self._clock() + BACK_OFF_SECONDS
+
+    def _count(self, made: Made) -> Made:
+        self._made.append(made)
+        return made
+
+    def _until_room_for(self, now: float, made: Made) -> float:
+        """How long until the calls of the last minute leave room for this one; none, if
+        they do now. One too big for any minute is let through once the minute is empty."""
+        requests = sum(each.requests for each in self._made) + made.requests
+        tokens = sum(each.all_tokens for each in self._made) + made.all_tokens
+        room_at = now
+        for each in self._made:
+            if requests <= REQUESTS_PER_MINUTE and tokens <= TOKENS_PER_MINUTE:
+                break
+            requests -= each.requests
+            tokens -= each.all_tokens
+            room_at = each.at + WINDOW_SECONDS
+        return room_at - now
 
 
-class Turn:
-    """What one call did, which sets how long the next waits."""
-
-    def __init__(self) -> None:
-        self.tokens = 0
-        self.rate_limited = False
-
-    def spacing(self) -> float:
-        if self.rate_limited:
-            return BACK_OFF_SECONDS
-        return max(60 / REQUESTS_PER_MINUTE, self.tokens * 60 / TOKENS_PER_MINUTE)
+def _tokens(size: int) -> int:
+    return math.ceil(size / CHARS_PER_TOKEN)
 
 
 # The worker's pacer: every Decisions call the process makes shares it
@@ -143,30 +160,21 @@ async def decide(
     *,
     http: httpx2.AsyncClient | None = None,
     pacer: Pacer = PACER,
-) -> Outcome[Answers]:
-    """Ask the request's questions with the choice's model; `http` replaces the SDK's own
-    HTTP client, as in tests. The SDK never retries: the run's queue does."""
+    following: Made | None = None,
+) -> tuple[Outcome[Answers], Made | None]:
+    """Ask the request's questions with the choice's model, if the pacer lets the call
+    through: the outcome, and the call as the pacer counted it. `following` is the call the
+    request follows up; `http` replaces the SDK's own HTTP client, as in tests. The SDK
+    never retries: the run's queue does."""
+    made = pacer.let_through(request, following)
+    if not isinstance(made, Made):
+        reason = "The worker put the call off to keep within Google's rate limit"
+        return _outcome(choice, Failure("rate_limited", reason, put_off_for=made)), None
     options = types.HttpOptions(
         timeout=TIMEOUT_MS,
         httpx_async_client=http,
         retry_options=types.HttpRetryOptions(attempts=1),  # the first try only
     )
-    try:
-        async with pacer.turn() as turn:
-            return await _call(choice, api_key, request, options, turn)
-    except NotYourTurn as not_yet:
-        reason = "The worker held the call back to keep within Google's rate limit"
-        return _outcome(choice, Failure("rate_limited", reason, put_off_for=not_yet.retry_in))
-
-
-async def _call(
-    choice: ModelChoice,
-    api_key: str,
-    request: DecisionRequest,
-    options: types.HttpOptions,
-    turn: "Turn",
-) -> Outcome[Answers]:
-    """Make the call in its turn, telling the turn what the call did."""
     try:
         # A client per call, closed after it: the worker connects afresh on every attempt
         async with genai.Client(api_key=api_key, http_options=options).aio as client:
@@ -177,16 +185,18 @@ async def _call(
                 api_version=API_VERSION,
             )
     except _interactions.APIStatusError as error:
-        turn.rate_limited = error.status_code == RATE_LIMITED
-        return _outcome(choice, _failure(error))
+        if error.status_code == RATE_LIMITED:
+            pacer.put_off_by_google()
+        return _outcome(choice, _failure(error)), made
     except _interactions.APIResponseValidationError as error:
         reason = f"Google's answer was not of the Decisions API's shape: {error.message}"
-        return _outcome(choice, Failure("malformed", reason))
+        return _outcome(choice, Failure("malformed", reason)), made
     except _interactions.APIError as error:  # no connection, a timeout, or anything else
-        return _outcome(choice, Failure("error", f"The Decisions API call failed: {error!r}"))
-    usage = _usage(response.usage)
-    turn.tokens = usage.input_tokens + usage.cache_read_tokens
-    return _outcome(choice, _answers(response, request), usage)
+        failure = Failure("error", f"The Decisions API call failed: {error!r}")
+        return _outcome(choice, failure), made
+    usage = _usage(getattr(response, "usage", None))
+    pacer.counted(made, usage.input_tokens + usage.cache_read_tokens)
+    return _outcome(choice, _answers(response, request), usage), made
 
 
 def _questions(questions: Mapping[str, Question]) -> dict[str, Any]:
@@ -217,12 +227,21 @@ def _question(question: Question) -> dict[str, Any]:
 
 def _answers(response: Any, request: DecisionRequest) -> Answers | Failure:
     """Every question's answer, in the range Google promises; or why the answer is not
-    one: Google blocked the input, or an answer is missing or of the wrong kind."""
-    feedback = response.prompt_feedback
-    if feedback is not None and feedback.block_reason:
-        detail = feedback.block_reason_message or feedback.block_reason
+    one: Google blocked the input, or the answer, or an answer in it, is not of the shape
+    asked for. Never raises, whatever came back, so that the call's tokens are reported."""
+    try:
+        return _read_answers(response, request)
+    except Exception as error:
+        return Failure("malformed", f"Google's answer could not be read: {error!r}")
+
+
+def _read_answers(response: Any, request: DecisionRequest) -> Answers | Failure:
+    feedback = getattr(response, "prompt_feedback", None)
+    block_reason = getattr(feedback, "block_reason", None)
+    if block_reason:
+        detail = getattr(feedback, "block_reason_message", None) or block_reason
         return Failure("refusal", f"Google blocked the input: {detail}")
-    given = response.answers or {}
+    given = getattr(response, "answers", None) or {}
     if not isinstance(given, Mapping):
         return Failure("malformed", "The answers were not keyed by question")
     answers: dict[str, Answer] = {}
@@ -240,27 +259,41 @@ def _answer(given: Any, question: Question) -> Answer | None:
         probabilities = getattr(given, "probabilities", None)
         if not isinstance(choice, str) or choice not in question.options:
             return None
-        if not isinstance(probabilities, dict):
+        if not isinstance(probabilities, Mapping) or not all(
+            option in question.options and _probability(value)
+            for option, value in probabilities.items()
+        ):
             return None
-        return ChoiceAnswer(choice=choice, probabilities=dict(probabilities))
-    noul = getattr(given, "noul", None)
-    if not isinstance(noul, int | float) or not 0.0 <= noul <= 1.0:
+        return ChoiceAnswer(
+            choice=choice,
+            probabilities={option: float(value) for option, value in probabilities.items()},
+        )
+    noul: Any = getattr(given, "noul", None)
+    if not _probability(noul):
         return None
     return NoulAnswer(noul=float(noul))
 
 
+def _probability(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and 0.0 <= value <= 1.0
+
+
 def _usage(usage: Any) -> Usage:
     """The tokens Google counted: its input count includes what it read from its cache,
-    which it writes on its own. An answer without a count used none we know of."""
-    total = (None if usage is None else usage.total_input_tokens) or 0
-    cached = (None if usage is None else usage.total_cached_tokens) or 0
-    output = (None if usage is None else usage.total_output_tokens) or 0
+    which it writes on its own. A count missing, or not a count, is none we know of."""
+    total = _count(usage, "total_input_tokens")
+    cached = min(_count(usage, "total_cached_tokens"), total)
     return Usage(
-        input_tokens=max(0, total - cached),
+        input_tokens=total - cached,
         cache_read_tokens=cached,
         cache_write_tokens=None,
-        output_tokens=output,
+        output_tokens=_count(usage, "total_output_tokens"),
     )
+
+
+def _count(usage: Any, name: str) -> int:
+    value = getattr(usage, name, None)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def _failure(error: _interactions.APIStatusError) -> Failure:

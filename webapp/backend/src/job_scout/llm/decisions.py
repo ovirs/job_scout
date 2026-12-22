@@ -47,10 +47,22 @@ type Question = NoulQuestion | ChoiceQuestion
 
 @dataclass(frozen=True)
 class DecisionRequest:
-    """One request: its input, as text, and its questions by the caller's own ids."""
+    """One request: its input, as text, and its questions by the caller's own ids.
+
+    A request may be followed by another of the same work, asked because this one was
+    answered: `follow_up_size` is what that one sends at most, and it is marked `follow_up`.
+    An adapter that paces its calls keeps room for the follow-up when it lets this one
+    through, and never puts the follow-up off, so this one is never asked again for
+    nothing."""
 
     input: str
     questions: Mapping[str, Question]
+    follow_up: bool = False
+    follow_up_size: int = 0
+
+    def size(self) -> int:
+        """What the request sends, in characters: its input and every question's text."""
+        return len(self.input) + sum(_size(question) for question in self.questions.values())
 
 
 @dataclass(frozen=True)
@@ -79,3 +91,12 @@ class Decisions(Protocol):
     async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
         """Ask the request's questions about its input, with the model choice's model."""
         ...
+
+
+def _size(question: Question) -> int:
+    if isinstance(question, ChoiceQuestion):
+        return len(question.instructions) + sum(map(len, question.options.values()))
+    return sum(
+        len(text or "")
+        for text in (question.instructions, question.true_description, question.false_description)
+    )
