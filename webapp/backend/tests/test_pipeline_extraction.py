@@ -875,7 +875,41 @@ async def test_evaluating_every_unacted_posting_again_leaves_out_an_edit_not_yet
     assert evaluated(fake_llm) == [DATA]
 
 
-# What an edit leaves
+@pytest.mark.parametrize("screens_in", [False, True])
+async def test_evaluating_every_unacted_posting_again_skips_one_edited_before_its_turn(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    screens_in: bool,
+) -> None:
+    """The posting is edited after its Evaluation is asked for again, before that starts:
+    the request was for the text that screened in, so it is skipped without a call, and the
+    edit is screened, then extracted and evaluated if it screens in."""
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    response = await api.post("/api/evaluations/rerun-unacted")
+    assert (response.status_code, len(response.json())) == (201, 1)
+    if not screens_in:
+        fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
+    title = DATA if screens_in else "Pastry Chef"
+    answered = len(ended_calls(settings))
+
+    await ingested(api, pulled("p1", title=title, description="Build pipelines, remotely."))
+    await run_queued_tasks()
+
+    after = ["screening", "extraction", "evaluation"] if screens_in else ["screening"]
+    assert ended_calls(settings)[answered:] == after
+    latest, skipped, *_ = await evaluations(api, posting_id)
+    if screens_in:
+        assert (latest["status"], latest["outdated"]) == ("done", False)
+    else:
+        skipped, latest = latest, skipped
+        assert latest["outdated"] is True
+    assert (skipped["status"], skipped["failure"]) == ("skipped", None)
+
+
 # What an edit leaves
 
 

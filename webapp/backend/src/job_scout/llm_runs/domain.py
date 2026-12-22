@@ -12,9 +12,9 @@ the result. This module owns the rest:
   user can fix Settings or retry it;
 - the order: user-started runs start before every automatic one waiting, and automatic
   ones start with the newest published posting;
-- skipping: an automatic run is skipped, not failed, when its posting closed before it
-  started, when its task no longer wants it as its turn comes (the posting changed, say),
-  or when the user starts a run of the same thing while it waits;
+- skipping: a run is skipped, not failed, when its task no longer wants it as its turn
+  comes (the posting changed, say), and an automatic one also when its posting closed
+  before it started, or when the user starts a run of the same thing while it waits;
 - the status, from queued to running to done, failed or skipped, and its timestamps;
 - attempts: a failed call, or an unexpected error, is retried on the queue, the run queued
   again until then, and only the last attempt's failure is stored; a call the Provider
@@ -149,9 +149,9 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
         ...
 
     async def still_wanted(self, session: AsyncSession, run: R) -> bool:
-        """Whether an automatic run is still wanted as its turn comes, or as the wait holding
-        it resumes it; one that is not is skipped, without a call. Read in the transaction
-        that would mark it running."""
+        """Whether the run is still wanted as its turn comes, user-started or automatic, or
+        as the wait holding an automatic one resumes it; one that is not is skipped, without
+        a call. Read in the transaction that would mark it running."""
         ...
 
     async def gather(self, session: AsyncSession, run: R) -> I | Refusal:
@@ -452,10 +452,8 @@ async def _start[R: LlmRun, I, T](
         if run is None:
             return None
         posting = await task.posting(session, run)
-        if run.automatic and (
-            (posting is not None and posting.closed_at is not None)
-            or not await task.still_wanted(session, run)
-        ):
+        closed = run.automatic and posting is not None and posting.closed_at is not None
+        if closed or not await task.still_wanted(session, run):
             _skip(run)
             return None
         # Only automatic work counts toward a First Run

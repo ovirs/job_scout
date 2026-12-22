@@ -258,13 +258,18 @@ async def queue_work(
 
 
 async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluation) -> bool:
-    """Whether an automatic extraction or Evaluation of a Pipeline posting is still wanted
-    as its turn comes: only while it is for the posting's current text (once the text
+    """Whether an extraction or Evaluation of a Pipeline posting is still wanted as its turn
+    comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
-    that text screened in, and the user has not acted on it."""
+    that text screened in, and the user has not acted on it. A user-started one is, unless
+    it is for a version of the text that is no longer current: one asked for with the rest
+    (see `applications.rerun_unacted`) is for the text that screened in then, and one tried
+    again after an attempt read the text, for that text."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
         return True  # a Manual Entry's
+    if not run.automatic:
+        return run.content_version is None or _reads_its_text(run, posting)
     if not _reads_its_text(run, posting):
         return False
     if posting.screened_in is not True or posting.screened_content_hash != posting.content_hash:
