@@ -396,6 +396,33 @@ async def test_user_started_work_goes_ahead_of_automatic_extraction_and_evaluati
     ]
 
 
+async def test_an_evaluation_the_user_asks_for_meanwhile_is_the_only_one(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm, settings: Settings
+) -> None:
+    """While the posting is extracted, the user pastes a Clipping, and while that is read,
+    asks for the posting's Evaluation: the look that follows the extraction queues none."""
+
+    async def while_extracting(_: str) -> None:
+        response = await api.post("/api/clippings", json={"pasted_text": PASTED_TEXT})
+        assert response.status_code == 201
+
+    async def while_reading_the_clipping(_: str) -> None:
+        response = await api.post(
+            f"/api/job-postings/{(await posting(api, 'p1'))['id']}/evaluations"
+        )
+        assert response.status_code == 202, response.text
+
+    fake_llm.pipeline_extraction.while_answering(while_extracting)
+    fake_llm.manual_entry_extraction.while_answering(while_reading_the_clipping)
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert [call["automatic"] for call in calls(settings, "evaluation")] == [False]
+    [run] = await evaluations(api, (await posting(api, "p1"))["id"])
+    assert run["status"] == "done"
+
+
 async def test_an_evaluation_whose_posting_closed_before_it_started_is_skipped(
     api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
 ) -> None:
@@ -771,6 +798,26 @@ async def test_work_held_across_edits_back_to_its_text_gives_way_to_fresh_work_i
     found = await posting(api, "p1")
     assert found["evaluation"]["outdated"] is False
     assert await listed(api, "inbox") == [DATA]
+
+
+async def test_an_edit_back_to_a_screened_text_after_a_failed_screening_is_screened_again(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    """Its first text screens in; the Screening of its edit fails; once edited back, it is
+    screened again, and now screens out: nothing more runs."""
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    fake_llm.decisions.respond_with(Failure("rejected", "Unknown model"))
+    await ingested(api, pulled("p1", description="Build pipelines, remotely."))
+    await run_queued_tasks()
+    fake_llm.decisions.decide_with(screen_out(DATA))
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert len(fake_llm.decisions.calls) == 3
+    assert (await posting(api, "p1"))["screened_in"] is False
+    assert len(fake_llm.pipeline_extraction.calls) == len(fake_llm.evaluation.calls) == 1
 
 
 # What an edit leaves

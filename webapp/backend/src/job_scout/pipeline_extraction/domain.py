@@ -36,7 +36,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import procrastinate
-from sqlalchemy import ColumnElement, and_, exists, func, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -85,8 +85,14 @@ def _for_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> Colu
 
 def _under_way(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
     """Whether a run for the posting's current text is under way: queued, running or held by
-    a wait. One for an earlier version is skipped as its turn comes, if not already ended."""
-    return exists().where(_for_its_text(run_type), run_type.status.in_(llm_runs.UNDER_WAY))
+    a wait. A user-started one counts whatever text it was queued for, since it reads the
+    posting as it starts; an automatic one for an earlier version is skipped as its turn
+    comes, if not already ended."""
+    return exists().where(
+        run_type.job_posting_id == JobPosting.id,
+        run_type.status.in_(llm_runs.UNDER_WAY),
+        or_(~run_type.automatic, _for_its_text(run_type)),
+    )
 
 
 def _read_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
