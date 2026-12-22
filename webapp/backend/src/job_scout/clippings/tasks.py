@@ -23,6 +23,9 @@ class ClippingExtraction:
     async def posting(self, session: AsyncSession, run: Clipping) -> JobPosting | None:
         return None  # a Clipping is not a Job Posting yet
 
+    async def still_wanted(self, session: AsyncSession, run: Clipping) -> bool:
+        return True
+
     async def gather(self, session: AsyncSession, run: Clipping) -> str | Refusal:
         return run.pasted_text
 

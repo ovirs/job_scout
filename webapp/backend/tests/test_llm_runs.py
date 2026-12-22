@@ -62,6 +62,9 @@ class ExampleTask:
     async def posting(self, session: AsyncSession, run: ExampleRun) -> JobPosting | None:
         return None
 
+    async def still_wanted(self, session: AsyncSession, run: ExampleRun) -> bool:
+        return True
+
     async def gather(self, session: AsyncSession, run: ExampleRun) -> str | llm_runs.Refusal:
         if run.subject == "broken":
             raise RuntimeError("a bug in gathering")

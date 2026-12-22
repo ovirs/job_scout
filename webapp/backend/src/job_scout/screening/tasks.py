@@ -43,6 +43,9 @@ class ScreeningTask:
     async def posting(self, session: AsyncSession, run: ScreeningRun) -> JobPosting | None:
         return await session.get_one(JobPosting, run.job_posting_id)
 
+    async def still_wanted(self, session: AsyncSession, run: ScreeningRun) -> bool:
+        return True  # what it screens is read as it starts
+
     async def gather(self, session: AsyncSession, run: ScreeningRun) -> Inputs | Refusal:
         return await screening.gather(session, run)
 

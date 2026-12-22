@@ -24,6 +24,9 @@ class SearchWordsWriting:
     ) -> JobPosting | None:
         return None
 
+    async def still_wanted(self, session: AsyncSession, run: LocationSearchWordsRun) -> bool:
+        return True
+
     async def gather(self, session: AsyncSession, run: LocationSearchWordsRun) -> str | Refusal:
         refusal = await screening_rules.search_words_wanted(session, run)
         return run.location if refusal is None else refusal

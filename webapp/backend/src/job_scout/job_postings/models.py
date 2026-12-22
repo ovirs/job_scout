@@ -47,6 +47,9 @@ class JobPosting(Base):
     url: Mapped[str | None]  # a reference, never fetched
     pasted_text: Mapped[str | None]  # a Manual Entry's whole Clipping, kept next to it
     content_hash: Mapped[str]
+    # When the content hash last changed: work done on the text before then is not the
+    # current text's, even if the text is the same again. Null for a posting older than it
+    content_changed_at: Mapped[datetime | None]
     # When the ATS says it was published, unlike `created_at`, when Job Scout first saw it
     ats_published_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

@@ -105,13 +105,16 @@ def reopen(posting: JobPosting) -> None:
 def set_text(
     posting: JobPosting, *, title: str, location_text: str | None, description: str
 ) -> None:
-    """Set the posting's text, recomputing the content hash. A stored posting's text
-    changes only through its update path, `applications.update_text`, which calls this
-    and applies the re-evaluation rule, or through `store_pulled`."""
+    """Set the posting's text, recomputing the content hash, and when it last changed. A
+    stored posting's text changes only through its update path, `applications.update_text`,
+    which calls this and applies the re-evaluation rule, or through `store_pulled`."""
     posting.title = title
     posting.location_text = location_text
     posting.description = description
-    posting.content_hash = _content_hash(title, location_text, description)
+    content_hash = _content_hash(title, location_text, description)
+    if content_hash != posting.content_hash:
+        posting.content_hash = content_hash
+        posting.content_changed_at = datetime.now(UTC)
 
 
 def _content_hash(title: str, location_text: str | None, description: str) -> str:

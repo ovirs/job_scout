@@ -31,6 +31,7 @@ from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import ListedModel, ModelChoice
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.owners import LOCAL_USER_ID
+from job_scout.pipeline_extraction.tasks import WORKER_EVALUATION
 from job_scout.runtime import LLM_TASKS, Runtime, open_runtime
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -973,7 +974,7 @@ async def test_work_that_started_before_the_wait_was_placed_never_sees_it_lifted
     ids = await board(api, posting=NEWEST)
     await queue_automatic(runtime, ids["posting"])
     fake_llm.evaluation.respond_with(RATE_LIMITED)  # each retry would call the Provider again
-    gather = EVALUATION.gather
+    gather = WORKER_EVALUATION.gather
     looks: list[asyncio.Task[None]] = []
     placed: list[int] = []
 
@@ -996,7 +997,7 @@ async def test_work_that_started_before_the_wait_was_placed_never_sees_it_lifted
             await asyncio.sleep(0.2)  # the look waits for this run's lock
         return await gather(session, run)
 
-    monkeypatch.setattr(EVALUATION, "gather", gather_while_another_worker_is_refused)
+    monkeypatch.setattr(WORKER_EVALUATION, "gather", gather_while_another_worker_is_refused)
 
     await run_queued_tasks()
     await looks[0]

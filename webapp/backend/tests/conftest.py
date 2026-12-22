@@ -172,7 +172,10 @@ def fake_llm() -> FakeLlm:
 
 @pytest.fixture
 def run_queued_tasks(
-    settings: Settings, fake_llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    fake_llm: FakeLlm,
+    fake_lister: FakeModelLister,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[[], Awaitable[None]]:
     """Run every queued task to completion, retries included, then return. The worker's
     periodic tasks are not queued, which would otherwise come at each new minute; a test
@@ -184,7 +187,7 @@ def run_queued_tasks(
     monkeypatch.setattr(PeriodicDeferrer, "worker", no_periodic_tasks)
 
     async def run() -> None:
-        await worker.run(settings, connect=fake_llm.connect, wait=False)
+        await worker.run(settings, connect=fake_llm.connect, lister=fake_lister, wait=False)
 
     return run
 

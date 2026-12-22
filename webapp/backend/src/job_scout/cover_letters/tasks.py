@@ -28,6 +28,9 @@ class CoverLetterGenerationTask:
     async def posting(self, session: AsyncSession, run: CoverLetterGeneration) -> JobPosting | None:
         return (await session.get_one(Application, run.application_id)).job_posting
 
+    async def still_wanted(self, session: AsyncSession, run: CoverLetterGeneration) -> bool:
+        return True
+
     async def gather(self, session: AsyncSession, run: CoverLetterGeneration) -> Inputs | Refusal:
         locked = await _locked(session, run)
         if locked is not None:

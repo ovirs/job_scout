@@ -1,4 +1,5 @@
-"""Pipeline Extraction: each extraction run of a Pipeline posting that screened in
+"""Pipeline Extraction: each extraction run of a Pipeline posting that screened in, and when
+each posting's content hash last changed
 
 Revision ID: 0031
 Revises: 0030
@@ -54,7 +55,12 @@ def upgrade() -> None:
             [column],
             unique=False,
         )
+    op.add_column(
+        "job_postings",
+        sa.Column("content_changed_at", sa.DateTime(timezone=True), nullable=True),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("job_postings", "content_changed_at")
     op.drop_table("pipeline_extractions")

@@ -8,6 +8,7 @@ its Envelope, which the ATS gave, nor the lines its description runs between.
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout import queue
+from job_scout.evaluations.tasks import EvaluationTask
 from job_scout.job_postings.extraction import ExtractedFields
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Llm, Outcome, Step
@@ -28,6 +29,9 @@ class PipelineExtractionTask:
     async def posting(self, session: AsyncSession, run: PipelineExtraction) -> JobPosting | None:
         return await session.get_one(JobPosting, run.job_posting_id)
 
+    async def still_wanted(self, session: AsyncSession, run: PipelineExtraction) -> bool:
+        return await pipeline_extraction.still_wanted(session, run)
+
     async def gather(self, session: AsyncSession, run: PipelineExtraction) -> PostingText | Refusal:
         return await pipeline_extraction.gather(session, run)
 
@@ -46,3 +50,8 @@ class PipelineExtractionTask:
 
 
 PIPELINE_EXTRACTION = PipelineExtractionTask()
+
+# The Evaluation task as the worker runs it: an automatic Evaluation of a Pipeline posting is
+# skipped once the posting no longer wants it. Queueing an Evaluation, anywhere, needs no
+# more than `evaluations.tasks.EVALUATION`, which shares its table.
+WORKER_EVALUATION = EvaluationTask(wanted=pipeline_extraction.still_wanted)

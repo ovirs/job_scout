@@ -13,7 +13,8 @@ the result. This module owns the rest:
 - the order: user-started runs start before every automatic one waiting, and automatic
   ones start with the newest published posting;
 - skipping: an automatic run is skipped, not failed, when its posting closed before it
-  started, or when the user starts a run of the same thing while it waits;
+  started, when its task no longer wants it as its turn comes (the posting changed, say),
+  or when the user starts a run of the same thing while it waits;
 - the status, from queued to running to done, failed or skipped, and its timestamps;
 - attempts: a failed call, or an unexpected error, is retried on the queue, the run queued
   again until then, and only the last attempt's failure is stored; a call the Provider
@@ -145,6 +146,12 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
     async def posting(self, session: AsyncSession, run: R) -> JobPosting | None:
         """The Job Posting the run is about, if any: an automatic run waits its turn by when
         the posting was published, and is skipped once it closes."""
+        ...
+
+    async def still_wanted(self, session: AsyncSession, run: R) -> bool:
+        """Whether an automatic run is still wanted as its turn comes, or as the wait holding
+        it resumes it; one that is not is skipped, without a call. Read in the transaction
+        that would mark it running."""
         ...
 
     async def gather(self, session: AsyncSession, run: R) -> I | Refusal:
@@ -445,7 +452,10 @@ async def _start[R: LlmRun, I, T](
         if run is None:
             return None
         posting = await task.posting(session, run)
-        if run.automatic and posting is not None and posting.closed_at is not None:
+        if run.automatic and (
+            (posting is not None and posting.closed_at is not None)
+            or not await task.still_wanted(session, run)
+        ):
             _skip(run)
             return None
         # Only automatic work counts toward a First Run
@@ -830,7 +840,7 @@ async def _held_in_order(
     """The runs the locked wait holds, locked, in the order they start: the newest published
     posting first; and with `queued_too`, the automatic work on the wait's Provider still
     waiting its turn on the queue as well, which the wait would hold as it starts. One whose
-    posting closed meanwhile is skipped, and left out."""
+    posting closed meanwhile, or that its task no longer wants, is skipped, and left out."""
     tasks = {task.run_type: task for task in every}
     found: list[_Held] = []
     for run_type, task in tasks.items():
@@ -850,7 +860,8 @@ async def _held_in_order(
         )
         for run in runs:
             posting = await task.posting(session, run)
-            if posting is not None and posting.closed_at is not None:
+            closed = posting is not None and posting.closed_at is not None
+            if closed or not await task.still_wanted(session, run):
                 _skip(run)
                 continue
             found.append(

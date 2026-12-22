@@ -21,8 +21,9 @@ from test_watchlist import WAVE_1, watched
 from job_scout.config import Settings
 from job_scout.job_postings.extraction import ExtractedFields, SalaryRange
 from job_scout.llm.decisions import DecisionRequest
-from job_scout.llm.fake import NO_FACTS, FakeLlm
+from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, NO_FACTS, FakeLlm
 from job_scout.llm.interface import Failure
+from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.prompts import MANUAL_ENTRY_EXTRACTION, PIPELINE_EXTRACTION
 
 RunTasks = Callable[[], Awaitable[None]]
@@ -107,6 +108,21 @@ def calls(settings: Settings, step: str) -> list[dict[str, Any]]:
         return conn.execute(
             "SELECT * FROM llm_calls WHERE step = %s ORDER BY id", (step,)
         ).fetchall()
+
+
+def extraction_runs(settings: Settings, posting_id: int) -> list[tuple[str, str | None]]:
+    """The status and failure of every Pipeline Extraction of the posting, in order."""
+    with psycopg.connect(settings.database_url) as conn:
+        return conn.execute(
+            "SELECT status, failure_kind FROM pipeline_extractions"
+            " WHERE job_posting_id = %s ORDER BY id",
+            (posting_id,),
+        ).fetchall()
+
+
+async def try_again(api: httpx.AsyncClient) -> None:
+    [wait] = (await api.get("/api/waits")).json()
+    assert (await api.post(f"/api/waits/{wait['id']}/try-again")).status_code == 200
 
 
 def screen_out(*titles: str) -> Callable[[DecisionRequest], Any]:
@@ -430,12 +446,7 @@ async def test_an_extraction_whose_posting_closed_before_it_started_is_skipped(
     assert old["closed_at"] is not None
     assert len(fake_llm.pipeline_extraction.calls) == 1  # only the new one's
     assert (old["extracted_fields"], old["evaluation_status"]) == (None, None)
-    with psycopg.connect(settings.database_url) as conn:
-        found = conn.execute(
-            "SELECT status, failure_kind FROM pipeline_extractions WHERE job_posting_id = %s",
-            (old["id"],),
-        ).fetchall()
-    assert found == [("skipped", None)]
+    assert extraction_runs(settings, old["id"]) == [("skipped", None)]
 
 
 # Edits and reopening
@@ -558,3 +569,152 @@ async def test_a_reopened_posting_whose_text_is_unchanged_keeps_its_extraction_a
     assert ExtractedFields.model_validate(found["extracted_fields"]) == FACTS
     assert found["evaluation"]["outdated"] is False
     assert await listed(api, "inbox") == [DATA]
+
+
+async def test_an_evaluation_whose_posting_the_user_acted_on_while_it_waited_is_skipped(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    """The old posting's Evaluation is queued, then waits behind a newer posting's work,
+    during which the user triages the old one."""
+    newer_arrived = False
+
+    async def while_extracting(posting_text: str) -> None:
+        nonlocal newer_arrived
+        if not newer_arrived:
+            newer_arrived = True
+            await ingested(api, pulled("new", ats_published_at=NEWEST), ats_board="globex")
+
+    async def while_evaluating(prompt: Any) -> None:
+        await triage(api, (await posting(api, "old"))["id"], "maybe")
+
+    fake_llm.pipeline_extraction.while_answering(while_extracting)
+    fake_llm.evaluation.while_answering(while_evaluating)
+
+    await ingested(api, pulled("old", ats_published_at=OLD))
+    await run_queued_tasks()
+
+    old = await posting(api, "old")
+    assert len(fake_llm.evaluation.calls) == 1  # only the new one's
+    [run] = await evaluations(api, old["id"])
+    assert (run["status"], run["failure"]) == ("skipped", None)
+
+
+# Work that waits while the posting changes
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+@pytest.mark.parametrize("change", ["screens out", "acted on"])
+async def test_waiting_work_no_longer_wanted_is_skipped_when_work_resumes(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    step: str,
+    change: str,
+) -> None:
+    if step == "extraction":
+        fake_llm.pipeline_extraction.respond_with(NO_CREDIT, FACTS)
+    else:
+        fake_llm.evaluation.respond_with(NO_CREDIT, NO_DEAL_BREAKERS_JUDGED)
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    if change == "screens out":
+        fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
+        await ingested(api, pulled("p1", title="Pastry Chef"))
+        await run_queued_tasks()
+        assert (await posting(api, "p1"))["screened_in"] is False
+    else:
+        await triage(api, posting_id, "maybe")
+
+    await try_again(api)
+    await run_queued_tasks()
+
+    # Never called again: neither on the old text nor on the new one
+    assert len(fake_llm.pipeline_extraction.calls) == 1
+    assert len(fake_llm.evaluation.calls) == int(step == "evaluation")
+    found = await posting(api, "p1")
+    if step == "extraction":
+        assert extraction_runs(settings, posting_id) == [("skipped", None)]
+        assert (found["extracted_fields"], found["evaluation_status"]) == (None, None)
+    else:
+        [run] = await evaluations(api, posting_id)
+        assert (run["status"], run["failure"]) == ("skipped", None)
+    assert found["evaluation"] is None
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+async def test_work_held_by_a_wait_never_keeps_a_newer_postings_work_off_the_queue(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    """However few runs a look queues, the old posting's, held, leaves room for the new one's,
+    which is tried first."""
+    monkeypatch.setattr(pipeline_extraction, "QUEUED_PER_LOOK", 1)
+    if step == "extraction":
+        fake_llm.pipeline_extraction.respond_with(NO_CREDIT, FACTS)
+    else:
+        fake_llm.evaluation.respond_with(NO_CREDIT, NO_DEAL_BREAKERS_JUDGED)
+    await ingested(api, pulled("old", title="Data Engineer I", ats_published_at=OLD))
+    await run_queued_tasks()
+    await ingested(
+        api, pulled("new", title="Data Engineer II", ats_published_at=NEWEST), ats_board="globex"
+    )
+    await run_queued_tasks()
+    [wait] = (await api.get("/api/waits")).json()
+    assert wait["waiting_postings"] == 2
+
+    await try_again(api)
+    await run_queued_tasks()
+
+    if step == "extraction":
+        assert extracted(fake_llm) == ["Data Engineer I", "Data Engineer II", "Data Engineer I"]
+        assert evaluated(fake_llm) == ["Data Engineer II", "Data Engineer I"]
+    else:
+        assert extracted(fake_llm) == ["Data Engineer I", "Data Engineer II"]
+        assert evaluated(fake_llm) == ["Data Engineer I", "Data Engineer II", "Data Engineer I"]
+    assert await listed(api, "inbox") == ["Data Engineer II", "Data Engineer I"]
+
+
+# What an edit leaves
+
+
+async def test_an_edit_back_to_an_earlier_text_extracts_and_evaluates_it_again(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    fake_llm.pipeline_extraction.respond_with(FACTS)  # remote
+    fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    await ingested(api, pulled("p1", title="Pastry Chef"))
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["workplace_type"] is None  # the ATS gave none
+
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert len(fake_llm.decisions.calls) == 3
+    assert extracted(fake_llm) == evaluated(fake_llm) == [DATA, DATA]
+    found = await posting(api, "p1")
+    assert found["workplace_type"] == "remote"
+    assert found["evaluation"]["outdated"] is False
+    assert [run["status"] for run in await evaluations(api, found["id"])] == ["done", "done"]
+
+
+async def test_a_failed_extraction_of_a_changed_text_leaves_none_of_the_earlier_facts(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    fake_llm.pipeline_extraction.respond_with(FACTS)
+    await ingested(api, pulled("p1", description="Build pipelines. $150k-$180k."))
+    await run_queued_tasks()
+    fake_llm.pipeline_extraction.respond_with(Failure("malformed", "Not the step's shape"))
+
+    await ingested(api, pulled("p1", description="Build pipelines."))
+    await run_queued_tasks()
+
+    found = await posting(api, "p1")
+    assert found["extracted_fields"] is None
+    assert found["evaluation"]["outdated"] is False  # evaluated all the same
