@@ -324,6 +324,16 @@ async def test_a_description_becomes_plain_text_with_its_headings_paragraphs_and
             "<head><meta charset='utf-8'><title>Acme</title><h1>Data Engineer</h1>",
             "Data Engineer",
         ),
+        ("<html><head><title>Acme</title>Build pipelines.</html>", "Build pipelines."),
+        (
+            "<html><head><title>Acme</title>Visa sponsorship unavailable.<p>Apply now</p></html>",
+            "Visa sponsorship unavailable.\n\nApply now",
+        ),
+        (
+            "<html><head><title>Acme</title><template><p>Hidden text</p></template></head>"
+            "<body><p>Build pipelines.</p></body></html>",
+            "Build pipelines.",
+        ),
         (
             "<p>We build <noscript><p>Enable JS</p></noscript> great tools.</p>",
             "We build great tools.",
@@ -343,6 +353,9 @@ async def test_a_description_becomes_plain_text_with_its_headings_paragraphs_and
         "broken",
         "head-left-open-before-body",
         "head-left-open",
+        "head-left-open-before-text",
+        "head-left-open-before-text-and-a-block",
+        "block-in-a-template-in-the-head",
         "tags-in-noscript",
         "items-in-noscript",
         "pre-in-template",

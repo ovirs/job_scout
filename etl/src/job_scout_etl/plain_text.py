@@ -154,6 +154,8 @@ class _Text(HTMLParser):
                 self._pre = max(0, self._pre - 1)
 
     def handle_data(self, data: str) -> None:
+        if self._hidden[-1:] == ["head"] and data.strip():
+            self._hidden.pop()  # text ends a head left open, as a browser reads it
         if self._hidden:
             return
         if not self._pre:
@@ -166,10 +168,11 @@ class _Text(HTMLParser):
             self._line.append(line)
 
     def _end_head_before(self, tag: str) -> None:
-        """A head left open ends where an element that is not a head's begins, with whatever
-        was left open inside it."""
-        if "head" in self._hidden and tag not in _IN_HEAD:
-            del self._hidden[self._hidden.index("head") :]
+        """A head left open ends where an element that is not a head's begins directly in it.
+        Inside a head's own element (its title, a template) a tag is that element's, and the
+        head stays."""
+        if self._hidden[-1:] == ["head"] and tag not in _IN_HEAD:
+            self._hidden.pop()
 
     def text(self) -> str:
         self._end_block()
