@@ -413,6 +413,25 @@ async def test_screening_rules_with_no_title_or_location_screen_nothing(
     assert (status["has_rules"], status["waiting"]) == (False, 1)
 
 
+async def test_a_run_refused_while_the_rules_were_unusable_is_screened_once_they_are_again(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    await ingested(api, pulled("p1"))
+    await screen_now(settings)  # queued, not yet run
+    await saved(api, [title(DATA)], [])  # no Acceptable Location: nothing to screen by
+    await run_queued_tasks()
+    assert fake_decisions.calls == []
+
+    await rules(api)  # the same rules as before
+    await run_queued_tasks()
+
+    assert len(fake_decisions.calls) == 1
+    assert (await board_postings(api))["p1"]["screened_in"] is True
+
+
 # Without a Google key
 
 
@@ -557,23 +576,23 @@ async def test_screening_waits_while_google_refuses_calls_for_the_account(
     assert {each["screened_in"] for each in (await board_postings(api)).values()} == {None}
 
 
-async def test_screening_runs_behind_user_started_work_the_newest_published_first(
-    api: httpx.AsyncClient, settings: Settings, fake_decisions: FakeDecisions
+async def test_screening_runs_the_newest_published_posting_first(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
 ) -> None:
     await ingested(
         api,
         pulled("old", title="Old", ats_published_at="2026-10-01T00:00:00Z"),
-        pulled("new", title="New", ats_published_at="2026-12-01T00:00:00Z"),
+        pulled("newest", title="Newest", ats_published_at="2026-12-01T00:00:00Z"),
+        pulled("new", title="New", ats_published_at="2026-11-01T00:00:00Z"),
     )
-    await screen_now(settings)
+    await run_queued_tasks()
 
-    with psycopg.connect(settings.database_url) as conn:
-        priorities = conn.execute(
-            "SELECT priority FROM procrastinate_jobs WHERE task_name = 'screen_job_posting'"
-            " ORDER BY priority DESC"
-        ).fetchall()
-    # Automatic: behind every user-started run, at priority 0; the newest published first
-    assert len(priorities) == 2 and all(priority < 0 for (priority,) in priorities)
+    # As automatic work: behind the user's own, as `test_run_order` shows of every such run
+    assert [json.loads(call.input)["title"] for call in fake_decisions.calls] == [
+        "Newest",
+        "New",
+        "Old",
+    ]
 
 
 async def screen_now(settings: Settings) -> None:

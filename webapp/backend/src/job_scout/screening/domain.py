@@ -30,7 +30,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 
 import procrastinate
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
 from job_scout.job_postings.models import JobPosting
-from job_scout.llm.interface import ModelChoice
+from job_scout.llm.interface import FailureKind, ModelChoice
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import (
@@ -58,9 +58,14 @@ from job_scout.settings.models import ProviderKey
 # in the minute until the next look
 QUEUED_AT_MOST = 200
 
-# A run whose call failed for no reason of its own (Google's servers, a timeout) after every
-# retry is tried again once this long has passed
+# A run whose call failed for no reason of its own (Google's servers, a timeout, its rate
+# limit) after every retry is tried again once this long has passed
 RETRY_ERRORS_AFTER = timedelta(hours=1)
+
+# The ways a Decisions call fails; a run failed for another reason (`missing_input`,
+# `locked`, `stuck`) never reached Google
+CALL_FAILURES: tuple[FailureKind, ...] = get_args(FailureKind)
+PASSING_FAILURES: tuple[FailureKind, ...] = ("error", "rate_limited")
 
 # How often the worker looks for postings to screen
 LOOK_CRON = "* * * * *"
@@ -152,18 +157,20 @@ def _run_under_way() -> ColumnElement[bool]:
 
 
 def _failed_the_same_way(now: datetime, found: Basis) -> ColumnElement[bool]:
-    """A run of the posting failed on what it would be screened with now, since the key was
-    saved; one that failed for no reason of its own only within the hour."""
+    """A run of the posting whose Decisions call failed on what it would be screened with
+    now, since the key was saved; one that failed for no reason of its own only within the
+    hour. A run failed before its call (its rules unusable at the time, say, or its worker
+    gone) never counts: nothing was asked."""
     return exists().where(
         ScreeningRun.job_posting_id == JobPosting.id,
         ScreeningRun.status == "failed",
-        ScreeningRun.failure_kind != "stuck",
+        ScreeningRun.failure_kind.in_(CALL_FAILURES),
         ScreeningRun.content_hash == JobPosting.content_hash,
         ScreeningRun.rules_hash == found.rules_hash,
         ScreeningRun.requested_model == found.model,
         ScreeningRun.finished_at > found.key_saved_at,
         or_(
-            ScreeningRun.failure_kind != "error",
+            ScreeningRun.failure_kind.notin_(PASSING_FAILURES),
             ScreeningRun.finished_at > now - RETRY_ERRORS_AFTER,
         ),
     )

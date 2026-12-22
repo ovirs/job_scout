@@ -3,9 +3,10 @@ through the `google-genai` SDK's `client.aio.decisions.create`, with a run's mod
 owner's key.
 
 The worker paces its calls itself (see `Pacer`), so that a first run of tens of thousands
-of postings stays within the free tier's limits, and holds every call back for a while once
-Google puts one off for its rate limit. A call put off all the same is reported as
-`rate_limited`, which the run's queue retries. Tested against canned HTTP answers.
+of postings stays within the free tier's limits, and makes none for a while once Google puts
+one off for its rate limit. A call put off, by Google or by the pacing, is reported as
+`rate_limited`, which the run's queue retries later, so that no call waits long in one of the
+worker's slots. Tested against canned HTTP answers.
 """
 
 import asyncio
@@ -43,6 +44,11 @@ TOKENS_PER_MINUTE = 45_000
 # by the minute
 BACK_OFF_SECONDS = 60.0
 
+# The longest a call waits for its turn while holding one of the worker's slots. A call that
+# would wait longer gives its slot up, reported as put off for the rate limit, for the run's
+# queue to retry later: Screening must never keep the user's own work from a slot.
+LONGEST_TURN_WAIT_SECONDS = 10.0
+
 # What Google answers when it refuses every call because of the key or the project's billing,
 # as for the Gemini API (see `gemini_adapter`)
 ACCOUNT_REFUSALS = frozenset({400, 401, 403})
@@ -51,10 +57,16 @@ RATE_LIMITED = 429
 TRANSIENT = frozenset({408})
 
 
+class NotYourTurn(Exception):
+    """The call's turn would come too late to wait for it."""
+
+
 class Pacer:
     """Keeps one worker's Decisions calls within the free tier: one at a time, each spaced
     from the last by the tokens it used, and none for `BACK_OFF_SECONDS` after Google puts
-    one off for its rate limit. One per worker process, shared by every call it makes."""
+    one off for its rate limit. A call whose turn is further off than
+    `LONGEST_TURN_WAIT_SECONDS` is not made (`NotYourTurn`), so that the calls waiting never
+    take every slot of the worker. One per worker process, shared by every call it makes."""
 
     def __init__(
         self,
@@ -71,9 +83,18 @@ class Pacer:
 
     @asynccontextmanager
     async def turn(self) -> AsyncIterator["Turn"]:
-        """Wait for this call's turn, holding it until the call is done."""
-        async with self._the_lock():
+        """Wait for this call's turn, holding it until the call is done; or raise
+        `NotYourTurn` when it is too far off."""
+        lock = self._the_lock()
+        try:
+            async with asyncio.timeout(LONGEST_TURN_WAIT_SECONDS):
+                await lock.acquire()
+        except TimeoutError:
+            raise NotYourTurn from None
+        try:
             wait = self._ready_at - self._clock()
+            if wait > LONGEST_TURN_WAIT_SECONDS:
+                raise NotYourTurn
             if wait > 0:
                 await self._sleep(wait)
             turn = Turn()
@@ -81,6 +102,8 @@ class Pacer:
                 yield turn
             finally:
                 self._ready_at = self._clock() + turn.spacing()
+        finally:
+            lock.release()
 
     def _the_lock(self) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
@@ -121,23 +144,41 @@ async def decide(
         httpx_async_client=http,
         retry_options=types.HttpRetryOptions(attempts=1),  # the first try only
     )
-    async with pacer.turn() as turn:
-        try:
-            # A client per call, closed after it: the worker connects afresh on every attempt
-            async with genai.Client(api_key=api_key, http_options=options).aio as client:
-                response = await client.decisions.create(
-                    model=choice.model,
-                    input=request.input,
-                    questions=_questions(request.questions),
-                    api_version=API_VERSION,
-                )
-        except _interactions.APIStatusError as error:
-            turn.rate_limited = error.status_code == RATE_LIMITED
-            return _outcome(choice, _failure(error))
-        except _interactions.APIConnectionError as error:
-            return _outcome(choice, Failure("error", f"The Decisions API call failed: {error!r}"))
-        usage = _usage(response.usage)
-        turn.tokens = usage.input_tokens + usage.cache_read_tokens
+    try:
+        async with pacer.turn() as turn:
+            return await _call(choice, api_key, request, options, turn)
+    except NotYourTurn:
+        reason = "The worker held the call back to keep within Google's rate limit"
+        return _outcome(choice, Failure("rate_limited", reason))
+
+
+async def _call(
+    choice: ModelChoice,
+    api_key: str,
+    request: DecisionRequest,
+    options: types.HttpOptions,
+    turn: "Turn",
+) -> Outcome[Answers]:
+    """Make the call in its turn, telling the turn what the call did."""
+    try:
+        # A client per call, closed after it: the worker connects afresh on every attempt
+        async with genai.Client(api_key=api_key, http_options=options).aio as client:
+            response = await client.decisions.create(
+                model=choice.model,
+                input=request.input,
+                questions=_questions(request.questions),
+                api_version=API_VERSION,
+            )
+    except _interactions.APIStatusError as error:
+        turn.rate_limited = error.status_code == RATE_LIMITED
+        return _outcome(choice, _failure(error))
+    except _interactions.APIResponseValidationError as error:
+        reason = f"Google's answer was not of the Decisions API's shape: {error.message}"
+        return _outcome(choice, Failure("malformed", reason))
+    except _interactions.APIError as error:  # no connection, a timeout, or anything else
+        return _outcome(choice, Failure("error", f"The Decisions API call failed: {error!r}"))
+    usage = _usage(response.usage)
+    turn.tokens = usage.input_tokens + usage.cache_read_tokens
     return _outcome(choice, _answers(response, request), usage)
 
 

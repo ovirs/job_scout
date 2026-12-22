@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react'
 import {
   getCurrentScreeningRulesOptions,
   getCurrentScreeningRulesQueryKey,
+  getScreeningQueryKey,
   saveScreeningRulesMutation,
   writeSearchWordsAgainMutation,
 } from './api/@tanstack/react-query.gen'
@@ -104,6 +105,8 @@ export function ScreeningRulesPage() {
     ...saveScreeningRulesMutation(),
     onSuccess: (rules) => {
       queryClient.setQueryData(getCurrentScreeningRulesQueryKey(), rules)
+      // Usable rules let Screening run, and new ones put postings back to be screened
+      void queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() })
       setDraft(null)
     },
   })

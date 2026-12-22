@@ -2,6 +2,7 @@
 `google-genai` SDK reads: what it asks for, how each answer or failure becomes an outcome,
 and how the worker paces its calls. No real key is used."""
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -239,6 +240,25 @@ async def test_a_connection_that_fails_is_an_error() -> None:
     assert outcome.result.kind == "error"
 
 
+async def test_an_answer_that_is_not_json_is_a_failure_not_an_exception() -> None:
+    def gateway(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200, text="<html>Bad gateway</html>", headers={"content-type": "text/html"}
+        )
+
+    llm = GeminiLlm(
+        CHOICE,
+        "a-key",
+        uuid.uuid4(),
+        http=httpx2.AsyncClient(transport=httpx2.MockTransport(gateway)),
+        pacer=a_pacer(),
+    )
+    outcome = await llm.decide(REQUEST)
+
+    assert isinstance(outcome.result, Failure)
+    assert outcome.result.kind in ("malformed", "error")
+
+
 # Pacing
 
 
@@ -267,14 +287,45 @@ async def test_calls_are_spaced_by_the_tokens_each_used_within_the_tokens_a_minu
     assert clock.slept == [round(520 * 60 / gemini_decisions.TOKENS_PER_MINUTE, 3)]
 
 
-async def test_once_google_puts_a_call_off_for_its_rate_limit_every_call_waits_a_minute() -> None:
+async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waits_for_it() -> None:
     clock = Clock()
     pacer = a_pacer(clock)
     google = Google((429, error(429, "RESOURCE_EXHAUSTED", "Quota exceeded.")), (200, answer()))
 
     first = await decide(google, pacer)
-    second = await decide(google, pacer)
+    held_back = await decide(google, pacer)
 
     assert first.result.kind == "rate_limited"
-    assert clock.slept == [BACK_OFF_SECONDS]
-    assert second.result["title"] == NoulAnswer(noul=0.93)
+    # Held back without a call, its worker slot given up rather than held for a minute
+    assert held_back.result.kind == "rate_limited"
+    assert held_back.usage is None
+    assert len(google.requests) == 1
+    assert clock.slept == []
+
+    clock.now += BACK_OFF_SECONDS
+    after = await decide(google, pacer)
+
+    assert after.result["title"] == NoulAnswer(noul=0.93)
+
+
+async def test_a_call_kept_waiting_by_one_under_way_gives_up_its_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_decisions, "LONGEST_TURN_WAIT_SECONDS", 0.05)
+    pacer = a_pacer()
+    released = asyncio.Event()
+
+    async def slow(request: httpx2.Request) -> httpx2.Response:
+        await released.wait()
+        return httpx2.Response(200, json=answer())
+
+    under_way = asyncio.create_task(decide(slow, pacer))  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+
+    waiting = await decide(Google((200, answer())), pacer)
+    released.set()
+
+    assert waiting.result == Failure(
+        "rate_limited", "The worker held the call back to keep within Google's rate limit"
+    )
+    assert (await under_way).result["title"] == NoulAnswer(noul=0.93)
