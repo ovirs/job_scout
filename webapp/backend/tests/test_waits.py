@@ -5,7 +5,7 @@ through every waiting run resumes in order. User-started work is always tried.
 Nothing queues automatic Evaluations yet, so these tests queue them directly."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +21,7 @@ from test_evaluations import write_career_profile
 from test_run_order import NEWER, NEWEST, OLD, board, evaluate, evaluated, queue_automatic, statuses
 from test_watchlist import WAVE_1, watched
 
-from job_scout import queue
+from job_scout import queue, worker
 from job_scout.config import Settings
 from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.tasks import EVALUATION
@@ -81,6 +81,12 @@ def looks_queued(settings: Settings) -> int:
     return count
 
 
+def wait_ids(settings: Settings) -> list[int]:
+    """The waits in place, as the database has them, whether shown or not."""
+    with psycopg.connect(settings.database_url) as conn:
+        return [wait_id for (wait_id,) in conn.execute("SELECT id FROM waits ORDER BY id")]
+
+
 def tries_come_due(settings: Settings) -> None:
     """Bring every wait's next try forward to now, as if its time had come, but tell no
     worker: only the look every minute finds it."""
@@ -95,7 +101,9 @@ async def fifteen_minutes_pass(settings: Settings, runtime: Runtime) -> None:
     await waits.try_soon(runtime.task_queue)
 
 
-def the_look_every_minute(runtime: Runtime, fake_llm: FakeLlm) -> Callable[[], Awaitable[None]]:
+def the_look_every_minute(
+    runtime: Runtime, fake_llm: FakeLlm
+) -> Callable[[], Coroutine[Any, Any, None]]:
     """The worker's look for tries due, every minute, without a worker: what it queues still
     has to run."""
     context: Any = SimpleNamespace(
@@ -586,14 +594,14 @@ async def test_a_try_due_while_the_wait_holds_nothing_yet_takes_work_still_on_th
     assert await waiting(api) == []
 
 
-async def test_a_wait_that_holds_nothing_is_lifted_at_its_next_try(
+async def test_a_try_that_finds_nothing_to_call_leaves_the_wait_in_place_unshown(
     api: httpx.AsyncClient,
     runtime: Runtime,
     fake_llm: FakeLlm,
     run_queued_tasks: RunTasks,
     settings: Settings,
 ) -> None:
-    ids = await board(api, by_the_user=NEWEST)
+    ids = await board(api, by_the_user=NEWEST, automatic=OLD)
     fake_llm.evaluation.respond_with(NO_CREDIT)
     await evaluate(api, ids["by_the_user"])
     await run_queued_tasks()
@@ -603,8 +611,49 @@ async def test_a_wait_that_holds_nothing_is_lifted_at_its_next_try(
     await fifteen_minutes_pass(settings, runtime)
     await run_queued_tasks()
 
+    # Still in place, for the work to come, but with nothing to tell until it comes
+    assert wait_ids(settings) == [wait["id"]]
     assert await waiting(api) == []
     assert evaluated(fake_llm) == ["by_the_user"]
+
+    await queue_automatic(runtime, ids["automatic"])
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["by_the_user"]  # held, not called
+    [shown] = await waiting(api)
+    assert (shown["id"], shown["waiting_postings"]) == (wait["id"], 1)
+
+
+async def test_work_queued_after_a_try_found_nothing_waits_for_the_next_try(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await board(api, by_the_user=NEWEST, newer=NEWER, old=OLD, oldest="2026-09-01T09:30:00Z")
+    fake_llm.evaluation.respond_with(NO_CREDIT)
+    await evaluate(api, ids["by_the_user"])
+    await run_queued_tasks()
+    await fifteen_minutes_pass(settings, runtime)
+    await run_queued_tasks()  # the try found nothing to call
+    fake_llm.evaluation.respond_with(RATE_LIMITED)  # the Provider still puts every call off
+    four_at_once = settings.model_copy(update={"worker_concurrency": 4})
+
+    await queue_automatic(runtime, ids["newer"], ids["old"], ids["oldest"])
+    await worker.run(four_at_once, connect=fake_llm.connect, wait=False)
+
+    assert evaluated(fake_llm) == ["by_the_user"]  # every one held, none called
+    [wait] = await waiting(api)
+    assert wait["waiting_postings"] == 3
+
+    await the_look_every_minute(runtime, fake_llm)()
+    await worker.run(four_at_once, connect=fake_llm.connect, wait=False)
+
+    assert evaluated(fake_llm) == ["by_the_user", "newer"]  # one call tried, put off once
+    assert [await statuses(api, ids[title]) for title in ("newer", "old", "oldest")] == [
+        ["waiting"]
+    ] * 3
 
 
 async def test_a_waiting_posting_that_closed_is_skipped_when_work_resumes(
@@ -836,7 +885,7 @@ async def test_a_call_falling_back_to_the_queue_during_a_try_keeps_the_wait_in_p
     await queue_automatic(runtime, ids["posting"])
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
     held_in_order = llm_runs._held_in_order
-    after_the_look: list[list[dict[str, Any]]] = []
+    after_the_look: list[list[int]] = []
 
     async def then_back_to_the_queue(*args: Any, **kwargs: Any) -> Any:
         found = await held_in_order(*args, **kwargs)
@@ -861,7 +910,7 @@ async def test_a_call_falling_back_to_the_queue_during_a_try_keeps_the_wait_in_p
         monkeypatch.setattr(llm_runs, "_held_in_order", then_back_to_the_queue)
         await the_look_every_minute(runtime, fake_llm)()
         monkeypatch.setattr(llm_runs, "_held_in_order", held_in_order)
-        after_the_look.append(await waiting(api))
+        after_the_look.append(wait_ids(settings))
         with psycopg.connect(settings.database_url) as conn:  # the call goes on, as it was
             conn.execute("UPDATE evaluations SET status = 'running' WHERE status = 'queued'")
 
@@ -869,12 +918,55 @@ async def test_a_call_falling_back_to_the_queue_during_a_try_keeps_the_wait_in_p
 
     await run_queued_tasks()
 
-    # The look saw the call under way, and lifted nothing; it was the only call made
-    [[wait]] = after_the_look
-    assert (wait["reason"], wait["provider"]) == ("account", "anthropic")
+    # The look lifted nothing; it was the only call made
+    [placed] = after_the_look
     assert evaluated(fake_llm) == ["posting"]
-    [still] = await waiting(api)
-    assert still["id"] == wait["id"]
+    assert wait_ids(settings) == placed
+
+
+async def test_work_that_started_before_the_wait_was_placed_never_sees_it_lifted_by_a_try(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await board(api, posting=NEWEST)
+    await queue_automatic(runtime, ids["posting"])
+    fake_llm.evaluation.respond_with(RATE_LIMITED)  # each retry would call the Provider again
+    gather = EVALUATION.gather
+    looks: list[asyncio.Task[None]] = []
+    placed: list[int] = []
+
+    async def gather_while_another_worker_is_refused(session: Any, run: Any) -> Any:
+        if not looks:
+            # This start found no wait; another worker's call is refused now, placing one,
+            # and a try comes due before this start commits the run as calling
+            async with runtime.sessions() as other:
+                wait, _ = await waits.account_refused(
+                    other,
+                    owner_id=LOCAL_USER_ID,
+                    provider="anthropic",
+                    detail=NO_CREDIT.reason,
+                    now=datetime.now(UTC),
+                )
+                placed.append(wait.id)
+                await other.commit()
+            tries_come_due(settings)
+            looks.append(asyncio.create_task(the_look_every_minute(runtime, fake_llm)()))
+            await asyncio.sleep(0.2)  # the look waits for this run's lock
+        return await gather(session, run)
+
+    monkeypatch.setattr(EVALUATION, "gather", gather_while_another_worker_is_refused)
+
+    await run_queued_tasks()
+    await looks[0]
+
+    # The look lifted nothing: once put off, the run's retry is held, not called again
+    assert evaluated(fake_llm) == ["posting"]
+    assert wait_ids(settings) == placed
+    assert await statuses(api, ids["posting"]) == ["waiting"]
 
 
 # Other reasons to wait

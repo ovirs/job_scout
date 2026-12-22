@@ -585,7 +585,8 @@ export const getLlmUsage = <ThrowOnError extends boolean = false>(options?: Opti
  * List Waits
  *
  * Why automatic work waits, the oldest reason first, each with how many postings it
- * holds: work the user starts goes ahead all the same. Empty while nothing waits.
+ * holds: work the user starts goes ahead all the same. Empty while nothing waits, and
+ * without a Provider's refusal whose try found nothing to call.
  */
 export const listWaits = <ThrowOnError extends boolean = false>(options?: Options<ListWaitsData, ThrowOnError>): RequestResult<ListWaitsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListWaitsResponses, unknown, ThrowOnError>({ url: '/api/waits', ...options });
 

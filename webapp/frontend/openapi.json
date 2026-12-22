@@ -2321,7 +2321,7 @@
     "/api/waits": {
       "get": {
         "summary": "List Waits",
-        "description": "Why automatic work waits, the oldest reason first, each with how many postings it\nholds: work the user starts goes ahead all the same. Empty while nothing waits.",
+        "description": "Why automatic work waits, the oldest reason first, each with how many postings it\nholds: work the user starts goes ahead all the same. Empty while nothing waits, and\nwithout a Provider's refusal whose try found nothing to call.",
         "operationId": "list_waits",
         "responses": {
           "200": {

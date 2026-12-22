@@ -1,6 +1,7 @@
 """Why automatic work waits, for the banner: each wait, with how many postings it holds."""
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -25,11 +26,10 @@ LlmTasks = Annotated[Sequence[llm_runs.AnyTask], Depends(get_llm_tasks)]
 @router.get("/waits")
 async def list_waits(session: Session, tasks: LlmTasks, owner: Owner) -> list[WaitRead]:
     """Why automatic work waits, the oldest reason first, each with how many postings it
-    holds: work the user starts goes ahead all the same. Empty while nothing waits."""
-    return [
-        WaitRead.of(wait, await llm_runs.held(session, tasks, wait))
-        for wait in await waits.listed(session, owner_id=owner)
-    ]
+    holds: work the user starts goes ahead all the same. Empty while nothing waits, and
+    without a Provider's refusal whose try found nothing to call."""
+    shown = await llm_runs.shown(session, tasks, owner_id=owner, now=datetime.now(UTC))
+    return [WaitRead.of(wait, count) for wait, count in shown]
 
 
 @router.post("/waits/{wait_id}/try-again")

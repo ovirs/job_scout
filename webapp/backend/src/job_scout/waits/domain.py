@@ -9,7 +9,8 @@ every retry) places a wait on the Provider. One call it covers is tried once its
 due: `TRY_EVERY` after the last one, or at once when the user saves a key for the Provider
 or asks to try again. The worker looks for tries due every minute, so a try is never lost.
 The wait is lifted as soon as a call to the Provider that was sent after its latest refusal
-goes through, whoever made it, or at a try once it covers nothing, held or on the queue.
+goes through, whoever made it, and only then: a try that finds nothing to call leaves it in
+place, for the work to come.
 The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted by what
 keeps those limits.
 """
@@ -124,6 +125,11 @@ def lifted_by(wait: Wait, called_at: datetime) -> bool:
     """Whether a call sent then that went through lifts the wait: only one sent after the
     Provider last refused, which a slower call sent before cannot speak for."""
     return wait.reason == "account" and (wait.refused_at is None or wait.refused_at < called_at)
+
+
+def due_by(wait: Wait, now: datetime) -> bool:
+    """Whether the wait on an account refusal has its try due by then."""
+    return wait.reason == "account" and wait.next_try_at is not None and wait.next_try_at <= now
 
 
 def _is_due() -> ColumnElement[bool]:

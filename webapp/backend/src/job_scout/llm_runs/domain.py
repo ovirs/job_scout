@@ -26,10 +26,10 @@ the result. This module owns the rest:
   places the wait all the same. Once the wait's try is due (every `TRY_EVERY`, or at once
   when asked), one run it covers, held or still waiting its turn, the newest published, is
   queued as the call tried, which is never retried for a rate limit; the wait is lifted
-  once a call to the Provider sent after its latest refusal goes through, and the runs it
-  held are queued again in order. A run tried or queued again is
-  put on the queue before the commit that queues it, so a queue failing for a moment leaves
-  it held, never failed nor queued with no task;
+  once a call to the Provider sent after its latest refusal goes through, and only then,
+  and the runs it held are queued again in order. A run tried or queued again is put on the
+  queue before the commit that queues it, so a queue failing for a moment leaves it held,
+  never failed nor queued with no task;
 - refusals: the task may refuse a run before the call (an input is missing) or after it
   (its target no longer takes the result), failing it without a retry;
 - the Provider: every attempt calls the run's model choice with the run owner's key for
@@ -616,10 +616,12 @@ async def _try(
     the newest published of those it holds and of the automatic work it covers still waiting
     its turn on the queue, which it would hold as it starts; one of those is taken off its
     task, which then finds it queued again since, and does nothing. While the call tried
-    last is under way, and not stuck, the try stays due, for once that call is refused. A
-    wait that covers nothing is lifted, unless automatic work on its Provider that started
-    before it was placed is still calling it: the try then stays due, for once that call
-    is answered.
+    last is under way, and not stuck, the try stays due, for once that call is refused.
+
+    A wait that covers nothing stays in place, its try due, for the next look to try what
+    has come by then: a try never lifts a wait. Only `_lift` does, once a call sent after
+    the Provider's latest refusal went through, since finding nothing to try says nothing
+    of whether the Provider takes calls again.
 
     The run is put on the queue before the commit that queues it, so that it is never left
     queued with no task. Its task, if it starts before the commit, waits for the wait's
@@ -629,10 +631,6 @@ async def _try(
         wait = await waits.locked_if_due(session, wait_id)
         if wait is None or await _trying(session, every, wait):
             return
-        # Read before the work on the queue: while the wait is locked, no run on the queue
-        # starts (`_start` takes its lock first), but one calling may fall back to the queue
-        # for a retry, so it is seen either calling here or on the queue below
-        started_before = await _started_before(session, every, wait)
         covered = await _held_in_order(session, every, wait, queued_too=True)
         if covered:
             run = covered[0].run
@@ -641,8 +639,6 @@ async def _try(
             run.wait_id = wait.id
             wait.next_try_at = run.queued_at + waits.TRY_EVERY
             await _enqueue(task_queue, run, TRY_PRIORITY)
-        elif not started_before:
-            await _release(session, every, wait)
         await session.commit()
 
 
@@ -660,6 +656,20 @@ async def held(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> i
     return total
 
 
+async def shown(
+    session: AsyncSession, every: Sequence[AnyTask], *, owner_id: uuid.UUID, now: datetime
+) -> list[tuple[Wait, int]]:
+    """The owner's waits to show, the oldest first, each with how many postings it holds.
+    A wait on an account refusal whose try is due and that holds nothing is left out: it
+    stays in place, for the work to come, but has nothing to tell until that comes, and may
+    well never have, the Provider taking calls again by then."""
+    listed = [
+        (wait, await held(session, every, wait))
+        for wait in await waits.listed(session, owner_id=owner_id)
+    ]
+    return [(wait, count) for wait, count in listed if count or not waits.due_by(wait, now)]
+
+
 async def _lift(
     sessions: async_sessionmaker[AsyncSession],
     task_queue: procrastinate.App,
@@ -669,9 +679,10 @@ async def _lift(
 ) -> None:
     """The attempt's call, sent then, went through: lift the wait on the Provider's refusal
     of the owner's account, if one is in place and refused only before the call was sent,
-    and queue the runs it held again, in order. Each is put on the queue before the commit
-    that queues it (see `_try`); when that fails, the wait stays, and unless the Provider
-    refused again meanwhile, its try is due at once, and the call tried then lifts it."""
+    and queue the runs it held again, in order. The only place a wait on an account refusal
+    is lifted. Each is put on the queue before the commit that queues it (see `_try`); when
+    that fails, the wait stays, and unless the Provider refused again meanwhile, its try is
+    due at once, and the call tried then lifts it."""
     owner_id, provider = attempt.call.owner_id, attempt.choice.provider
     wait_id = None
     try:
@@ -697,8 +708,8 @@ async def _lift(
 
 async def _release(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> list[_Held]:
     """Delete the locked wait, queuing again the runs it held, and freeing the call tried
-    for it; returns those queued again, for the caller to put on the queue before it
-    commits (see `_try`)."""
+    for it: for `_lift` alone, once a call went through. Returns those queued again, for
+    the caller to put on the queue before it commits (see `_try`)."""
     resumed = await _held_in_order(session, every, wait)
     for each in resumed:
         each.run.status = "queued"
@@ -764,25 +775,6 @@ async def _trying(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -
     for run_type in _run_types(every):
         runs = await session.scalars(
             select(run_type).where(run_type.wait_id == wait.id, run_type.status.in_(ON_THE_QUEUE))
-        )
-        for run in runs:
-            if not await stuck(session, run):
-                return True
-    return False
-
-
-async def _started_before(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> bool:
-    """Whether automatic work on the wait's Provider that started before it was placed is
-    still calling it, and not stuck."""
-    for run_type in _run_types(every):
-        runs = await session.scalars(
-            select(run_type).where(
-                run_type.owner_id == wait.owner_id,
-                run_type.automatic,
-                run_type.requested_provider == wait.provider,
-                run_type.wait_id.is_(None),
-                run_type.status == "running",
-            )
         )
         for run in runs:
             if not await stuck(session, run):

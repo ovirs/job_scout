@@ -1170,7 +1170,8 @@ export const listWaitsQueryKey = (options?: Options<ListWaitsData>) => createQue
  * List Waits
  *
  * Why automatic work waits, the oldest reason first, each with how many postings it
- * holds: work the user starts goes ahead all the same. Empty while nothing waits.
+ * holds: work the user starts goes ahead all the same. Empty while nothing waits, and
+ * without a Provider's refusal whose try found nothing to call.
  */
 export const listWaitsOptions = (options?: Options<ListWaitsData>) => queryOptions<ListWaitsResponse, DefaultError, ListWaitsResponse, ReturnType<typeof listWaitsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
