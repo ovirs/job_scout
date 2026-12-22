@@ -1796,7 +1796,7 @@
     "/api/screening-rules/versions": {
       "post": {
         "summary": "Save Screening Rules",
-        "description": "Save the whole set as a new version. A Target Title or Acceptable Location keeps its\nid when given it, and one left out is removed; an id not in the current set is refused.\nThe LLM writes the search words of each location that is new or reworded and given none,\nin the background, with its step's default model; they are stored as a new version.",
+        "description": "Save the whole set as a new version. A Target Title or Acceptable Location keeps its\nid when given it, and one left out is removed; an id not in the current set is refused.\nThe LLM writes the search words of each location that is new or reworded and given none,\nin the background, with its step's default model; they are stored as a new version.\nEvery open Pipeline posting is screened again against the new version, in the\nbackground, unless the save changed nothing Screening reads.",
         "operationId": "save_screening_rules",
         "requestBody": {
           "content": {
@@ -1921,6 +1921,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening": {
+      "get": {
+        "summary": "Get Screening",
+        "description": "How Screening stands: the model it calls, whether it can run (it needs a Google key,\nand a Target Title and an Acceptable Location in the Screening Rules), and how many open\nPipeline postings wait to be screened. Without a Google key they are stored unscreened,\nwith no keyword rule in its place.",
+        "operationId": "get_screening",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRead"
                 }
               }
             }
@@ -2862,7 +2881,7 @@
     "/api/etl/boards/snapshots": {
       "post": {
         "summary": "Submit Board Snapshot",
-        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by\nits `pull_id`, changes nothing.",
+        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by its `pull_id`, changes nothing. The postings new or\nchanged are screened in the background, once there is a Google key and Screening Rules\nto screen against.",
         "operationId": "submit_board_snapshot",
         "requestBody": {
           "content": {
@@ -5318,6 +5337,36 @@
         ],
         "title": "FocusSave"
       },
+      "FocusScore": {
+        "properties": {
+          "centres_on": {
+            "type": "string",
+            "title": "Centres On"
+          },
+          "is_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Not"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "centres_on",
+          "is_not",
+          "score"
+        ],
+        "title": "FocusScore"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5446,6 +5495,49 @@
               }
             ]
           },
+          "screened_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screened In"
+          },
+          "screening_scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningScores"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched_target_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Target Title"
+          },
+          "screening_rules_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Rules Version Id"
+          },
           "evaluation_status": {
             "anyOf": [
               {
@@ -5522,6 +5614,10 @@
           "last_seen_at",
           "closed_at",
           "extracted_fields",
+          "screened_in",
+          "screening_scores",
+          "matched_target_title",
+          "screening_rules_version_id",
           "evaluation_status",
           "evaluation_failure",
           "evaluation",
@@ -6181,6 +6277,40 @@
         ],
         "title": "SalaryRange"
       },
+      "ScreeningRead": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "has_google_key": {
+            "type": "boolean",
+            "title": "Has Google Key"
+          },
+          "has_rules": {
+            "type": "boolean",
+            "title": "Has Rules"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "unscreened": {
+            "type": "integer",
+            "title": "Unscreened"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "has_google_key",
+          "has_rules",
+          "waiting",
+          "unscreened"
+        ],
+        "title": "ScreeningRead",
+        "description": "How Screening stands: the model it calls on Google's Gemini Decisions API, whether it\ncan run, and the unscreened backlog."
+      },
       "ScreeningRulesRead": {
         "properties": {
           "id": {
@@ -6244,6 +6374,53 @@
         "type": "object",
         "title": "ScreeningRulesSave",
         "description": "The whole set, as the new version holds it: a Target Title or Acceptable Location\nleft out is removed."
+      },
+      "ScreeningScores": {
+        "properties": {
+          "title": {
+            "type": "number",
+            "title": "Title"
+          },
+          "location": {
+            "type": "number",
+            "title": "Location"
+          },
+          "target_title": {
+            "type": "string",
+            "title": "Target Title"
+          },
+          "target_title_probabilities": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Target Title Probabilities"
+          },
+          "focuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FocusScore"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focuses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "location",
+          "target_title",
+          "target_title_probabilities",
+          "focuses"
+        ],
+        "title": "ScreeningScores",
+        "description": "Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is\nclipped or assumed to lie in a narrower range."
       },
       "SearchFailure": {
         "properties": {

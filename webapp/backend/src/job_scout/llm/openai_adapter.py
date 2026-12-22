@@ -21,6 +21,7 @@ from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
 from job_scout.llm import openai_client, openai_schema
+from job_scout.llm.decisions import DECISIONS_VERSION, Answers, DecisionRequest
 from job_scout.llm.interface import Failure, ModelChoice, Outcome, Step, Usage
 from job_scout.llm.openai_models import EFFORTS
 from job_scout.prompts import (
@@ -92,6 +93,17 @@ class OpenAiLlm:
             prompt=LOCATION_SEARCH_WORDS,
             parts=[location],
             schema=LocationSearchWords,
+        )
+
+    async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
+        # The Decisions API is Google's alone: Screening never connects here, as it calls
+        # Google; refused like a model OpenAI does not have
+        reason = "OpenAI has no Decisions API: Screening runs on Google's"
+        return Outcome(
+            result=Failure("rejected", reason),
+            provider="openai",
+            model=self._choice.model,
+            prompt_version=DECISIONS_VERSION,
         )
 
     async def _complete[T: BaseModel](

@@ -1,12 +1,22 @@
 """The fakes for tests: the LLM, with canned results or failures per step and a record of
-the inputs, and the model lister, with canned listings that can refuse a key."""
+the inputs; Google's Decisions API, with canned or computed answers; and the model lister,
+with canned listings that can refuse a key."""
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
+from job_scout.llm.decisions import (
+    DECISIONS_VERSION,
+    Answer,
+    Answers,
+    ChoiceAnswer,
+    ChoiceQuestion,
+    DecisionRequest,
+    NoulAnswer,
+)
 from job_scout.llm.interface import (
     Failure,
     KeyRefused,
@@ -77,6 +87,84 @@ class FakeStep[I, T]:
         )
 
 
+# The tokens each fake Decisions request reports using, unless a test sets its own
+A_DECISIONS_USAGE = Usage(
+    input_tokens=400, cache_read_tokens=0, cache_write_tokens=None, output_tokens=0
+)
+
+# What a yes-or-no question scores unless a test says otherwise: a clear yes
+CLEAR_YES = 0.9
+
+# What a test gives for a request: answers to some or all of its questions, the rest
+# answered as by default; or a failure
+type DecisionsResponse = Mapping[str, Answer] | Failure
+
+
+class FakeDecisions:
+    """Google's Decisions API in tests, whatever the model and key.
+
+    It answers each request with the responses given to `respond_with`, in order, repeating
+    the last one, or else with what the function given to `decide_with` makes of the
+    request; questions a response leaves out are answered as by default: every yes-or-no
+    question `CLEAR_YES`, every choice its first option. An exception given as a response is
+    raised, as an unexpected error would be. It records every request in `calls`, and
+    reports `usage` as the tokens used, except for a failure of a request that got no
+    answer (`UNANSWERED`).
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[DecisionRequest] = []
+        self.usage = A_DECISIONS_USAGE
+        self._responses: list[DecisionsResponse | Exception] = [{}]
+        self._decide: Callable[[DecisionRequest], DecisionsResponse] | None = None
+
+    def respond_with(self, *responses: DecisionsResponse | Exception) -> None:
+        self._responses = list(responses)
+        self._decide = None
+
+    def decide_with(self, decide: Callable[[DecisionRequest], DecisionsResponse]) -> None:
+        self._decide = decide
+
+    async def __call__(self, choice: ModelChoice, request: DecisionRequest) -> Outcome[Answers]:
+        self.calls.append(request)
+        if self._decide is not None:
+            response: DecisionsResponse | Exception = self._decide(request)
+        elif len(self._responses) > 1:
+            response = self._responses.pop(0)
+        else:
+            response = self._responses[0]
+        if isinstance(response, Exception):
+            raise response
+        result: Answers | Failure = (
+            response if isinstance(response, Failure) else _answered(request, response)
+        )
+        unanswered = isinstance(result, Failure) and result.kind in UNANSWERED
+        return Outcome(
+            result=result,
+            provider=choice.provider,
+            model=choice.model,
+            prompt_version=DECISIONS_VERSION,
+            usage=None if unanswered else self.usage,
+        )
+
+
+def _answered(request: DecisionRequest, given: Mapping[str, Answer]) -> Answers:
+    """An answer to every question of the request: the one given, else the default."""
+    answers: dict[str, Answer] = {}
+    for key, question in request.questions.items():
+        if key in given:
+            answers[key] = given[key]
+        elif isinstance(question, ChoiceQuestion):
+            first = next(iter(question.options))
+            answers[key] = ChoiceAnswer(
+                choice=first,
+                probabilities={option: float(option == first) for option in question.options},
+            )
+        else:
+            answers[key] = NoulAnswer(noul=CLEAR_YES)
+    return answers
+
+
 NOTHING_FOUND = ManualEntryExtraction(
     title=None,
     company=None,
@@ -112,7 +200,8 @@ REMOTE = LocationSearchWords(search_words=["remote"])
 
 
 class FakeLlm:
-    """The steps' canned answers, whatever the model choice and key.
+    """The steps' canned answers, whatever the model choice and key, and Google's Decisions
+    API as `decisions`.
 
     `connect` stands in for connecting to a Provider: it answers with these steps,
     reporting the choice's Provider and model as the real adapter would, and records
@@ -133,6 +222,7 @@ class FakeLlm:
         self.location_search_words = FakeStep[str, LocationSearchWords](
             default=REMOTE, prompt=LOCATION_SEARCH_WORDS
         )
+        self.decisions = FakeDecisions()
 
     def connect(self, choice: ModelChoice, api_key: str, owner_id: uuid.UUID) -> "FakeConnection":
         self.connections.append((choice, api_key))
@@ -157,6 +247,9 @@ class FakeConnection:
 
     async def write_location_search_words(self, location: str) -> Outcome[LocationSearchWords]:
         return await self._llm.location_search_words(self._choice, location)
+
+    async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
+        return await self._llm.decisions(self._choice, request)
 
 
 OPUS = ListedModel(

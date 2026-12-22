@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
+from job_scout import queue
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import domain as discovery
 from job_scout.etl_api import domain as etl_api
@@ -28,7 +29,7 @@ from job_scout.etl_api.schemas import (
     SnapshotIngested,
     SupportedAts,
 )
-from job_scout.routing import Owner, Session
+from job_scout.routing import Owner, Session, TaskQueue
 from job_scout.search_providers import domain as search_providers
 from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
@@ -103,7 +104,10 @@ def _snapshot_openapi() -> dict[str, Any]:
 
 @router.post("/boards/snapshots", openapi_extra=_snapshot_openapi())
 async def submit_board_snapshot(
-    snapshot: Annotated[BoardSnapshot, Depends(_board_snapshot)], session: Session, owner: Owner
+    snapshot: Annotated[BoardSnapshot, Depends(_board_snapshot)],
+    session: Session,
+    task_queue: TaskQueue,
+    owner: Owner,
 ) -> SnapshotIngested:
     """Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed
     (`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are
@@ -112,8 +116,9 @@ async def submit_board_snapshot(
     contain, except that a board with 5 or more open closes on an empty one only from the
     second pull's in a row. Records the pull as a success, which verifies the entry. 409 when
     the board is not an active Watchlist entry. A snapshot without descriptions is refused
-    (422) for now. A retry, known by
-    its `pull_id`, changes nothing."""
+    (422) for now. A retry, known by its `pull_id`, changes nothing. The postings new or
+    changed are screened in the background, once there is a Google key and Screening Rules
+    to screen against."""
     try:
         ingested = await etl_api.ingest_snapshot(
             session,
@@ -128,6 +133,7 @@ async def submit_board_snapshot(
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
     await session.commit()
+    await queue.screen_soon(task_queue)
     return SnapshotIngested.of(ingested)
 
 

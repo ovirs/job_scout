@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
+from job_scout import queue
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.schemas import LlmRunStart
 from job_scout.routing import Lister, Owner, Session, TaskQueue
@@ -25,7 +26,9 @@ async def save_screening_rules(
     """Save the whole set as a new version. A Target Title or Acceptable Location keeps its
     id when given it, and one left out is removed; an id not in the current set is refused.
     The LLM writes the search words of each location that is new or reworded and given none,
-    in the background, with its step's default model; they are stored as a new version."""
+    in the background, with its step's default model; they are stored as a new version.
+    Every open Pipeline posting is screened again against the new version, in the
+    background, unless the save changed nothing Screening reads."""
     try:
         saved = await screening_rules.save(
             session, owner_id=owner, titles=body.titles(), locations=body.locations()
@@ -33,6 +36,7 @@ async def save_screening_rules(
     except screening_rules.NotInRules as refusal:
         raise HTTPException(status_code=422, detail=str(refusal)) from None
     await llm_runs.commit_and_enqueue(session, task_queue, lister, SEARCH_WORDS, *saved.runs)
+    await queue.screen_soon(task_queue)
     return ScreeningRulesRead.of(await screening_rules.with_runs(session, saved.version))
 
 

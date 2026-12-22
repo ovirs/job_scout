@@ -62,9 +62,19 @@ class JobPosting(Base):
     ats_posting_id: Mapped[str | None]
     # As the ATS sent it. Large and only kept, so it is not loaded with the posting
     raw_ats_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
+    # A Pipeline posting's latest Screening (see `screening`), null until it is screened: its
+    # Screening Scores (a `ScreeningScores`), and the Target Title its title matched best
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Null for a Manual Entry, which skips Screening, and for a posting not screened yet
     screened_in: Mapped[bool | None]
+    matched_target_title: Mapped[str | None]
+    # The version of the Screening Rules that produced the scores, and what the Screening
+    # read: the posting's content hash then, and the hash of what it read of those rules
+    screening_rules_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("screening_rules_versions.id")
+    )
+    screened_content_hash: Mapped[str | None]
+    screened_rules_hash: Mapped[str | None]
     # Whether a Pipeline pulled it in the first pull of a company Discovery found during its
     # ATS's First Run: the automatic work on it belongs to that First Run
     in_first_run: Mapped[bool] = mapped_column(default=False, server_default=false())

@@ -18,7 +18,8 @@ the result. This module owns the rest:
 - attempts: a failed call, or an unexpected error, is retried on the queue, the run queued
   again until then, and only the last attempt's failure is stored; a call the Provider
   rejected as invalid, or refused because of the account, is not retried, since the same
-  request would be refused again;
+  request would be refused again; a call its adapter put off unmade, for its own pacing, is
+  no attempt: the run is queued again for later, in its place;
 - waiting (see `waits`): an automatic run that a wait covers is not called but waits, off the
   queue, held by that wait; one whose call the Provider refused because of the account, or
   put off for its rate limit past every retry, places a wait on the Provider and waits too.
@@ -37,7 +38,8 @@ the result. This module owns the rest:
   whose owner has no key is failed without a retry;
 - usage: every call a Provider answered is recorded with the tokens it used (see
   `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its
-  run stopped being under way;
+  run stopped being under way; an attempt that made several calls, such as Screening's
+  two Decisions requests, records each;
 - one policy for runs under way: a feature never starts a second run of the same thing
   while one is under way, unless that one is an automatic run still waiting, in the queue or
   held by a wait, which the user's replaces, or is stuck: its worker died, say. A run
@@ -64,6 +66,7 @@ from job_scout.config import Settings
 from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import (
+    STEPS,
     Connect,
     Failure,
     FailureKind,
@@ -77,6 +80,7 @@ from job_scout.llm.interface import (
 from job_scout.llm_runs.models import LlmRun, RunFailureKind
 from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import CallContext
+from job_scout.llm_usage.models import CallStep
 from job_scout.settings import domain as provider_settings
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -125,8 +129,9 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
         ...
 
     @property
-    def step(self) -> Step:
-        """The LLM step it calls, whose default model choice its runs take."""
+    def step(self) -> CallStep:
+        """The step it calls: an LLM step, whose default model choice its runs take unless
+        given one; or a Decisions step, whose runs are always queued with their choice."""
         ...
 
     async def posting(self, session: AsyncSession, run: R) -> JobPosting | None:
@@ -164,8 +169,9 @@ class LlmCallFailed(Exception):
 # Any task, whatever its run, inputs and result
 type AnyTask = LlmRunTask[Any, Any, Any]
 
-# A task body: the queue's context for it, and what `commit_and_enqueue` queued it with
-type TaskBody = Callable[[procrastinate.JobContext, int, str], Awaitable[None]]
+# A task body: the queue's context for it, and what `commit_and_enqueue` queued it with; a
+# run put off (see `_put_off`) is queued with the attempts it made before too
+type TaskBody = Callable[[procrastinate.JobContext, int, str, int], Awaitable[None]]
 
 # The try task's body: the queue's context for it, and the time it was queued for
 type TryBody = Callable[[procrastinate.JobContext, int], Awaitable[None]]
@@ -194,8 +200,11 @@ def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[
 
 
 def _task_body(task: AnyTask, every: Sequence[AnyTask]) -> TaskBody:
-    async def body(context: procrastinate.JobContext, run_id: int, queued_at: str) -> None:
-        await execute(context, task, run_id, datetime.fromisoformat(queued_at), every)
+    async def body(
+        context: procrastinate.JobContext, run_id: int, queued_at: str, earlier_attempts: int = 0
+    ) -> None:
+        queued = datetime.fromisoformat(queued_at)
+        await execute(context, task, run_id, queued, every, earlier_attempts=earlier_attempts)
 
     return body
 
@@ -228,6 +237,14 @@ async def commit_and_enqueue(
     for run in runs:
         if run.requested is None:
             await _choose_default(session, lister, task.step, run)
+    await commit_and_enqueue_chosen(session, task_queue, task, *runs)
+
+
+async def commit_and_enqueue_chosen(
+    session: AsyncSession, task_queue: procrastinate.App, task: AnyTask, *runs: LlmRun
+) -> None:
+    """`commit_and_enqueue`, for runs that have their model choice already, as a Decisions
+    step's always do: no default is taken, so no model lister is needed."""
     published = [await _published_at(session, task, run) for run in runs]
     await session.commit()
     in_order = sorted(
@@ -241,14 +258,23 @@ async def commit_and_enqueue(
     for run, published_at in in_order:
         if run.status != "queued":
             continue
-        priority = (
-            queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
-        )
-        await _defer(session, task_queue, run, priority)
+        await _defer(session, task_queue, run, _priority(run, published_at))
+
+
+def _priority(run: LlmRun, published_at: datetime | None) -> int:
+    """The run's place on the queue: an automatic one by its posting's published date,
+    behind every run the user started."""
+    return queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
 
 
 async def _defer(
-    session: AsyncSession, task_queue: procrastinate.App, run: LlmRun, priority: int
+    session: AsyncSession,
+    task_queue: procrastinate.App,
+    run: LlmRun,
+    priority: int,
+    *,
+    after_seconds: float | None = None,
+    earlier_attempts: int = 0,
 ) -> None:
     """Put a queued run, committed, on the queue at the priority; fail it with the reason
     when that fails, so the user can retry it rather than wait for it to count as stuck. Only
@@ -256,7 +282,13 @@ async def _defer(
     with a task of its own."""
     queued_at = run.queued_at
     try:
-        await _enqueue(task_queue, run, priority)
+        await _enqueue(
+            task_queue,
+            run,
+            priority,
+            after_seconds=after_seconds,
+            earlier_attempts=earlier_attempts,
+        )
     except Exception as error:
         logger.exception("Could not queue run %s of %s", run.id, run.task_name)
         await session.refresh(run, with_for_update=True)
@@ -286,22 +318,29 @@ async def choose(
     `settings.NoUsableChoice` when the one taken without it cannot; the caller then
     commits nothing.
     """
+    step = _llm_step(task.step)
+    if step is None:
+        raise provider_settings.NoUsableChoice("Only an LLM step's runs take a model choice")
     run.requested = await provider_settings.run_choice(
         session,
         lister,
         owner_id=run.owner_id,
-        step=task.step,
+        step=step,
         given=given,
         kept=run.requested,
     )
 
 
 async def _choose_default(
-    session: AsyncSession, lister: ModelLister, step: Step, run: LlmRun
+    session: AsyncSession, lister: ModelLister, step: CallStep, run: LlmRun
 ) -> None:
     """Store the step's default on the run as its choice; fail it, without a call, when the
-    default cannot be used."""
-    default = await provider_settings.default(session, lister, owner_id=run.owner_id, step=step)
+    default cannot be used, or the step is not an LLM step and so has none."""
+    llm_step = _llm_step(step)
+    if llm_step is None:
+        _refuse(run, Refusal("missing_input", "The run was queued with no model chosen"))
+        return
+    default = await provider_settings.default(session, lister, owner_id=run.owner_id, step=llm_step)
     run.requested = default.choice
     if default.problem is not None:
         _refuse(
@@ -314,12 +353,19 @@ async def _choose_default(
         )
 
 
+def _llm_step(step: CallStep) -> Step | None:
+    """The LLM step, if the step is one, which has a default model choice."""
+    return next((each for each in STEPS if each == step), None)
+
+
 async def execute[R: LlmRun, I, T](
     context: procrastinate.JobContext,
     task: LlmRunTask[R, I, T],
     run_id: int,
     queued_at: datetime,
     every: Sequence[AnyTask],
+    *,
+    earlier_attempts: int = 0,
 ) -> None:
     """One attempt of the run queued then: gather, call the LLM, record. A run no longer
     under way on the queue, done or failed or skipped or held or replaced as stuck, is left
@@ -332,7 +378,8 @@ async def execute[R: LlmRun, I, T](
     """
     sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
     connect: Connect = context.additional_context["connect"]
-    last_attempt = _is_last_attempt(context)
+    attempts = _attempts_made(context, earlier_attempts)
+    last_attempt = attempts >= ATTEMPTS - 1
     try:
         attempt = await _start(sessions, task, run_id, queued_at)
         if attempt is not None:
@@ -344,7 +391,7 @@ async def execute[R: LlmRun, I, T](
                 run_id,
                 queued_at,
                 attempt,
-                last_attempt,
+                attempts,
                 every,
             )
     except Exception as error:
@@ -445,10 +492,11 @@ async def _finish[R: LlmRun, I, T](
     run_id: int,
     queued_at: datetime,
     attempt: _Attempt[I],
-    last_attempt: bool,
+    attempts: int,
     every: Sequence[AnyTask],
 ) -> None:
-    """Call the LLM, record the call, and record what it answered on the run. Raises
+    """Call the LLM, record the call, and record what it answered on the run, `attempts`
+    attempts having been made before this one. Raises
     `LlmCallFailed` for a failure to retry. A refusal because of the account places the
     wait on the Provider, which holds the run if it is automatic; a call that went through
     lifts it."""
@@ -458,7 +506,10 @@ async def _finish[R: LlmRun, I, T](
     # Before anything else, in a transaction of its own, so that nothing undoes it
     await _record_call(sessions, attempt, outcome, called_at)
     result = outcome.result
-    if isinstance(result, Failure) and _retried(result, attempt, last_attempt):
+    if isinstance(result, Failure) and result.put_off_for is not None:
+        await _put_off(sessions, task_queue, task, run_id, queued_at, result.put_off_for, attempts)
+        return
+    if isinstance(result, Failure) and _retried(result, attempt, attempts >= ATTEMPTS - 1):
         raise LlmCallFailed(result.reason)
     refused = _refused_for_the_account(result)
     async with sessions.begin() as session:
@@ -479,6 +530,32 @@ async def _finish[R: LlmRun, I, T](
         await waits.try_soon(task_queue)  # asked for while this call was under way
     elif wait is None and _went_through(outcome):
         await _lift(sessions, task_queue, every, attempt, called_at)
+
+
+async def _put_off[R: LlmRun](
+    sessions: async_sessionmaker[AsyncSession],
+    task_queue: procrastinate.App,
+    task: LlmRunTask[R, Any, Any],
+    run_id: int,
+    queued_at: datetime,
+    seconds: float,
+    attempts: int,
+) -> None:
+    """Queue the run again, in its place, to start in `seconds`: its adapter put its call
+    off, unmade, so the attempt counts for nothing, and the `attempts` made before it still
+    count. Its task ends, freeing the worker's slot for other work meanwhile."""
+    async with sessions() as session:
+        run = await _locked_if_under_way(session, task, run_id, queued_at)
+        if run is None:
+            return
+        priority = _priority(run, await _published_at(session, task, run))
+        run.status = "queued"
+        run.queued_at = _now()
+        run.started_at = None
+        await session.commit()
+        await _defer(
+            session, task_queue, run, priority, after_seconds=seconds, earlier_attempts=attempts
+        )
 
 
 def _retried(failure: Failure, attempt: _Attempt[Any], last_attempt: bool) -> bool:
@@ -530,10 +607,11 @@ def _refused_for_the_account(result: object) -> Failure | None:
 
 
 def _went_through(outcome: Outcome[Any]) -> bool:
-    """Whether the Provider answered the call, so that its account takes calls."""
+    """Whether the Provider answered the call, or an earlier one of the attempt, so that its
+    account takes calls."""
     result = outcome.result
     answered = not isinstance(result, Failure) or result.kind in ANSWERED
-    return answered and outcome.usage is not None
+    return bool(outcome.earlier_calls) or (answered and outcome.usage is not None)
 
 
 async def _record_call(
@@ -542,21 +620,32 @@ async def _record_call(
     outcome: Outcome[Any],
     called_at: datetime,
 ) -> None:
-    """Record the attempt's call, if the Provider answered it: with no response, there is no
-    usage to record."""
-    if outcome.usage is None:
+    """Record the attempt's calls the Provider answered: each earlier one, which went
+    through, and the last, if it got a response; with none, there is no usage to record."""
+    if outcome.usage is None and not outcome.earlier_calls:
         return
     result = outcome.result
     async with sessions.begin() as session:
-        llm_usage.record(
-            session,
-            attempt.call,
-            choice=attempt.choice,
-            model=outcome.model,
-            called_at=called_at,
-            outcome=result.kind if isinstance(result, Failure) else "ok",
-            usage=outcome.usage,
-        )
+        for usage in outcome.earlier_calls:
+            llm_usage.record(
+                session,
+                attempt.call,
+                choice=attempt.choice,
+                model=outcome.model,
+                called_at=called_at,
+                outcome="ok",
+                usage=usage,
+            )
+        if outcome.usage is not None:
+            llm_usage.record(
+                session,
+                attempt.call,
+                choice=attempt.choice,
+                model=outcome.model,
+                called_at=called_at,
+                outcome=result.kind if isinstance(result, Failure) else "ok",
+                usage=outcome.usage,
+            )
 
 
 async def _api_key(session: AsyncSession, owner_id: uuid.UUID, provider: Provider) -> str | Refusal:
@@ -782,12 +871,22 @@ async def _trying(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -
     return False
 
 
-async def _enqueue(task_queue: procrastinate.App, run: LlmRun, priority: int) -> None:
+async def _enqueue(
+    task_queue: procrastinate.App,
+    run: LlmRun,
+    priority: int,
+    *,
+    after_seconds: float | None = None,
+    earlier_attempts: int = 0,
+) -> None:
     """Put the run, queued in the session but not yet committed, on the queue at the
-    priority. Raises when that fails, for the caller to roll back."""
-    await task_queue.configure_task(run.task_name, priority=priority).defer_async(
-        run_id=run.id, queued_at=run.queued_at.isoformat()
-    )
+    priority, to start no sooner than `after_seconds` from now if given, counting the
+    attempts it made on an earlier task. Raises when that fails, for the caller to roll
+    back."""
+    schedule_in = None if after_seconds is None else {"seconds": after_seconds}
+    deferrer = task_queue.configure_task(run.task_name, priority=priority, schedule_in=schedule_in)
+    earlier = {"earlier_attempts": earlier_attempts} if earlier_attempts else {}
+    await deferrer.defer_async(run_id=run.id, queued_at=run.queued_at.isoformat(), **earlier)
 
 
 def _run_types(every: Sequence[AnyTask]) -> list[type[LlmRun]]:
@@ -819,6 +918,15 @@ def _overdue(run: LlmRun) -> bool:
     ago."""
     since = (run.started_at if run.status == "running" else None) or run.queued_at
     return run.status in ON_THE_QUEUE and since < _now() - STUCK_AFTER
+
+
+async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:
+    """Fail the run if it is stuck, so that the work it was for can be queued again; whether
+    it was. One its worker is at, or that is not under way, is left as it is."""
+    if not under_way(run) or not await _take(session, run) or not await stuck(session, run):
+        return False
+    _fail(run, "stuck", "The run was stuck and was replaced by a new one")
+    return True
 
 
 async def clear_the_way(session: AsyncSession, runs: Sequence[LlmRun]) -> None:
@@ -911,9 +1019,11 @@ def _task_queue(context: procrastinate.JobContext) -> procrastinate.App:
     return context.app
 
 
-def _is_last_attempt(context: procrastinate.JobContext) -> bool:
+def _attempts_made(context: procrastinate.JobContext, earlier_attempts: int) -> int:
+    """The attempts the run made before this one: by this task (its job's attempts count its
+    earlier runs), and by those it was put off from."""
     assert context.job is not None
-    return context.job.attempts >= ATTEMPTS - 1  # attempts counts earlier runs
+    return earlier_attempts + context.job.attempts
 
 
 def _now() -> datetime:

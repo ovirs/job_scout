@@ -6,6 +6,8 @@ Each process builds its own task queue from its settings. The LLM runs register 
 tasks with `llm_runs.register`.
 """
 
+import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 import procrastinate
@@ -26,6 +28,13 @@ _PUBLISHED_FROM = datetime(2000, 1, 1, tzinfo=UTC)
 
 # A worker whose last heartbeat, sent every 10 seconds, is older than this has died
 _WORKER_DEAD_AFTER = timedelta(seconds=30)
+
+# The task that queues Screening for the open Pipeline postings that need it; what it does
+# is `screening`'s, which registers it to run every minute. Named here, so that what changes
+# what Screening needs (a Google key, say) can ask for it at once without depending on it.
+SCREENING_TASK = "queue_screening"
+
+logger = logging.getLogger(__name__)
 
 
 def build(settings: Settings) -> procrastinate.App:
@@ -75,3 +84,17 @@ async def holds(session: AsyncSession, task_name: str, run_id: int, queued_at: d
         },
     )
     return bool(found)
+
+
+async def screen_soon(task_queue: procrastinate.App) -> None:
+    """Look for postings to screen at once, ahead of automatic work, rather than at the next
+    minute. Only a convenience: when it cannot be queued, or one is queued already, the next
+    minute's look finds them all the same."""
+    try:
+        await task_queue.configure_task(
+            SCREENING_TASK, priority=USER_STARTED_PRIORITY, queueing_lock=SCREENING_TASK
+        ).defer_async(timestamp=int(time.time()))
+    except procrastinate.exceptions.AlreadyEnqueued:
+        pass
+    except Exception:
+        logger.exception("Could not queue a look for postings to screen; the next minute's will")

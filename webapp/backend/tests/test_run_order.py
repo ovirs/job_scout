@@ -170,7 +170,9 @@ async def test_of_runs_queued_together_the_users_reach_the_queue_first(
         )
 
     # An idle worker takes each as soon as it is there
-    tasks = await runtime.task_queue.job_manager.list_jobs_async(status="todo")
+    tasks = await runtime.task_queue.job_manager.list_jobs_async(
+        status="todo", task=Evaluation.task_name
+    )
     automatic, first, second = [run.id for run in runs]
     assert [task.task_kwargs["run_id"] for task in sorted(tasks, key=lambda t: t.id or 0)] == [
         first,

@@ -11,7 +11,7 @@ dependencies = [
     "alembic>=1.20.0",
     "anthropic>=2.22.0",
     "fastapi>=0.143.1",
-    "google-genai>=3.0.0",
+    "google-genai>=3.2.0",
     "httpx2>=2.0.0",
     "openai>=3.49.0",
     "procrastinate>=3.12.0",
@@ -77,11 +77,12 @@ exhaustive = true
 exhaustive_ignores = ["alembic", "llm"]
 layers = [
     # Wiring: builds the app and the worker, and hands in the LLM
-    "app : worker : openapi : runtime : tables : llm.providers : llm.anthropic_adapter : llm.openai_adapter : llm.gemini_adapter : llm.fake",
+    "app : worker : openapi : runtime : tables : llm.providers : llm.anthropic_adapter : llm.openai_adapter : llm.gemini_adapter : llm.gemini_decisions : llm.fake",
     # The ETL-facing HTTP contract coordinates the concepts the ETL feeds
     "posting_view | etl_api",
     "notes | cover_letters",
-    "clippings | applications",
+    # Screening runs on what the Screening Rules hold
+    "clippings | applications | screening",
     # Discovery files what Searches find into the Watchlist and Leads
     "triage | evaluations | screening_rules | discovery",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
@@ -90,7 +91,7 @@ layers = [
     "user_inputs | job_postings | settings | ats_registry | searches | llm_usage",
     # Why automatic work waits, which the LLM job run and saving a key act on
     "waits",
-    "queue : routing : fields : owners : llm.interface : prompts : migrations : db : config",
+    "queue : routing : fields : owners : llm.interface : llm.decisions : prompts : migrations : db : config",
 ]
 ignore_imports = [
     # A route may build its response from the posting view: no domain module imports a

@@ -11,6 +11,7 @@ import { PostingLists } from './PostingLists'
 import { ScreeningRulesPage } from './ScreeningRulesPage'
 import { SearchesPage } from './SearchesPage'
 import { SettingsPage, SetupScreen } from './SettingsPage'
+import { ScreeningBanner } from './ScreeningBanner'
 import { WaitBanner } from './WaitBanner'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
@@ -145,6 +146,7 @@ function Shell() {
       </header>
       <main className="content">
         <WaitBanner />
+        <ScreeningBanner />
         {/* Keyed so that moving between pages never carries one page's state into another */}
         <Fragment key={current.hash}>{current.page}</Fragment>
       </main>

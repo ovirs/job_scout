@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { age } from './age'
 import {
   getDiscoveryOptionsOptions,
   getDiscoveryOptionsQueryKey,
   getLlmUsageOptions,
+  getScreeningOptions,
+  getScreeningQueryKey,
   getSetupQueryKey,
   listWaitsQueryKey,
   hideModelMutation,
@@ -57,6 +59,7 @@ export function SettingsPage() {
       <DefaultsSection />
       <SearchProvidersSection />
       <DiscoverySection />
+      <ScreeningSection />
       <UsageSection />
     </section>
   )
@@ -73,6 +76,8 @@ function useKeyChanged() {
       queryClient.invalidateQueries({ queryKey: getSetupQueryKey() }),
       // Saving a key tries a Provider that refused calls at once
       queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
+      // A Google key lets Screening run
+      queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() }),
       modelsChanged(),
     ])
 }
@@ -143,7 +148,20 @@ function ProviderItem({ provider }: { provider: ProviderRead }) {
       saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
       removeKey={() => remove.mutateAsync({ path })}
       removing="If it is your only Provider, the app returns to the setup screen."
+      note={provider.provider === 'google' ? <GoogleScreeningNote /> : undefined}
     />
+  )
+}
+
+/** What Screening sends Google, beside the Google key's form. */
+function GoogleScreeningNote() {
+  return (
+    <p className="hint">
+      Screening runs on this key: it sends Google each pulled posting and your Screening Rules,
+      never your Career Profile, Preferences, Deal Breakers or Writing Guide. On Google's free
+      tier, Google may use what is sent to improve its products, and people may review it. See
+      Screening in the README.
+    </p>
   )
 }
 
@@ -155,12 +173,14 @@ function KeyItem({
   saveKey,
   removeKey,
   removing,
+  note,
 }: {
   name: string
   storedKey: ProviderKeyRead | null
   saveKey: (apiKey: string) => Promise<unknown>
   removeKey: () => Promise<unknown>
   removing: string
+  note?: ReactNode
 }) {
   const [replacing, setReplacing] = useState(false)
   const remove = useMutation({ mutationFn: removeKey })
@@ -179,6 +199,7 @@ function KeyItem({
       ) : (
         <span className="missing">No key</span>
       )}
+      {note}
       {storedKey && !replacing && (
         <div className="actions">
           <button type="button" onClick={() => setReplacing(true)}>
@@ -529,6 +550,47 @@ const STEP_NAMES: Record<CallStep, string> = {
   location_search_words: 'Location search words',
   screening: 'Screening',
   board_check: 'Board check',
+}
+
+/** Screening: the model it runs on, and the open postings waiting to be screened. */
+function ScreeningSection() {
+  const screening = useQuery(getScreeningOptions())
+
+  return (
+    <>
+      <h3>Screening</h3>
+      <p>
+        Every open posting pulled from a board is screened against your Screening Rules on
+        Google's Gemini Decisions API, with your Google key. Postings wait unscreened while there
+        is no Google key, and are screened again when your Screening Rules change.
+      </p>
+      {screening.isPending && <Loading />}
+      {screening.isError && <p role="alert">Could not load Screening.</p>}
+      {screening.data && (
+        <dl aria-label="Screening">
+          <dt>Model</dt>
+          <dd>
+            <code>{screening.data.model}</code>
+          </dd>
+          <dt>Waiting to be screened</dt>
+          <dd>
+            {screening.data.waiting}
+            {screening.data.unscreened > 0 &&
+              ` (${screening.data.unscreened} never screened yet)`}
+            {!screening.data.has_google_key && (
+              <span className="missing"> Add a Google key to screen them.</span>
+            )}
+            {screening.data.has_google_key && !screening.data.has_rules && (
+              <span className="missing">
+                {' '}
+                Name a Target Title and an Acceptable Location in your Screening Rules.
+              </span>
+            )}
+          </dd>
+        </dl>
+      )}
+    </>
+  )
 }
 
 function UsageSection() {
