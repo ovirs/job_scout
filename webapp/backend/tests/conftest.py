@@ -191,14 +191,15 @@ def run_queued_tasks(
 
 @pytest.fixture
 def queued_tasks(settings: Settings) -> Callable[[], Awaitable[list[str]]]:
-    """The names of the tasks waiting in the queue, but for the look for tries due, which the
-    worker queues every minute."""
+    """The names of the tasks waiting in the queue, but for the looks for tries due and for
+    postings to screen, which the worker queues every minute."""
 
     async def list_queued() -> list[str]:
         task_queue = queue.build(settings)
         async with task_queue.open_async():
             jobs = await task_queue.job_manager.list_jobs_async(status="todo")
-        return [job.task_name for job in jobs if job.task_name != waits.TRY_TASK]
+        looks = (waits.TRY_TASK, queue.SCREENING_TASK)
+        return [job.task_name for job in jobs if job.task_name not in looks]
 
     return list_queued
 

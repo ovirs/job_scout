@@ -75,3 +75,14 @@ class StepDefault(Base):
     provider: Mapped[Provider] = mapped_column(String)
     model_id: Mapped[str]
     effort: Mapped[str | None]
+
+
+class ScreeningModel(Base):
+    """The model Screening calls on Google's Gemini Decisions API, when the owner chose one;
+    without a row, the app's default."""
+
+    __tablename__ = "screening_models"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
+    model: Mapped[str]

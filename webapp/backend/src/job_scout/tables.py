@@ -18,6 +18,7 @@ from job_scout.leads import models as leads  # noqa: F401
 from job_scout.llm_usage import models as llm_usage  # noqa: F401
 from job_scout.notes import models as notes  # noqa: F401
 from job_scout.posting_view import models as posting_view  # noqa: F401
+from job_scout.screening import models as screening  # noqa: F401
 from job_scout.screening_rules import models as screening_rules  # noqa: F401
 from job_scout.search_providers import models as search_providers  # noqa: F401
 from job_scout.searches import models as searches  # noqa: F401

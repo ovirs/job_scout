@@ -30,6 +30,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout import queue
 from job_scout.llm.interface import (
     STEPS,
     KeyRefused,
@@ -44,6 +45,7 @@ from job_scout.settings.models import (
     ModelListing,
     ModelOptions,
     ProviderKey,
+    ScreeningModel,
     StepDefault,
 )
 from job_scout.waits import domain as waits
@@ -67,6 +69,13 @@ STEP_NAMES: dict[Step, str] = {
 RECOMMENDED: dict[Step, ModelChoice] = {
     "evaluation": ModelChoice(provider="anthropic", model="claude-sonnet-5-5", effort="medium"),
 }
+
+# The model Screening calls on Google's Gemini Decisions API, unless the owner chose another:
+# chosen over gemini-decision-1 on the same labelled postings (#108)
+SCREENING_MODEL = "gemini-decision-2"
+
+# The Provider Screening calls: the Decisions API is Google's
+SCREENING_PROVIDER: Provider = "google"
 
 # How long a Provider's listing of models is cached before it is fetched again
 LISTING_KEPT_FOR = timedelta(days=1)
@@ -152,9 +161,10 @@ async def save_key(
     """Save the owner's key for the Provider, replacing any earlier one, committed, once
     the Provider lists its models with it. A step with no default yet takes its
     recommended choice when that is now offered. While the Provider refuses calls because
-    of the account, one call is tried at once, with the new key. Raises `NotAvailable` for
-    a Provider with no adapter, and `Refused`, saving nothing, when the Provider refuses
-    the key."""
+    of the account, one call is tried at once, with the new key. Google's key lets
+    Screening run, so the postings waiting for it are looked for at once. Raises
+    `NotAvailable` for a Provider with no adapter, and `Refused`, saving nothing, when the
+    Provider refuses the key."""
     if provider not in lister.available:
         raise NotAvailable(f"{PROVIDER_NAMES[provider]} is not available yet")
     listing = await lister.list_models(provider, api_key)
@@ -173,6 +183,8 @@ async def save_key(
     await session.commit()
     if try_soon:
         await waits.try_soon(task_queue)
+    if provider == SCREENING_PROVIDER:
+        await queue.screen_soon(task_queue)
     return key
 
 
@@ -568,3 +580,11 @@ def masked(api_key: str) -> str:
     if len(api_key) < 12:
         return "…"
     return f"{api_key[:3]}…{api_key[-4:]}"
+
+
+async def screening_model(session: AsyncSession, *, owner_id: uuid.UUID) -> str:
+    """The model Screening calls: the owner's choice, else `SCREENING_MODEL`."""
+    chosen = await session.scalar(
+        select(ScreeningModel.model).where(ScreeningModel.owner_id == owner_id)
+    )
+    return chosen or SCREENING_MODEL

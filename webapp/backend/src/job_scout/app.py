@@ -23,6 +23,7 @@ from job_scout.llm_usage.routes import router as llm_usage
 from job_scout.notes.routes import router as notes
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import LLM_TASKS, open_runtime
+from job_scout.screening.routes import router as screening
 from job_scout.screening_rules.routes import router as screening_rules
 from job_scout.search_providers.routes import router as search_providers
 from job_scout.settings.routes import router as settings_routes
@@ -40,6 +41,7 @@ ROUTERS = [
     clippings,
     user_inputs,
     screening_rules,
+    screening,  # how Screening stands, shown in Settings and a banner
     settings_routes,
     llm_usage,  # what the LLM calls used, shown in Settings
     waits,  # why automatic work waits, shown in a banner

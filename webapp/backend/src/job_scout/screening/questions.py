@@ -1,0 +1,300 @@
+"""What Screening asks Google's Gemini Decisions API, in the app's fixed wordings, and what
+its answers come to.
+
+The wordings are the app's, not the user's: the user writes only the Screening Rules they
+name. They were chosen on labelled real postings with gemini-decision-2 (#98, #108), and the
+thresholds with them, so they change only with a new check.
+
+Screening makes one or two requests. The first asks about the posting's title and location:
+whether the title is the same role as a Target Title, whether the location is acceptable,
+and which Target Title it matches best, which never gates but picks the Focuses that apply.
+The second runs only when title and location pass, the posting has a description, and that
+Target Title has Focuses: one question per Focus, over the description; one Focus fitting is
+enough. A title passing with no Target Title matched (`other`) screens in with no Focus
+check, so that a match is never lost to the attribution.
+"""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+
+from job_scout.llm.decisions import (
+    Answers,
+    ChoiceAnswer,
+    ChoiceQuestion,
+    DecisionRequest,
+    NoulAnswer,
+    NoulQuestion,
+)
+
+# The version of these wordings, recorded on every Screening run
+WORDING_VERSION = "screening-v3"
+
+TITLE = "title"
+LOCATION = "location"
+TARGET_TITLE = "target_title"
+OTHER = "other"
+
+# The title question's general wording (v3), which holds for any user's Target Titles
+TITLE_TRUE = (
+    "The job is the same kind of work as one of the target titles. If a target title names"
+    " a level (such as Junior, Senior, Staff, Principal or Lead), the job must be at that"
+    " level; if it names no level, any level matches. Words that only add a team, product"
+    " area, technology or specialty do not change the role."
+)
+TITLE_FALSE = (
+    "The job is a different kind of work, even if its title shares words with a target"
+    " title, or it is at a different level than the target title names."
+)
+LOCATION_TRUE = (
+    "At least one listed place is acceptable to the candidate, or the job is remote and"
+    " open to the candidate's accepted regions."
+)
+LOCATION_FALSE = (
+    "Every listed place is outside what the candidate accepts, or the job is remote only"
+    " outside the candidate's accepted regions."
+)
+# The attribution, which never gates: the same rules as the title question's
+TARGET_TITLE_INSTRUCTIONS = (
+    "Which target title is the job title in `title` the same role as? If a target title"
+    " names a level, the job must be at that level; if it names no level, any level"
+    " matches. Words that only add a team, product area, technology or specialty do not"
+    " change the role."
+)
+OTHER_DESCRIPTION = "None of the target titles: different work or a different level."
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """The score each question must reach to pass."""
+
+    title: float
+    location: float
+    focus: float
+
+
+# Measured for gemini-decision-2 on the labelled sets (#108); a model without its own
+# thresholds takes these
+DEFAULT_THRESHOLDS = Thresholds(title=0.5, location=0.4, focus=0.2)
+THRESHOLDS: dict[str, Thresholds] = {"gemini-decision-2": DEFAULT_THRESHOLDS}
+
+
+def thresholds(model: str) -> Thresholds:
+    return THRESHOLDS.get(model, DEFAULT_THRESHOLDS)
+
+
+@dataclass(frozen=True)
+class Focus:
+    centres_on: str
+    is_not: str | None
+
+
+@dataclass(frozen=True)
+class TargetTitle:
+    title: str
+    focuses: Sequence[Focus]
+
+
+@dataclass(frozen=True)
+class Rules:
+    """What Screening reads of a version of the Screening Rules: its Target Titles with
+    their Focuses, and its Acceptable Locations, in the user's order. Discovery's search
+    switches and search words are not among it."""
+
+    target_titles: Sequence[TargetTitle]
+    acceptable_locations: Sequence[str]
+
+    def usable(self) -> bool:
+        """Whether there is something to screen against: a Target Title and a location."""
+        return bool(self.target_titles) and bool(self.acceptable_locations)
+
+    def hash(self) -> str:
+        """A hash of what Screening reads, the same for versions that differ only in what
+        it does not: a posting screened against one is screened against the other."""
+        text = json.dumps(
+            [
+                [
+                    [title.title, [[focus.centres_on, focus.is_not] for focus in title.focuses]]
+                    for title in self.target_titles
+                ],
+                list(self.acceptable_locations),
+            ]
+        )
+        return hashlib.sha256(text.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Posting:
+    """What Screening reads of a posting: the ATS's title and location string, alone (its
+    workplace fields mislead), and its description, when it has one."""
+
+    title: str
+    location_text: str | None
+    description: str | None
+
+
+def first_request(rules: Rules, posting: Posting) -> DecisionRequest:
+    """Request 1: title, location and the Target Title matched, over the title and the
+    location string."""
+    titles = "; ".join(title.title for title in rules.target_titles)
+    locations = "; ".join(rules.acceptable_locations)
+    return DecisionRequest(
+        input=json.dumps({"title": posting.title, "location": posting.location_text}),
+        questions={
+            TITLE: NoulQuestion(
+                instructions=(
+                    "Is the job title in `title` the same role as one of these target titles:"
+                    f" {titles}?"
+                ),
+                true_description=TITLE_TRUE,
+                false_description=TITLE_FALSE,
+            ),
+            LOCATION: NoulQuestion(
+                instructions=(
+                    f"Is the job in `location` somewhere the candidate accepts: {locations}?"
+                    " If several places are listed, answer yes when any one of them is"
+                    " acceptable."
+                ),
+                true_description=LOCATION_TRUE,
+                false_description=LOCATION_FALSE,
+            ),
+            TARGET_TITLE: ChoiceQuestion(
+                instructions=TARGET_TITLE_INSTRUCTIONS,
+                options={
+                    **{
+                        _option(position): title.title
+                        for position, title in enumerate(rules.target_titles)
+                    },
+                    OTHER: OTHER_DESCRIPTION,
+                },
+            ),
+        },
+    )
+
+
+def focus_request(posting: Posting, focuses: Sequence[Focus]) -> DecisionRequest:
+    """Request 2: one question per Focus of the Target Title matched, over the description,
+    with the title it belongs to, as the wording was measured."""
+    return DecisionRequest(
+        input=json.dumps({"title": posting.title, "description": posting.description}),
+        questions={
+            _focus_key(position): _focus_question(focus) for position, focus in enumerate(focuses)
+        },
+    )
+
+
+def _focus_question(focus: Focus) -> NoulQuestion:
+    rather = f", rather than {focus.is_not}" if focus.is_not else ""
+    return NoulQuestion(
+        instructions=f"Does the job in `description` fit this focus: {focus.centres_on}{rather}?"
+    )
+
+
+def _option(position: int) -> str:
+    """A Target Title's option id in the choice: its place, which no wording can clash with
+    `other` or break the API's rules on ids."""
+    return f"target_{position + 1}"
+
+
+def _focus_key(position: int) -> str:
+    return f"focus_{position + 1}"
+
+
+class FocusScore(BaseModel):
+    centres_on: str
+    is_not: str | None
+    score: float
+
+
+class ScreeningScores(BaseModel):
+    """Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is
+    clipped or assumed to lie in a narrower range."""
+
+    title: float
+    location: float
+    # The Target Title the title matched best, or `other`, and the probability of each
+    target_title: str
+    target_title_probabilities: dict[str, float]
+    # The Focuses of that Target Title, each with its score; null when they were not asked:
+    # the title or location failed, no Target Title matched, it has none, or there was no
+    # description
+    focuses: list[FocusScore] | None
+
+    def screened_in(self, thresholds: Thresholds) -> bool:
+        if self.title < thresholds.title or self.location < thresholds.location:
+            return False
+        return self.focuses is None or any(each.score >= thresholds.focus for each in self.focuses)
+
+    def matched_target_title(self) -> str | None:
+        """The Target Title matched, or None when none was (`other`)."""
+        return None if self.target_title == OTHER else self.target_title
+
+
+@dataclass(frozen=True)
+class FirstAnswers:
+    """Request 1's answers: the scores, and the Target Title matched, if one was."""
+
+    title: float
+    location: float
+    matched: TargetTitle | None
+    probabilities: dict[str, float]
+
+    def focuses_to_ask(self, posting: Posting, thresholds: Thresholds) -> Sequence[Focus]:
+        """The Focuses request 2 asks about: none unless title and location passed, a
+        Target Title with Focuses matched, and the posting has a description."""
+        if self.title < thresholds.title or self.location < thresholds.location:
+            return ()
+        if self.matched is None or not posting.description:
+            return ()
+        return self.matched.focuses
+
+    def scores(self, focus_scores: Sequence[float] | None = None) -> ScreeningScores:
+        focuses = None
+        if focus_scores is not None:
+            assert self.matched is not None  # only a matched title's Focuses are asked
+            focuses = [
+                FocusScore(centres_on=focus.centres_on, is_not=focus.is_not, score=score)
+                for focus, score in zip(self.matched.focuses, focus_scores, strict=True)
+            ]
+        return ScreeningScores(
+            title=self.title,
+            location=self.location,
+            target_title=OTHER if self.matched is None else self.matched.title,
+            target_title_probabilities=self.probabilities,
+            focuses=focuses,
+        )
+
+
+def first_answers(rules: Rules, answers: Answers) -> FirstAnswers:
+    """Request 1's answers, read; the adapter checked each is there, and of its kind."""
+    title, location, target = answers[TITLE], answers[LOCATION], answers[TARGET_TITLE]
+    assert isinstance(title, NoulAnswer) and isinstance(location, NoulAnswer)
+    assert isinstance(target, ChoiceAnswer)
+    by_option = {_option(position): each for position, each in enumerate(rules.target_titles)}
+    named = {
+        **{_option(position): each.title for position, each in enumerate(rules.target_titles)},
+        OTHER: OTHER,
+    }
+    return FirstAnswers(
+        title=title.noul,
+        location=location.noul,
+        matched=by_option.get(target.choice),
+        probabilities={
+            named[option]: probability
+            for option, probability in target.probabilities.items()
+            if option in named
+        },
+    )
+
+
+def focus_scores(focuses: Sequence[Focus], answers: Answers) -> list[float]:
+    """Request 2's scores, in the Focuses' order."""
+    scores = []
+    for position in range(len(focuses)):
+        answer = answers[_focus_key(position)]
+        assert isinstance(answer, NoulAnswer)
+        scores.append(answer.noul)
+    return scores

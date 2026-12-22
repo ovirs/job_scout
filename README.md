@@ -42,6 +42,21 @@ The Screening Rules page, under **About you**, is where you state once what you 
 
 The rules are a User Input, versioned as one set: every save, and every set of search words written, is a new version, so a Screening Score can record the version that produced it.
 
+## Screening
+
+Every open posting pulled from a board is screened against your Screening Rules on Google's Gemini Decisions API, with the model `gemini-decision-2`, before anything else is done with it. Screening needs a **Google key** under **Providers** in Settings, whatever Provider your other steps use: get one free at [Google AI Studio](https://aistudio.google.com/apikey). Without one, pulled postings are kept unscreened and a banner says why. No keyword rule stands in. They are screened as soon as you save a key.
+
+A posting is screened in two requests at most:
+
+1. Its title and the board's location string are asked about: whether the title is the same role as one of your Target Titles (a pass at 0.5 or more), whether the location is one you accept (0.4 or more), and which Target Title it matches, if any. The match never screens a posting out.
+2. Only when the title and location pass and the matched Target Title has Focuses, its description is asked whether it fits each Focus (0.2 or more). One Focus fitting is enough. A title that passes without matching any one Target Title is screened in with no Focus asked.
+
+Every score is stored, from 0 to 1, with whether the posting screened in and the version of the Screening Rules it was screened by. Saving Screening Rules screens every open pulled posting again, unless the save changed nothing Screening reads (only whether a title is searched for, or the search words). A posting whose text changed is screened again too. Manual Entries and closed postings are never screened. Settings shows how many postings wait to be screened. Each request is recorded with its tokens under **Usage this month**, as the step `Screening`. It runs as automatic work, behind anything you start yourself, newest postings first. It waits, as other automatic work does, while Google refuses calls for the account.
+
+**What is sent to Google:** each posting's title, location string and description, and your Target Titles, Focuses and Acceptable Locations. Nothing else. Your Career Profile, Preferences, Deal Breakers and Writing Guide are never sent.
+
+**Tiers.** On the free tier, Google allows 200 requests and 50,000 tokens a minute, and 10,000 requests a day. Google may use what is sent on the free tier to improve its products, and people may review it. The worker keeps under the per-minute limits by itself, and backs off for a minute whenever Google answers 429. A first run of more postings than a day's 10,000 requests finishes on the following days. On the paid tier, what is sent is not used to train Google's models but is logged for 55 days to watch for abuse. Tier 1, which needs billing on the Google Cloud project and $5 of prepaid credit, allows 4,500 requests and 3 million tokens a minute, and 150,000 requests a day. A Decisions request costs $0.10 per million input tokens, and its output is free. The worker keeps to the free tier's pace on either tier.
+
 ## Search Providers
 
 Discovery searches the web through the **Search Providers** you give a key for, under **Search Providers** in Settings: [Serper](https://serper.dev/), the one to start with, and [Brave](https://brave.com/search/api/), a second source that finds some companies Serper misses. It runs on every one that has a key, and only those; with no key set it makes no searches, and Settings and the Searches page say so.

@@ -37,7 +37,8 @@ the result. This module owns the rest:
   whose owner has no key is failed without a retry;
 - usage: every call a Provider answered is recorded with the tokens it used (see
   `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its
-  run stopped being under way;
+  run stopped being under way; an attempt that made several calls, such as Screening's
+  two Decisions requests, records each;
 - one policy for runs under way: a feature never starts a second run of the same thing
   while one is under way, unless that one is an automatic run still waiting, in the queue or
   held by a wait, which the user's replaces, or is stuck: its worker died, say. A run
@@ -64,6 +65,7 @@ from job_scout.config import Settings
 from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import (
+    STEPS,
     Connect,
     Failure,
     FailureKind,
@@ -77,6 +79,7 @@ from job_scout.llm.interface import (
 from job_scout.llm_runs.models import LlmRun, RunFailureKind
 from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import CallContext
+from job_scout.llm_usage.models import CallStep
 from job_scout.settings import domain as provider_settings
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -125,8 +128,9 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
         ...
 
     @property
-    def step(self) -> Step:
-        """The LLM step it calls, whose default model choice its runs take."""
+    def step(self) -> CallStep:
+        """The step it calls: an LLM step, whose default model choice its runs take unless
+        given one; or a Decisions step, whose runs are always queued with their choice."""
         ...
 
     async def posting(self, session: AsyncSession, run: R) -> JobPosting | None:
@@ -228,6 +232,14 @@ async def commit_and_enqueue(
     for run in runs:
         if run.requested is None:
             await _choose_default(session, lister, task.step, run)
+    await commit_and_enqueue_chosen(session, task_queue, task, *runs)
+
+
+async def commit_and_enqueue_chosen(
+    session: AsyncSession, task_queue: procrastinate.App, task: AnyTask, *runs: LlmRun
+) -> None:
+    """`commit_and_enqueue`, for runs that have their model choice already, as a Decisions
+    step's always do: no default is taken, so no model lister is needed."""
     published = [await _published_at(session, task, run) for run in runs]
     await session.commit()
     in_order = sorted(
@@ -286,22 +298,29 @@ async def choose(
     `settings.NoUsableChoice` when the one taken without it cannot; the caller then
     commits nothing.
     """
+    step = _llm_step(task.step)
+    if step is None:
+        raise provider_settings.NoUsableChoice("Only an LLM step's runs take a model choice")
     run.requested = await provider_settings.run_choice(
         session,
         lister,
         owner_id=run.owner_id,
-        step=task.step,
+        step=step,
         given=given,
         kept=run.requested,
     )
 
 
 async def _choose_default(
-    session: AsyncSession, lister: ModelLister, step: Step, run: LlmRun
+    session: AsyncSession, lister: ModelLister, step: CallStep, run: LlmRun
 ) -> None:
     """Store the step's default on the run as its choice; fail it, without a call, when the
-    default cannot be used."""
-    default = await provider_settings.default(session, lister, owner_id=run.owner_id, step=step)
+    default cannot be used, or the step is not an LLM step and so has none."""
+    llm_step = _llm_step(step)
+    if llm_step is None:
+        _refuse(run, Refusal("missing_input", "The run was queued with no model chosen"))
+        return
+    default = await provider_settings.default(session, lister, owner_id=run.owner_id, step=llm_step)
     run.requested = default.choice
     if default.problem is not None:
         _refuse(
@@ -312,6 +331,11 @@ async def _choose_default(
                 " Choose another in Settings",
             ),
         )
+
+
+def _llm_step(step: CallStep) -> Step | None:
+    """The LLM step, if the step is one, which has a default model choice."""
+    return next((each for each in STEPS if each == step), None)
 
 
 async def execute[R: LlmRun, I, T](
@@ -530,10 +554,11 @@ def _refused_for_the_account(result: object) -> Failure | None:
 
 
 def _went_through(outcome: Outcome[Any]) -> bool:
-    """Whether the Provider answered the call, so that its account takes calls."""
+    """Whether the Provider answered the call, or an earlier one of the attempt, so that its
+    account takes calls."""
     result = outcome.result
     answered = not isinstance(result, Failure) or result.kind in ANSWERED
-    return answered and outcome.usage is not None
+    return bool(outcome.earlier_calls) or (answered and outcome.usage is not None)
 
 
 async def _record_call(
@@ -542,21 +567,32 @@ async def _record_call(
     outcome: Outcome[Any],
     called_at: datetime,
 ) -> None:
-    """Record the attempt's call, if the Provider answered it: with no response, there is no
-    usage to record."""
-    if outcome.usage is None:
+    """Record the attempt's calls the Provider answered: each earlier one, which went
+    through, and the last, if it got a response; with none, there is no usage to record."""
+    if outcome.usage is None and not outcome.earlier_calls:
         return
     result = outcome.result
     async with sessions.begin() as session:
-        llm_usage.record(
-            session,
-            attempt.call,
-            choice=attempt.choice,
-            model=outcome.model,
-            called_at=called_at,
-            outcome=result.kind if isinstance(result, Failure) else "ok",
-            usage=outcome.usage,
-        )
+        for usage in outcome.earlier_calls:
+            llm_usage.record(
+                session,
+                attempt.call,
+                choice=attempt.choice,
+                model=outcome.model,
+                called_at=called_at,
+                outcome="ok",
+                usage=usage,
+            )
+        if outcome.usage is not None:
+            llm_usage.record(
+                session,
+                attempt.call,
+                choice=attempt.choice,
+                model=outcome.model,
+                called_at=called_at,
+                outcome=result.kind if isinstance(result, Failure) else "ok",
+                usage=outcome.usage,
+            )
 
 
 async def _api_key(session: AsyncSession, owner_id: uuid.UUID, provider: Provider) -> str | Refusal:
@@ -819,6 +855,15 @@ def _overdue(run: LlmRun) -> bool:
     ago."""
     since = (run.started_at if run.status == "running" else None) or run.queued_at
     return run.status in ON_THE_QUEUE and since < _now() - STUCK_AFTER
+
+
+async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:
+    """Fail the run if it is stuck, so that the work it was for can be queued again; whether
+    it was. One its worker is at, or that is not under way, is left as it is."""
+    if not under_way(run) or not await _take(session, run) or not await stuck(session, run):
+        return False
+    _fail(run, "stuck", "The run was stuck and was replaced by a new one")
+    return True
 
 
 async def clear_the_way(session: AsyncSession, runs: Sequence[LlmRun]) -> None:

@@ -966,6 +966,24 @@ export type FocusSave = {
 };
 
 /**
+ * FocusScore
+ */
+export type FocusScore = {
+    /**
+     * Centres On
+     */
+    centres_on: string;
+    /**
+     * Is Not
+     */
+    is_not: string | null;
+    /**
+     * Score
+     */
+    score: number;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -1032,6 +1050,19 @@ export type JobPostingRead = {
      */
     closed_at: string | null;
     extracted_fields: ExtractedFields | null;
+    /**
+     * Screened In
+     */
+    screened_in: boolean | null;
+    screening_scores: ScreeningScores | null;
+    /**
+     * Matched Target Title
+     */
+    matched_target_title: string | null;
+    /**
+     * Screening Rules Version Id
+     */
+    screening_rules_version_id: number | null;
     /**
      * Evaluation Status
      */
@@ -1416,6 +1447,35 @@ export type SalaryRange = {
 };
 
 /**
+ * ScreeningRead
+ *
+ * How Screening stands: the model it calls on Google's Gemini Decisions API, whether it
+ * can run, and the unscreened backlog.
+ */
+export type ScreeningRead = {
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Has Google Key
+     */
+    has_google_key: boolean;
+    /**
+     * Has Rules
+     */
+    has_rules: boolean;
+    /**
+     * Waiting
+     */
+    waiting: number;
+    /**
+     * Unscreened
+     */
+    unscreened: number;
+};
+
+/**
  * ScreeningRulesRead
  *
  * One version of the Screening Rules; each location shows its latest search-words run.
@@ -1458,6 +1518,37 @@ export type ScreeningRulesSave = {
      * Acceptable Locations
      */
     acceptable_locations?: Array<AcceptableLocationSave>;
+};
+
+/**
+ * ScreeningScores
+ *
+ * Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is
+ * clipped or assumed to lie in a narrower range.
+ */
+export type ScreeningScores = {
+    /**
+     * Title
+     */
+    title: number;
+    /**
+     * Location
+     */
+    location: number;
+    /**
+     * Target Title
+     */
+    target_title: string;
+    /**
+     * Target Title Probabilities
+     */
+    target_title_probabilities: {
+        [key: string]: number;
+    };
+    /**
+     * Focuses
+     */
+    focuses: Array<FocusScore> | null;
 };
 
 /**
@@ -3317,6 +3408,22 @@ export type WriteSearchWordsAgainResponses = {
 };
 
 export type WriteSearchWordsAgainResponse = WriteSearchWordsAgainResponses[keyof WriteSearchWordsAgainResponses];
+
+export type GetScreeningData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/screening';
+};
+
+export type GetScreeningResponses = {
+    /**
+     * Successful Response
+     */
+    200: ScreeningRead;
+};
+
+export type GetScreeningResponse = GetScreeningResponses[keyof GetScreeningResponses];
 
 export type GetSetupData = {
     body?: never;

@@ -18,7 +18,8 @@ from pydantic import BaseModel, ValidationError
 from job_scout.clippings.extraction import ManualEntryExtraction
 from job_scout.cover_letters.prompt import CoverLetterPrompt, CoverLetterResult
 from job_scout.evaluations.prompt import EvaluationPrompt, EvaluationResult
-from job_scout.llm import gemini_schema
+from job_scout.llm import gemini_decisions, gemini_schema
+from job_scout.llm.decisions import Answers, DecisionRequest
 from job_scout.llm.gemini_client import TRANSPORT_ERRORS, http_options
 from job_scout.llm.gemini_models import EFFORTS
 from job_scout.llm.interface import Failure, ModelChoice, Outcome, Usage
@@ -64,12 +65,14 @@ class GeminiLlm:
         owner_id: uuid.UUID,
         *,
         http: httpx2.AsyncClient | None = None,
+        pacer: gemini_decisions.Pacer = gemini_decisions.PACER,
     ) -> None:
         """`owner_id` is unused: Gemini's caching is implicit. `http` replaces the SDK's own
-        HTTP client, as in tests."""
+        HTTP client, as in tests, and `pacer` the worker's pacing of Decisions calls."""
         self._choice = choice
         self._api_key = api_key
         self._http = http
+        self._pacer = pacer
 
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         # For a manual entry the user part is the pasted text and nothing else
@@ -91,6 +94,12 @@ class GeminiLlm:
         # The location as the user wrote it, and nothing else
         return await self._complete(
             prompt=LOCATION_SEARCH_WORDS, parts=[location], schema=LocationSearchWords
+        )
+
+    async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
+        # On the Gemini Decisions API, paced by the worker
+        return await gemini_decisions.decide(
+            self._choice, self._api_key, request, http=self._http, pacer=self._pacer
         )
 
     async def _complete[T: BaseModel](

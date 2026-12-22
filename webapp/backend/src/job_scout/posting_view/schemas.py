@@ -11,6 +11,7 @@ from job_scout.job_postings.extraction import ExtractedFields, WorkplaceType
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
+from job_scout.screening.questions import ScreeningScores
 from job_scout.triage.models import Triage
 from job_scout.triage.schemas import TriageRead
 
@@ -71,6 +72,11 @@ class JobPostingRead(BaseModel):
     last_seen_at: datetime
     closed_at: datetime | None
     extracted_fields: ExtractedFields | None
+    # A Pipeline posting's latest Screening; null for a Manual Entry, and until it is screened
+    screened_in: bool | None
+    screening_scores: ScreeningScores | None
+    matched_target_title: str | None  # null too when the title matched no Target Title
+    screening_rules_version_id: int | None
     evaluation_status: RunStatus | None  # the latest Evaluation's; null before any
     evaluation_failure: LlmRunFailureRead | None  # why the latest was not evaluated
     evaluation: EvaluationBriefRead | None  # the current one; null until one is done
@@ -103,6 +109,12 @@ class JobPostingRead(BaseModel):
             last_seen_at=posting.last_seen_at,
             closed_at=posting.closed_at,
             extracted_fields=posting.extracted_fields,
+            screened_in=posting.screened_in,
+            screening_scores=None
+            if posting.screening_scores is None
+            else ScreeningScores.model_validate(posting.screening_scores),
+            matched_target_title=posting.matched_target_title,
+            screening_rules_version_id=posting.screening_rules_version_id,
             evaluation_status=None if latest is None else latest.status,
             evaluation_failure=None if latest is None else LlmRunFailureRead.of(latest),
             evaluation=None
