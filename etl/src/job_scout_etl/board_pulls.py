@@ -149,8 +149,8 @@ async def _pull(webapp: WebappApi, adapter: BoardAdapter, board: WatchedBoard) -
             raise
         log.error("The webapp refused %s board %s: %s", board.ats, board.ats_board, refused)
         detail = str(refused.detail)[:_DETAIL_LENGTH]
-        error = f"The webapp refused the snapshot ({refused.status_code}): {detail}"
-        await _report(webapp, board, pull_id, "failed", error)
+        why = f"The webapp refused the snapshot ({refused.status_code}): {detail}"
+        await _report(webapp, board, pull_id, "failed", why)
         return False
     return True
 
