@@ -1,8 +1,9 @@
 """The order LLM runs start in: several at once, user-started before automatic, and automatic
 ones the newest published posting first, skipping those closed meanwhile.
 
-These tests queue automatic Evaluations directly, to set up each order exactly;
-`test_pipeline_extraction` follows the automatic work of screened-in postings end to end."""
+These tests queue automatic Evaluations directly, to set up each order exactly, of postings
+taken as screened in; `test_pipeline_extraction` follows the automatic work of screened-in
+postings end to end."""
 
 import asyncio
 import re
@@ -30,6 +31,7 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.runtime import Runtime, open_runtime
 
 RunTasks = Callable[[], Awaitable[None]]
@@ -70,14 +72,20 @@ async def queue_automatic(runtime: Runtime, *posting_ids: int) -> None:
 
 async def queue_automatic_together(runtime: Runtime, *posting_ids: int) -> None:
     async with runtime.sessions() as session:
-        runs = [
-            evaluations.queued(await session.get_one(JobPosting, posting_id), automatic=True)
-            for posting_id in posting_ids
-        ]
+        runs = [await automatic_evaluation(session, posting_id) for posting_id in posting_ids]
         session.add_all(runs)
         await llm_runs.commit_and_enqueue(
             session, runtime.task_queue, FakeModelLister(), EVALUATION, *runs
         )
+
+
+async def automatic_evaluation(session: AsyncSession, posting_id: int) -> Evaluation:
+    """An automatic Evaluation of the posting, queued as the Pipeline look would, once it
+    screened in, which it is taken to have."""
+    posting = await session.get_one(JobPosting, posting_id)
+    posting.screened_in = True
+    posting.screened_content_hash = posting.content_hash
+    return pipeline_extraction.automatic_evaluation(posting)
 
 
 async def evaluate(api: httpx.AsyncClient, posting_id: int) -> httpx.Response:

@@ -1,5 +1,5 @@
-"""Pipeline Extraction: each extraction run of a Pipeline posting that screened in, and when
-each posting's content hash last changed
+"""Pipeline Extraction: each extraction run of a Pipeline posting that screened in, and the
+version of the posting's text each run and Evaluation read
 
 Revision ID: 0031
 Revises: 0030
@@ -24,6 +24,7 @@ def upgrade() -> None:
         sa.Column("job_posting_id", sa.Integer(), nullable=False),
         sa.Column("status", sa.String(), nullable=False),
         sa.Column("content_hash", sa.String(), nullable=False),
+        sa.Column("content_version", sa.Integer(), nullable=False),
         sa.Column("extracted_fields", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("owner_id", sa.Uuid(), nullable=False),
@@ -57,10 +58,14 @@ def upgrade() -> None:
         )
     op.add_column(
         "job_postings",
-        sa.Column("content_changed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("content_version", sa.Integer(), server_default=sa.text("0"), nullable=False),
     )
+    op.add_column("evaluations", sa.Column("content_version", sa.Integer(), nullable=True))
+    # Every text so far is its posting's first version, and each Evaluation of it read that
+    op.execute("UPDATE evaluations SET content_version = 0")
 
 
 def downgrade() -> None:
-    op.drop_column("job_postings", "content_changed_at")
+    op.drop_column("evaluations", "content_version")
+    op.drop_column("job_postings", "content_version")
     op.drop_table("pipeline_extractions")

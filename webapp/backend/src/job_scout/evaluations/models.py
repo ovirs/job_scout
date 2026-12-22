@@ -46,6 +46,7 @@ class Evaluation(Base, LlmRun):
     )
     deal_breaker_set_version: Mapped[DealBreakerSetVersion | None] = relationship(lazy="selectin")
     content_hash: Mapped[str | None]  # the posting's, when it was evaluated
+    content_version: Mapped[int | None]  # the posting's text version, when it was evaluated
 
     # Once done: the checked result, with where each quote was found, and the hard gate
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

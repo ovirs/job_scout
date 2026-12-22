@@ -105,16 +105,21 @@ def reopen(posting: JobPosting) -> None:
 def set_text(
     posting: JobPosting, *, title: str, location_text: str | None, description: str
 ) -> None:
-    """Set the posting's text, recomputing the content hash, and when it last changed. A
-    stored posting's text changes only through its update path, `applications.update_text`,
-    which calls this and applies the re-evaluation rule, or through `store_pulled`."""
+    """Set the posting's text, recomputing the content hash. A text that changed is a new
+    version, and a Pipeline posting's facts, read from the earlier text, are gone with it,
+    until its text is read again (see `pipeline_extraction`); a Manual Entry's come from its
+    Clipping, and stay. A stored posting's text changes only through its update path,
+    `applications.update_text`, which calls this and applies the re-evaluation rule, or
+    through `store_pulled`."""
     posting.title = title
     posting.location_text = location_text
     posting.description = description
     content_hash = _content_hash(title, location_text, description)
     if content_hash != posting.content_hash:
         posting.content_hash = content_hash
-        posting.content_changed_at = datetime.now(UTC)
+        posting.content_version = (posting.content_version or 0) + 1
+        if posting.ats is not None:
+            posting.extracted_fields = None
 
 
 def _content_hash(title: str, location_text: str | None, description: str) -> str:

@@ -25,6 +25,7 @@ class PipelineExtraction(Base, LlmRun):
     job_posting_id: Mapped[int] = mapped_column(ForeignKey("job_postings.id"), index=True)
     status: Mapped[RunStatus] = mapped_column(String)
     content_hash: Mapped[str]  # the posting's, when it was read
+    content_version: Mapped[int]  # the posting's text version, when it was queued and read
 
     # Once done: the facts read (an `ExtractedFields`)
     extracted_fields: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

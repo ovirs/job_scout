@@ -18,14 +18,22 @@ from procrastinate.jobs import Job
 from procrastinate.manager import JobManager
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
-from test_run_order import NEWER, NEWEST, OLD, board, evaluate, evaluated, queue_automatic, statuses
+from test_run_order import (
+    NEWER,
+    NEWEST,
+    OLD,
+    automatic_evaluation,
+    board,
+    evaluate,
+    evaluated,
+    queue_automatic,
+    statuses,
+)
 from test_watchlist import WAVE_1, watched
 
 from job_scout import queue, worker
 from job_scout.config import Settings
-from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.tasks import EVALUATION
-from job_scout.job_postings.models import JobPosting
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import ListedModel, ModelChoice
@@ -229,9 +237,7 @@ async def test_automatic_work_on_another_provider_goes_on(
     ids = await refused(api, runtime, fake_llm, run_queued_tasks, on_openai=OLD)
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
     async with runtime.sessions() as session:
-        run = evaluations.queued(
-            await session.get_one(JobPosting, ids["on_openai"]), automatic=True
-        )
+        run = await automatic_evaluation(session, ids["on_openai"])
         run.requested = ModelChoice(provider="openai", model="gpt-5", effort=None)
         session.add(run)
         await llm_runs.commit_and_enqueue(

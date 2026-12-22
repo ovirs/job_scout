@@ -110,6 +110,15 @@ def calls(settings: Settings, step: str) -> list[dict[str, Any]]:
         ).fetchall()
 
 
+def ended_calls(settings: Settings) -> list[str]:
+    """The step of every call the Provider answered, in order."""
+    with psycopg.connect(settings.database_url) as conn:
+        rows = conn.execute(
+            "SELECT step FROM llm_calls WHERE outcome = 'ok' ORDER BY id"
+        ).fetchall()
+    return [step for (step,) in rows]
+
+
 def extraction_runs(settings: Settings, posting_id: int) -> list[tuple[str, str | None]]:
     """The status and failure of every Pipeline Extraction of the posting, in order."""
     with psycopg.connect(settings.database_url) as conn:
@@ -477,15 +486,19 @@ async def test_a_substantive_edit_to_an_unacted_posting_extracts_and_evaluates_i
 async def test_a_substantive_edit_that_screens_the_posting_out_evaluates_nothing(
     api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
 ) -> None:
+    fake_llm.pipeline_extraction.respond_with(FACTS)
     await ingested(api, pulled("p1"))
     await run_queued_tasks()
     fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
 
-    await ingested(api, pulled("p1", title="Pastry Chef"))
+    await ingested(api, pulled("p1", title="Pastry Chef", description="Bake bread."))
     await run_queued_tasks()
 
     assert len(fake_llm.pipeline_extraction.calls) == len(fake_llm.evaluation.calls) == 1
-    assert (await posting(api, "p1"))["screened_in"] is False
+    found = await posting(api, "p1")
+    assert found["screened_in"] is False
+    # The earlier text's facts are gone with it: none is read from the new one
+    assert (found["extracted_fields"], found["workplace_type"]) == (None, None)
 
 
 @pytest.mark.parametrize("screens_in", [True, False])
@@ -603,7 +616,7 @@ async def test_an_evaluation_whose_posting_the_user_acted_on_while_it_waited_is_
 
 
 @pytest.mark.parametrize("step", ["extraction", "evaluation"])
-@pytest.mark.parametrize("change", ["screens out", "acted on"])
+@pytest.mark.parametrize("change", ["screens out", "rules screen it out", "acted on"])
 async def test_waiting_work_no_longer_wanted_is_skipped_when_work_resumes(
     api: httpx.AsyncClient,
     run_queued_tasks: RunTasks,
@@ -622,6 +635,11 @@ async def test_waiting_work_no_longer_wanted_is_skipped_when_work_resumes(
     if change == "screens out":
         fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
         await ingested(api, pulled("p1", title="Pastry Chef"))
+        await run_queued_tasks()
+        assert (await posting(api, "p1"))["screened_in"] is False
+    elif change == "rules screen it out":  # its text the same
+        fake_llm.decisions.decide_with(screen_out(DATA))
+        await rules(api, locations=["remote in Canada"])
         await run_queued_tasks()
         assert (await posting(api, "p1"))["screened_in"] is False
     else:
@@ -677,6 +695,82 @@ async def test_work_held_by_a_wait_never_keeps_a_newer_postings_work_off_the_que
         assert extracted(fake_llm) == ["Data Engineer I", "Data Engineer II"]
         assert evaluated(fake_llm) == ["Data Engineer I", "Data Engineer II", "Data Engineer I"]
     assert await listed(api, "inbox") == ["Data Engineer II", "Data Engineer I"]
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+async def test_work_held_across_edits_back_to_its_text_is_skipped_unless_screened_again(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    step: str,
+) -> None:
+    """The posting is edited, then edited back to the text its held work read, and that
+    text's Screening fails: it is not screened in, so nothing more runs."""
+    if step == "extraction":
+        fake_llm.pipeline_extraction.respond_with(NO_CREDIT, FACTS)
+    else:
+        fake_llm.evaluation.respond_with(NO_CREDIT, NO_DEAL_BREAKERS_JUDGED)
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    await ingested(api, pulled("p1", description="Build pipelines, remotely."))
+    await run_queued_tasks()
+    fake_llm.decisions.respond_with(Failure("rejected", "Unknown model"))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    found = await posting(api, "p1")
+    assert found["screened_in"] is True  # as the edited text was
+    assert len(fake_llm.decisions.calls) == 3
+
+    await try_again(api)
+    await run_queued_tasks()
+
+    assert len(fake_llm.pipeline_extraction.calls) == 1
+    assert len(fake_llm.evaluation.calls) == int(step == "evaluation")
+    # The edited text's extraction, queued and held in turn, is skipped as well
+    runs = extraction_runs(settings, found["id"])
+    if step == "extraction":
+        assert runs == [("skipped", None)] * 2
+    else:
+        assert runs == [("done", None), ("skipped", None)]
+        [run] = await evaluations(api, found["id"])
+        assert (run["status"], run["failure"]) == ("skipped", None)
+    assert (await posting(api, "p1"))["evaluation"] is None
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+async def test_work_held_across_edits_back_to_its_text_gives_way_to_fresh_work_in_order(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    step: str,
+) -> None:
+    """The posting is edited to a text that screens out, then back to the text its held work
+    read, which screens in again: it is extracted, then evaluated, afresh."""
+    if step == "extraction":
+        fake_llm.pipeline_extraction.respond_with(NO_CREDIT, FACTS)
+    else:
+        fake_llm.evaluation.respond_with(NO_CREDIT, NO_DEAL_BREAKERS_JUDGED)
+    fake_llm.decisions.decide_with(screen_out("Pastry Chef"))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    await ingested(api, pulled("p1", title="Pastry Chef"))
+    await run_queued_tasks()
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["screened_in"] is True
+    [wait] = (await api.get("/api/waits")).json()
+    assert wait["waiting_postings"] == 1
+    answered = len(ended_calls(settings))
+
+    await try_again(api)
+    await run_queued_tasks()
+
+    assert ended_calls(settings)[answered:] == ["extraction", "evaluation"]
+    found = await posting(api, "p1")
+    assert found["evaluation"]["outdated"] is False
+    assert await listed(api, "inbox") == [DATA]
 
 
 # What an edit leaves

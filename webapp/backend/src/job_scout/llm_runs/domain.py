@@ -752,17 +752,23 @@ async def _try(
 
 
 async def held(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> int:
-    """How many runs the wait holds, the call tried for it included. Each is automatic work
-    on one Job Posting, so this is how many postings wait."""
-    total = 0
-    for run_type in _run_types(every):
-        found = await session.scalar(
-            select(func.count())
-            .select_from(run_type)
-            .where(run_type.wait_id == wait.id, run_type.status.in_(UNDER_WAY))
+    """How many postings the wait holds work on, the call tried for it included. Each run
+    held is automatic work on one Job Posting, and a posting may have more than one: work for
+    an earlier version of its text, which is skipped as its turn comes, and its current one's."""
+    postings: set[int] = set()
+    others = 0
+    for task in {task.run_type: task for task in every}.values():
+        run_type = task.run_type
+        runs = await session.scalars(
+            select(run_type).where(run_type.wait_id == wait.id, run_type.status.in_(UNDER_WAY))
         )
-        total += found or 0
-    return total
+        for run in runs:
+            posting = await task.posting(session, run)
+            if posting is None:
+                others += 1
+            else:
+                postings.add(posting.id)
+    return len(postings) + others
 
 
 async def shown(
