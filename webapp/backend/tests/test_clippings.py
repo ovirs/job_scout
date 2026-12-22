@@ -28,6 +28,7 @@ async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
             await provider_settings.save_key(
                 session,
                 FakeModelLister(),
+                runtime.task_queue,
                 owner_id=LOCAL_USER_ID,
                 provider="anthropic",
                 api_key=TEST_KEY,

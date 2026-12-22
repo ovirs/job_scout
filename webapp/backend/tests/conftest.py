@@ -23,6 +23,7 @@ import pytest
 import uvicorn
 from asgi_lifespan import LifespanManager
 from playwright.async_api import Page, async_playwright
+from procrastinate.periodic import PeriodicDeferrer
 from testcontainers.community.postgres import PostgresContainer
 
 from job_scout import migrations, queue, worker
@@ -31,6 +32,7 @@ from job_scout.config import Settings
 from job_scout.llm.fake import FakeLlm, FakeModelLister
 from job_scout.llm.interface import ModelChoice
 from job_scout.llm_runs.domain import STUCK_AFTER
+from job_scout.waits import domain as waits
 
 TEMPLATE_DATABASE = "job_scout_template"
 
@@ -169,8 +171,17 @@ def fake_llm() -> FakeLlm:
 
 
 @pytest.fixture
-def run_queued_tasks(settings: Settings, fake_llm: FakeLlm) -> Callable[[], Awaitable[None]]:
-    """Run every queued task to completion, retries included, then return."""
+def run_queued_tasks(
+    settings: Settings, fake_llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], Awaitable[None]]:
+    """Run every queued task to completion, retries included, then return. The worker's
+    periodic tasks are not queued, which would otherwise come at each new minute; a test
+    runs the look for tries due itself, when it means to."""
+
+    async def no_periodic_tasks(self: PeriodicDeferrer) -> None:
+        return None
+
+    monkeypatch.setattr(PeriodicDeferrer, "worker", no_periodic_tasks)
 
     async def run() -> None:
         await worker.run(settings, connect=fake_llm.connect, wait=False)
@@ -180,13 +191,14 @@ def run_queued_tasks(settings: Settings, fake_llm: FakeLlm) -> Callable[[], Awai
 
 @pytest.fixture
 def queued_tasks(settings: Settings) -> Callable[[], Awaitable[list[str]]]:
-    """The names of the tasks waiting in the queue."""
+    """The names of the tasks waiting in the queue, but for the look for tries due, which the
+    worker queues every minute."""
 
     async def list_queued() -> list[str]:
         task_queue = queue.build(settings)
         async with task_queue.open_async():
             jobs = await task_queue.job_manager.list_jobs_async(status="todo")
-        return [job.task_name for job in jobs]
+        return [job.task_name for job in jobs if job.task_name != waits.TRY_TASK]
 
     return list_queued
 

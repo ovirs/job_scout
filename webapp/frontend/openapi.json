@@ -1973,7 +1973,7 @@
     "/api/settings/providers/{provider}/key": {
       "put": {
         "summary": "Save Provider Key",
-        "description": "Save the owner's key for the Provider, replacing any earlier one; it takes effect on\nthe next LLM call. Checked first by listing the Provider's models with it: a refused\nkey is not saved, and the Provider's reason is returned. Refused for a Provider that\nis not available yet. A step with no default yet takes its recommended choice when the\nProvider offers it: Evaluation, Claude Sonnet 5.5 at medium effort.",
+        "description": "Save the owner's key for the Provider, replacing any earlier one; it takes effect on\nthe next LLM call. Checked first by listing the Provider's models with it: a refused\nkey is not saved, and the Provider's reason is returned. Refused for a Provider that\nis not available yet. A step with no default yet takes its recommended choice when the\nProvider offers it: Evaluation, Claude Sonnet 5.5 at medium effort. While the Provider\nrefuses calls because of the account, one call is tried at once with the new key.",
         "operationId": "save_provider_key",
         "parameters": [
           {
@@ -2311,6 +2311,69 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LlmUsageRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/waits": {
+      "get": {
+        "summary": "List Waits",
+        "description": "Why automatic work waits, the oldest reason first, each with how many postings it\nholds: work the user starts goes ahead all the same. Empty while nothing waits, and\nwithout a Provider's refusal whose try found nothing to call.",
+        "operationId": "list_waits",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WaitRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Waits"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/waits/{wait_id}/try-again": {
+      "post": {
+        "summary": "Try Wait Again",
+        "description": "Try one call of a Provider that refused calls because of the account at once, rather\nthan at its next try. Once a call goes through, every posting waiting resumes, in order.\nRefused for a wait of another reason, which only a new month or a higher limit lifts.",
+        "operationId": "try_wait_again",
+        "parameters": [
+          {
+            "name": "wait_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Wait Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3589,6 +3652,7 @@
                 "enum": [
                   "queued",
                   "running",
+                  "waiting",
                   "done",
                   "failed",
                   "skipped"
@@ -4070,6 +4134,7 @@
             "enum": [
               "queued",
               "running",
+              "waiting",
               "done",
               "failed",
               "skipped"
@@ -4772,6 +4837,7 @@
             "enum": [
               "queued",
               "running",
+              "waiting",
               "done",
               "failed",
               "skipped"
@@ -5387,6 +5453,7 @@
                 "enum": [
                   "queued",
                   "running",
+                  "waiting",
                   "done",
                   "failed",
                   "skipped"
@@ -5544,9 +5611,11 @@
                 "type": "string",
                 "enum": [
                   "error",
+                  "rate_limited",
                   "refusal",
                   "malformed",
-                  "rejected"
+                  "rejected",
+                  "account"
                 ]
               },
               {
@@ -6487,6 +6556,7 @@
             "enum": [
               "queued",
               "running",
+              "waiting",
               "done",
               "failed",
               "skipped"
@@ -6921,6 +6991,77 @@
           "evidence"
         ],
         "title": "ViolatedDealBreakerRead"
+      },
+      "WaitRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "account",
+              "monthly_cap",
+              "first_run_budget"
+            ],
+            "title": "Reason"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "next_try_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Try At"
+          },
+          "waiting_postings": {
+            "type": "integer",
+            "title": "Waiting Postings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reason",
+          "provider",
+          "detail",
+          "since",
+          "next_try_at",
+          "waiting_postings"
+        ],
+        "title": "WaitRead",
+        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `detail` is\nwhat the Provider said, for an account refusal; `next_try_at` is when one call is tried\nagain, for an account refusal only."
       },
       "WatchlistAdd": {
         "properties": {

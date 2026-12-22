@@ -31,11 +31,19 @@ from job_scout.prompts import (
 )
 from job_scout.screening_rules.search_words import LocationSearchWords
 
-# The client errors a retry may fix, reported as `error` for the queue to retry: the
-# request timed out, or the rate limit was hit. Any other client error is a request Google
-# refuses as invalid (an effort the model does not take, an unknown model, a bad key, a
-# schema it cannot take), which no retry fixes
-TRANSIENT_CLIENT_ERRORS = frozenset({408, 429})
+# The client error a retry may fix, reported as `error` for the queue to retry: the request
+# timed out. The rate limit, which Google also answers when prepaid credit runs out (429), is
+# reported as `rate_limited`, also retried; a bad key, or a project whose billing refuses the
+# call, as `account`. Any other client error is a request Google refuses as invalid (an
+# effort the model does not take, an unknown model, a schema it cannot take), which no retry
+# fixes
+TRANSIENT_CLIENT_ERRORS = frozenset({408})
+RATE_LIMITED = 429
+
+# What Google says when it refuses every call because of the key or the project's billing,
+# in a bad request (400), unauthenticated (401) or permission denied (403) answer
+ACCOUNT_REFUSALS = frozenset({400, 401, 403})
+ACCOUNT_WORDS = ("api key", "api_key", "billing", "credit")
 
 # The finish reasons for an answer the model withheld as unsafe or prohibited
 REFUSALS = frozenset(
@@ -120,6 +128,12 @@ class GeminiLlm:
         except genai.errors.ClientError as error:
             # The requests answered before it used tokens all the same, on the model they named
             model, usage = self._answered_by(hops), _usage(hops)
+            if _refused_for_the_account(error):
+                reason = f"Google refuses calls for the account: {error.message or error}"
+                return self._outcome(Failure("account", reason), model, prompt, usage=usage)
+            if error.code == RATE_LIMITED:
+                reason = f"Google put the call off for its rate limit: {error.message or error}"
+                return self._outcome(Failure("rate_limited", reason), model, prompt, usage=usage)
             if error.code in TRANSIENT_CLIENT_ERRORS:
                 reason = f"The Gemini API call failed: {error.message or error}"
                 return self._outcome(Failure("error", reason), model, prompt, usage=usage)
@@ -228,3 +242,12 @@ def _result[T: BaseModel](
         return schema.model_validate_json(text)
     except ValidationError as error:
         return Failure("malformed", f"The answer did not have the expected shape: {error}")
+
+
+def _refused_for_the_account(error: genai.errors.ClientError) -> bool:
+    """Whether Google refused the call because of the key or the project's billing, rather
+    than the request."""
+    if error.code == 401:
+        return True
+    words = f"{error.message} {error.status} {error.details}".lower()
+    return error.code in ACCOUNT_REFUSALS and any(each in words for each in ACCOUNT_WORDS)

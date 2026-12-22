@@ -90,6 +90,8 @@ async def test_no_thinking_level_is_sent_for_the_providers_default_effort() -> N
 
 
 UNSUPPORTED_LEVEL = "Thinking level MINIMAL is not supported for this model."
+BAD_KEY = "API key not valid. Please pass a valid API key."
+NO_BILLING = "This API method requires billing to be enabled."
 
 
 @pytest.mark.parametrize(
@@ -110,8 +112,35 @@ UNSUPPORTED_LEVEL = "Thinking level MINIMAL is not supported for this model."
         pytest.param(
             429,
             error(429, "RESOURCE_EXHAUSTED", "Quota exceeded"),
-            Failure("error", "The Gemini API call failed: Quota exceeded"),
-            id="the rate limit",
+            Failure("rate_limited", "Google put the call off for its rate limit: Quota exceeded"),
+            id="the rate limit, or prepaid credit used up",
+        ),
+        pytest.param(
+            400,
+            {
+                "error": {
+                    **error(400, "INVALID_ARGUMENT", BAD_KEY)["error"],
+                    "details": [{"reason": "API_KEY_INVALID", "domain": "googleapis.com"}],
+                }
+            },
+            Failure("account", f"Google refuses calls for the account: {BAD_KEY}"),
+            id="a bad key",
+        ),
+        pytest.param(
+            403,
+            error(403, "PERMISSION_DENIED", NO_BILLING),
+            Failure("account", f"Google refuses calls for the account: {NO_BILLING}"),
+            id="billing refused",
+        ),
+        pytest.param(
+            401,
+            error(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."),
+            Failure(
+                "account",
+                "Google refuses calls for the account:"
+                " Request had invalid authentication credentials.",
+            ),
+            id="unauthenticated",
         ),
         pytest.param(
             503,

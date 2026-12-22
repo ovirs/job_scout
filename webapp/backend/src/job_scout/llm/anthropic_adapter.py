@@ -33,14 +33,22 @@ MAX_TOKENS = 8192
 type Content = str | list[TextBlockParam]
 
 # The errors for a request Anthropic refuses as invalid, which a retry would not fix: a bad
-# request (an effort the model does not take, say), a bad key, a key without access, or an
-# unknown model
+# request (an effort the model does not take, say), a key without access, or an unknown model
 REJECTED = (
     anthropic.BadRequestError,  # 400
-    anthropic.AuthenticationError,  # 401
     anthropic.PermissionDeniedError,  # 403
     anthropic.NotFoundError,  # 404
 )
+
+# The errors for every call refused because of the account: a bad key, or no credit
+ACCOUNT_REFUSED = (
+    anthropic.AuthenticationError,  # 401
+    anthropic.PaymentRequiredError,  # 402
+)
+
+# What Anthropic says, in a bad request, when the account has no credit left or reached the
+# spending limit set on it: every call is refused alike until the user sees to it
+ACCOUNT_WORDS = ("credit balance", "usage limit", "spend limit", "billing")
 
 
 class AnthropicLlm:
@@ -100,9 +108,10 @@ class AnthropicLlm:
             # Stored in Anthropic's own names; a level the model does not take is rejected
             output_config["effort"] = cast(Any, self._choice.effort)
         try:
-            # A client per call, closed after it: the worker connects afresh on every attempt
+            # A client per call, closed after it: the worker connects afresh on every attempt.
+            # It never retries: the run's queue does, and tries one call for a waiting Provider
             async with anthropic.AsyncAnthropic(
-                api_key=self._api_key, http_client=self._http
+                api_key=self._api_key, http_client=self._http, max_retries=0
             ) as client:
                 response = await client.messages.create(
                     model=self._choice.model,
@@ -111,9 +120,15 @@ class AnthropicLlm:
                     messages=[{"role": "user", "content": content}],
                     output_config=output_config,
                 )
-        except REJECTED as error:
+        except (*ACCOUNT_REFUSED, *REJECTED) as error:
+            if _refused_for_the_account(error):
+                reason = f"Anthropic refuses calls for the account: {error}"
+                return self._outcome(Failure("account", reason), self._choice.model, prompt)
             reason = f"Anthropic rejected the request: {error}"
             return self._outcome(Failure("rejected", reason), self._choice.model, prompt)
+        except anthropic.RateLimitError as error:
+            reason = f"Anthropic put the call off for its rate limit: {error}"
+            return self._outcome(Failure("rate_limited", reason), self._choice.model, prompt)
         except anthropic.APIError as error:
             reason = f"The Anthropic API call failed: {error}"
             return self._outcome(Failure("error", reason), self._choice.model, prompt)
@@ -131,6 +146,15 @@ class AnthropicLlm:
             prompt_version=prompt.version,
             usage=usage,
         )
+
+
+def _refused_for_the_account(error: anthropic.APIStatusError) -> bool:
+    """Whether Anthropic refused the call because of the account rather than the request."""
+    if isinstance(error, ACCOUNT_REFUSED):
+        return True
+    return isinstance(error, anthropic.BadRequestError) and any(
+        words in str(error).lower() for words in ACCOUNT_WORDS
+    )
 
 
 def _usage(usage: anthropic.types.Usage) -> Usage:

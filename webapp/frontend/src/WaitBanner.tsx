@@ -1,0 +1,97 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { listWaitsOptions, tryWaitAgainMutation } from './api/@tanstack/react-query.gen'
+import type { WaitRead } from './api/types.gen'
+import { PROVIDER_NAMES } from './ModelChoiceFields'
+import { refusal } from './refusal'
+
+// How often a view of waiting work looks again: a wait's call may go through at any time,
+// tried by the worker or made by the user, and work then resumes
+export const WAITING_REFRESH_MS = 10_000
+
+// How often the banner looks for a wait while none is in place
+const REFRESH_MS = 30_000
+
+/** Above every page while automatic work waits: why, how many postings wait, and what
+ * resumes it. Nothing while nothing waits. */
+export function WaitBanner() {
+  const waits = useQuery({
+    ...listWaitsOptions(),
+    refetchInterval: (query) => (query.state.data?.length ? WAITING_REFRESH_MS : REFRESH_MS),
+  })
+  if (!waits.data?.length) return null
+  return (
+    <div className="wait-banners">
+      {waits.data.map((wait) => (
+        <WaitNotice key={wait.id} wait={wait} />
+      ))}
+    </div>
+  )
+}
+
+function WaitNotice({ wait }: { wait: WaitRead }) {
+  const queryClient = useQueryClient()
+  const tryAgain = useMutation({
+    ...tryWaitAgainMutation(),
+    // Whatever waited may be under way again, on any page
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+  const name = wait.provider ? PROVIDER_NAMES[wait.provider] : 'every Provider'
+  return (
+    <section className="wait-banner" role="status" aria-label={`Automatic work on ${name} waits`}>
+      <p>
+        <strong>{headline(wait, name)}</strong> {postingsWaiting(wait.waiting_postings)} Work you
+        start yourself still runs.
+      </p>
+      {wait.detail && <p className="wait-detail">{wait.detail}</p>}
+      <div className="actions">
+        <span>{resumes(wait, name)}</span>
+        {wait.reason === 'account' && (
+          <button
+            type="button"
+            disabled={tryAgain.isPending}
+            aria-busy={tryAgain.isPending}
+            onClick={() => tryAgain.mutate({ path: { wait_id: wait.id } })}
+          >
+            {tryAgain.isPending ? 'Trying…' : 'Try again'}
+          </button>
+        )}
+      </div>
+      {tryAgain.isError && (
+        <p role="alert">{refusal(tryAgain.error) ?? 'Could not try again. Try once more.'}</p>
+      )}
+    </section>
+  )
+}
+
+function headline(wait: WaitRead, name: string): string {
+  switch (wait.reason) {
+    case 'account':
+      return `${name} refuses calls because of your account.`
+    case 'monthly_cap':
+      return `${name} reached its Monthly Cap.`
+    case 'first_run_budget':
+      return 'First Runs used up the First Run Budget.'
+  }
+}
+
+function postingsWaiting(count: number): string {
+  if (count === 0) return 'No posting waits yet.'
+  return count === 1 ? '1 posting waits.' : `${count} postings wait.`
+}
+
+function resumes(wait: WaitRead, name: string): string {
+  switch (wait.reason) {
+    case 'account': {
+      const at = wait.next_try_at
+        ? new Date(wait.next_try_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : null
+      const next = at ? ` One call is tried again at ${at}.` : ''
+      const fix = `add credit with ${name}, or save a new key in Settings`
+      return `Work resumes once a call goes through: ${fix}.${next}`
+    }
+    case 'monthly_cap':
+      return 'Work resumes next month, or once you raise the cap in Settings.'
+    case 'first_run_budget':
+      return 'Work resumes once you raise the First Run Budget in Settings.'
+  }
+}

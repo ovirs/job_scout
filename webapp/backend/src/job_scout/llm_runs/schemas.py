@@ -1,8 +1,11 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
-from job_scout.llm.interface import ModelChoice
+from job_scout.llm.interface import ModelChoice, Provider
 from job_scout.llm_runs.models import LlmRun, RunFailureKind
 from job_scout.settings.schemas import ModelChoiceBody
+from job_scout.waits.models import Wait, WaitReason
 
 
 class LlmRunFailureRead(BaseModel):
@@ -32,3 +35,31 @@ def model_choice_read(run: LlmRun) -> ModelChoiceBody | None:
     """The model choice a run was queued with, if it had one."""
     requested = run.requested
     return None if requested is None else ModelChoiceBody.of(requested)
+
+
+class WaitRead(BaseModel):
+    """One reason automatic work waits, and how many postings it holds.
+
+    `provider` is null for the First Run Budget, which covers every Provider; `detail` is
+    what the Provider said, for an account refusal; `next_try_at` is when one call is tried
+    again, for an account refusal only."""
+
+    id: int
+    reason: WaitReason
+    provider: Provider | None
+    detail: str | None
+    since: datetime
+    next_try_at: datetime | None
+    waiting_postings: int
+
+    @classmethod
+    def of(cls, wait: Wait, waiting_postings: int) -> "WaitRead":
+        return cls(
+            id=wait.id,
+            reason=wait.reason,
+            provider=wait.provider,
+            detail=wait.detail,
+            since=wait.since,
+            next_try_at=wait.next_try_at,
+            waiting_postings=waiting_postings,
+        )
