@@ -19,10 +19,14 @@ A run that failed, of either kind, is not handed out again the same UTC day: the
 run tries again, a Full Sweep still being due if it was one.
 
 The ETL asks what is due, runs it and reports each run, and asks again until nothing is.
+What it is handed out of what is due, each run holding its pages of its Search Provider's
+Monthly Cap until it is reported, is `caps.hand_out`'s; an estimate of a month replays these
+same rules over settings not saved yet (see `estimate`).
 """
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time
 
 from sqlalchemy import and_, func, select
@@ -30,7 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout import frequencies
 from job_scout.ats_registry import domain as ats_registry
+from job_scout.ats_registry.registry import BY_NAME
 from job_scout.discovery.models import RunKind, SearchRun
+from job_scout.frequencies import Frequency
 from job_scout.search_providers import domain as search_providers
 from job_scout.search_providers import options
 from job_scout.search_providers.models import (
@@ -38,6 +44,7 @@ from job_scout.search_providers.models import (
     FRESHNESS_DAYS,
     FULL_SWEEP_DAYS,
     Freshness,
+    FullSweepFrequency,
     SearchProvider,
     SearchProviderKey,
 )
@@ -65,12 +72,103 @@ class Due:
     runs: list[DueRun]
 
 
-# A combination, as its runs are recorded
-type _Combination = tuple[int, str, SearchProvider]
+@dataclass(frozen=True)
+class Draft:
+    """Settings not saved yet, each laid over the saved one it names: what an estimate is
+    made for. An empty draft is the settings as saved."""
+
+    provider_frequencies: Mapping[SearchProvider, Frequency] = field(default_factory=dict)
+    ats_frequencies: Mapping[str, Frequency] = field(default_factory=dict)  # by ATS name
+    pages: Mapping[SearchProvider, int] = field(default_factory=dict)
+    freshness: Freshness | None = None  # of Serper's Fresh Runs
+    full_sweep: FullSweepFrequency | None = None  # how often Serper runs a Full Sweep
 
 
 @dataclass(frozen=True)
-class _History:
+class Setup:
+    """What decides what is due: the active Searches, the Search Providers in use (those with
+    a key, not off) with their keys and frequencies, the ATSs searched and how Discovery runs
+    on each Search Provider."""
+
+    searches: list[Search]
+    keys: dict[SearchProvider, SearchProviderKey]  # in the order Discovery uses them
+    provider_frequencies: dict[SearchProvider, Frequency]
+    atss: list[ats_registry.AtsSearched]
+    chosen: options.Options
+
+
+async def setup(session: AsyncSession, *, owner_id: uuid.UUID, draft: Draft | None = None) -> Setup:
+    """What decides what is due, as saved, with `draft` laid over it when given. Raises
+    `ats_registry.UnknownAts` for a draft frequency of no known ATS."""
+    draft = draft or Draft()
+    unknown = [name for name in draft.ats_frequencies if name not in BY_NAME]
+    if unknown:
+        raise ats_registry.UnknownAts(unknown)
+    found = await search_providers.keys(session, owner_id=owner_id)
+    every = {
+        **await search_providers.frequencies(session, owner_id=owner_id),
+        **draft.provider_frequencies,
+    }
+    in_use = {name: key for name, key in found.items() if every[name] != "off"}
+    atss = [
+        replace(each, frequency=draft.ats_frequencies.get(each.ats.name, each.frequency))
+        for each in await ats_registry.frequencies(session, owner_id=owner_id)
+    ]
+    saved = await options.options(session, owner_id=owner_id)
+    return Setup(
+        searches=await searches.active(session, owner_id=owner_id),
+        keys=in_use,
+        provider_frequencies={name: every[name] for name in in_use},
+        atss=[each for each in atss if each.frequency != "off"],
+        chosen=options.Options(
+            pages={**saved.pages, **draft.pages},
+            freshness=draft.freshness or saved.freshness,
+            full_sweep=draft.full_sweep or saved.full_sweep,
+        ),
+    )
+
+
+# A combination, as its runs are recorded
+type Combination = tuple[int, str, SearchProvider]
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    """A combination of an active Search, a search host and a Search Provider in use, and how
+    many UTC days apart it runs: None when off somewhere."""
+
+    search: Search
+    host: str
+    search_provider: SearchProvider
+    every: int | None
+
+    @property
+    def combination(self) -> Combination:
+        return self.search.id, self.host, self.search_provider
+
+
+def scheduled(setup: Setup) -> list[Scheduled]:
+    """Every combination the setup makes, in the order what is due is handed out: by Search,
+    in the Screening Rules' order; then by Search Provider, Serper first; then by host, in the
+    registry's order."""
+    return [
+        Scheduled(
+            search=search,
+            host=host,
+            search_provider=provider,
+            every=frequencies.every([search.frequency, each.frequency, provider_frequency]),
+        )
+        for search in setup.searches
+        for provider, provider_frequency in setup.provider_frequencies.items()
+        for each in setup.atss
+        for host in each.ats.search_hosts
+    ]
+
+
+@dataclass(frozen=True)
+class History:
+    """How a combination's runs went."""
+
     last_success: date | None  # the UTC day of its latest run that did not fail
     last_full_sweep: date | None  # the UTC day of its latest Full Sweep that did not fail
     failed_today: bool
@@ -80,36 +178,29 @@ async def due(session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | Non
     """The Search Runs that are due, in order: by Search, in the Screening Rules' order; then
     by Search Provider, Serper first; then by host, in the registry's order."""
     today = (now or datetime.now(UTC)).astimezone(UTC).date()
-    in_use = await search_providers.in_use(session, owner_id=owner_id)
-    searched = await ats_registry.searched(session, owner_id=owner_id)
-    active = await searches.active(session, owner_id=owner_id)
-    chosen = await options.options(session, owner_id=owner_id)
-    history = await _histories(session, owner_id, today)
+    found = await setup(session, owner_id=owner_id)
+    history = await histories(session, owner_id=owner_id, today=today)
     runs = []
-    for search in active:
-        for provider, (_, provider_frequency) in in_use.items():
-            for each in searched:
-                every = frequencies.every([search.frequency, each.frequency, provider_frequency])
-                for host in each.ats.search_hosts:
-                    kind = _kind_due(
-                        history.get((search.id, host, provider)), every, provider, chosen, today
-                    )
-                    if kind is not None:
-                        runs.append(
-                            DueRun(
-                                search=search,
-                                host=host,
-                                search_provider=provider,
-                                kind=kind,
-                                freshness=chosen.freshness if kind == "fresh" else "none",
-                                max_pages=chosen.pages[provider],
-                            )
-                        )
-    return Due(keys=[key for key, _ in in_use.values()], runs=runs)
+    for each in scheduled(found):
+        kind = kind_due(
+            history.get(each.combination), each.every, each.search_provider, found.chosen, today
+        )
+        if kind is not None:
+            runs.append(
+                DueRun(
+                    search=each.search,
+                    host=each.host,
+                    search_provider=each.search_provider,
+                    kind=kind,
+                    freshness=found.chosen.freshness if kind == "fresh" else "none",
+                    max_pages=found.chosen.pages[each.search_provider],
+                )
+            )
+    return Due(keys=list(found.keys.values()), runs=runs)
 
 
-def _kind_due(
-    history: _History | None,
+def kind_due(
+    history: History | None,
     every: int | None,
     provider: SearchProvider,
     chosen: options.Options,
@@ -138,9 +229,9 @@ def _kind_due(
     return "full" if looks_back is not None and since_success > looks_back else "fresh"
 
 
-async def _histories(
-    session: AsyncSession, owner_id: uuid.UUID, today: date
-) -> dict[_Combination, _History]:
+async def histories(
+    session: AsyncSession, *, owner_id: uuid.UUID, today: date
+) -> dict[Combination, History]:
     """How each combination the owner ran went: its latest success and its latest Full Sweep
     that succeeded, and whether it failed today."""
     start_of_today = datetime.combine(today, time.min, UTC)
@@ -158,7 +249,7 @@ async def _histories(
         .group_by(SearchRun.search_id, SearchRun.host, SearchRun.search_provider)
     )
     return {
-        (search_id, host, provider): _History(
+        (search_id, host, provider): History(
             last_success=_utc_day(last_success),
             last_full_sweep=_utc_day(last_full_sweep),
             failed_today=bool(failed_today),

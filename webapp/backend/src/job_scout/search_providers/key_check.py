@@ -1,9 +1,11 @@
 """Checks a Search Provider's key with one real search request, the only way either Search
-Provider offers. The request counts as use on the owner's plan.
+Provider offers. The request counts as use on the owner's plan, and toward its Monthly Cap,
+whenever the Search Provider answered it, refusing the key or not.
 
 This is the one search the webapp makes: the ETL runs every Search (ADR 0001).
 """
 
+from dataclasses import dataclass
 from typing import assert_never
 
 import httpx2
@@ -22,31 +24,42 @@ _TIMEOUT = httpx2.Timeout(20.0, connect=10.0)
 _REASON_LENGTH = 300
 
 
-async def problem(
+@dataclass(frozen=True)
+class Checked:
+    """How a key's check went."""
+
+    # Why the key cannot be used, as shown to the user and without the key itself; None when
+    # the Search Provider answered a search with it
+    problem: str | None
+    answered: bool  # whether the Search Provider answered the request, which then counts
+
+
+async def check(
     search_provider: SearchProvider,
     api_key: str,
     *,
     transport: httpx2.AsyncBaseTransport | None = None,
-) -> str | None:
-    """Why the key cannot be used, as shown to the user and without the key itself, or None
-    when the Search Provider answered a search with it. The request goes over `transport`
-    when given (in tests), and is never retried."""
+) -> Checked:
+    """Check the key with one search. The request goes over `transport` when given (in
+    tests), and is never retried."""
     name = SEARCH_PROVIDER_NAMES[search_provider]
     if not all("!" <= character <= "~" for character in api_key):
-        # No request header could carry it
-        return f"This is not a {name} key: it holds spaces or characters no key has"
+        # No request header could carry it, so none is made
+        return Checked(f"This is not a {name} key: it holds spaces or characters no key has", False)
     try:
         async with httpx2.AsyncClient(timeout=_TIMEOUT, transport=transport) as http:
             response = await _search(http, search_provider, api_key)
     except httpx2.RequestError as error:
-        return f"{name} could not be reached to check the key: {type(error).__name__}"
+        return Checked(
+            f"{name} could not be reached to check the key: {type(error).__name__}", False
+        )
     if response.is_success:
-        return None
+        return Checked(None, True)
     reason = _reason(response).replace(api_key, "[key]").strip()[:_REASON_LENGTH]
     reason = reason or f"it answered {response.status_code}"
     if response.status_code == 429 or response.status_code >= 500:
-        return f"{name} could not check the key, try again later: {reason}"
-    return f"{name} refused the key: {reason}"
+        return Checked(f"{name} could not check the key, try again later: {reason}", True)
+    return Checked(f"{name} refused the key: {reason}", True)
 
 
 async def _search(

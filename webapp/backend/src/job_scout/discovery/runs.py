@@ -5,6 +5,10 @@ The ETL retries a report whose answer it did not get. Each names its run by an i
 made, the same on every retry, so a run reported twice is recorded once. A failed run that
 had found something reports twice too, its failure and then its results, and is one run, which
 failed: it never passes for a success in between.
+
+A run reported for the first time settles the oldest lease still open on its Search, host and
+Search Provider (see `caps`): from then on its own requests count toward the Monthly Cap, in
+the lease's month, instead of what the lease held.
 """
 
 import uuid
@@ -17,7 +21,7 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry import domain as ats_registry
-from job_scout.discovery.models import FirstRun, RunKind, SearchRun
+from job_scout.discovery.models import FirstRun, RunKind, SearchRun, SearchRunLease
 from job_scout.search_providers import domain as search_providers
 from job_scout.search_providers.models import Freshness, SearchProvider
 from job_scout.searches import domain as searches
@@ -53,7 +57,8 @@ async def record(
     error: str | None = None,
 ) -> SearchRun:
     """Record a run not reported before, of a removed Search too, since a run may end after
-    the rules dropped it; the caller commits. Raises `searches.NoSuchSearch`, and
+    the rules dropped it, settling the oldest lease open on its combination; the caller holds
+    Discovery's lock, and commits. Raises `searches.NoSuchSearch`, and
     `ats_registry.UnknownSearchHost`."""
     await searches.require(session, owner_id=owner_id, search_id=reported.search_id)
     ats_registry.on_search_host(reported.host)
@@ -71,8 +76,30 @@ async def record(
         error=error,
     )
     session.add(run)
+    lease = await session.scalar(
+        select(SearchRunLease)
+        .where(
+            SearchRunLease.owner_id == owner_id,
+            SearchRunLease.search_id == reported.search_id,
+            SearchRunLease.host == reported.host,
+            SearchRunLease.search_provider == reported.search_provider,
+            SearchRunLease.run_id.is_(None),
+        )
+        .order_by(SearchRunLease.handed_out_at, SearchRunLease.id)
+        .limit(1)
+    )
+    if lease is not None:
+        lease.run_id = reported.run_id
     await session.flush()
     return run
+
+
+async def lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
+    """Record the owner's Search Runs, and hand them out, one at a time until the transaction
+    ends, so two runs never both take the day's last room under the limit, nor two asks for
+    what is due the last of a Monthly Cap."""
+    key = func.hashtextextended(f"discovery:{owner_id}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
 
 
 # How each Search last ran

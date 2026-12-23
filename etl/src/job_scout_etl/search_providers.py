@@ -12,7 +12,9 @@ is the page's own: a Google redirect, which Serper may give instead, is resolved
 
 Every request is retried when the provider could not answer it (see `retries`); any other
 error answer, one still unanswered after the last attempt, or one of a shape the provider
-does not document, fails the query as `SearchFailed`. A failure's message never holds the
+does not document, fails the query as `SearchFailed`. So does reaching the most requests the
+query may make, retries included, the webapp's share of the Monthly Cap for it: no request is
+made past it, and what the pages before found is kept. A failure's message never holds the
 provider's key, even when the provider's answer repeats it.
 """
 
@@ -358,6 +360,11 @@ async def _ask(
             answered=answered,
             **kwargs,
         )
+    except retries.AllowanceUsed as used:
+        raise SearchFailed(
+            f"Stopped after {answered.count} requests to {provider}, the most this run may make"
+            " of the Monthly Cap, before every page was read"
+        ) from used
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error
     except httpx2.RequestError as error:  # an answer that could not be read, such as one

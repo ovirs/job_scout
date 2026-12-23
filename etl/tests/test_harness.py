@@ -23,7 +23,7 @@ async def test_an_outside_service_answers_only_what_a_test_serves(etl: Etl) -> N
 
 async def test_the_webapp_host_reaches_the_in_process_webapp(etl: Etl) -> None:
     async with httpx2.AsyncClient(transport=etl.transport, base_url=WEBAPP) as http:
-        response = await http.get("/api/etl/searches")
+        response = await http.post("/api/etl/searches/due", json={"batch_id": "1"})
 
     assert response.status_code == 401  # the real app, which wants the service credential
     assert etl.outside.requests == []

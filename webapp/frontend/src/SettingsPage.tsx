@@ -22,6 +22,8 @@ import {
   listProvidersQueryKey,
   listSearchProvidersOptions,
   listSearchProvidersQueryKey,
+  listSearchRequestsOptions,
+  listSearchRequestsQueryKey,
   refreshModelsMutation,
   removeProviderKeyMutation,
   removeSearchProviderKeyMutation,
@@ -31,17 +33,20 @@ import {
   saveProviderKeyMutation,
   saveSearchProviderFrequencyMutation,
   saveSearchProviderKeyMutation,
+  saveSearchProviderMonthlyCapMutation,
   saveSearchProviderPagesMutation,
   saveSerperFreshnessMutation,
   saveSerperFullSweepMutation,
   saveShowSnapshotsMutation,
   unhideModelMutation,
 } from './api/@tanstack/react-query.gen'
+import { estimateSearchRequests } from './api/sdk.gen'
 import type {
   AtsFrequencyRead,
   CallStep,
   DefaultRead,
   DefaultsSave,
+  EstimateDraft,
   Freshness,
   FullSweepFrequency,
   ModelChoiceBody,
@@ -52,10 +57,13 @@ import type {
   ProviderModelsRead,
   ProviderRead,
   SearchProviderRead,
+  SearchRequestsRead,
   TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
-import { FrequencyPicker, SettingPicker } from './FrequencyPicker'
+import { CapNotices } from './CapNotices'
+import { DiscoveryDraftProvider, hasChanges, useDiscoveryDraft } from './DiscoveryDraft'
+import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
@@ -68,8 +76,10 @@ export function SettingsPage() {
       <ProvidersSection />
       <ModelsSection />
       <DefaultsSection />
-      <SearchProvidersSection />
-      <DiscoverySection />
+      <DiscoveryDraftProvider>
+        <SearchProvidersSection />
+        <DiscoverySection />
+      </DiscoveryDraftProvider>
       <ScreeningSection />
       <UsageSection />
     </section>
@@ -454,6 +464,15 @@ function SearchProvidersSection() {
         most ATS results. Each page read is one request: Serper reads up to 6 pages of 10 results
         and Brave 2 of 20 unless you choose otherwise.
       </p>
+      <p className="hint">
+        Each Search Provider has a Monthly Cap in requests, 2,000 on Serper and 900 on Brave
+        unless you choose otherwise or turn it off. A run is started only while its pages fit in
+        what is left of the month; once they do not, its Search Runs wait until the next month,
+        while the other Search Provider goes on. Key checks count too. A change to how often,
+        how many pages, the filter or Full Sweeps, here or for an ATS below, is saved only when
+        you press Save, so that you can see first what a month would use.
+      </p>
+      <CapNotices />
       {searchProviders.isPending && <Loading />}
       {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
       {searchProviders.data && (
@@ -472,9 +491,88 @@ function SearchProvidersSection() {
               <SearchProviderItem key={each.search_provider} searchProvider={each} />
             ))}
           </ul>
+          <RequestsEstimate searchProviders={searchProviders.data} />
         </>
       )}
     </>
+  )
+}
+
+/** Refetch everything a saved Discovery setting changes: the Search Providers, this month's
+ * requests and the month's estimate. */
+function useDiscoverySaved() {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: listSearchRequestsQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: listAtsFrequenciesQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: [ESTIMATE] })
+  }
+}
+
+const ESTIMATE = 'estimateSearchRequests'
+
+/** The month's requests per Search Provider for the settings in `draft`, laid over the saved
+ * ones. */
+function useEstimate(draft: EstimateDraft, enabled = true) {
+  return useQuery({
+    queryKey: [ESTIMATE, draft],
+    queryFn: async ({ signal }) => {
+      const { data } = await estimateSearchRequests({ body: draft, signal, throwOnError: true })
+      return data
+    },
+    enabled,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** What a month of Discovery would make through each Search Provider at the settings on
+ * screen, saved or not, next to what the saved ones would. */
+function RequestsEstimate({ searchProviders }: { searchProviders: SearchProviderRead[] }) {
+  const { draft } = useDiscoveryDraft()
+  const changed = hasChanges(draft)
+  const onScreen = useEstimate(draft)
+  const saved = useEstimate({}, changed)
+
+  return (
+    <section aria-label="A month of searches">
+      <h4>A month of searches</h4>
+      <p className="hint">
+        What 30 days of Discovery would make at the settings on screen, saved or not, from how
+        many requests past runs on each ATS took (each page read, and each retry), or each run's
+        pages before any ran. Target Titles are searched as often as the Screening Rules say.
+      </p>
+      {onScreen.isError && <p role="alert">Could not estimate a month of searches.</p>}
+      {onScreen.data && (
+        <ul className="rows">
+          {onScreen.data.map((each) => {
+            const provider = searchProviders.find((p) => p.search_provider === each.search_provider)
+            const name = provider?.name ?? each.search_provider
+            const cap = provider?.monthly_cap ?? null
+            const asSaved = saved.data?.find((s) => s.search_provider === each.search_provider)
+            return (
+              <li key={each.search_provider} aria-label={`${name} a month`}>
+                <strong>{name}</strong>{' '}
+                {each.in_use ? (
+                  <>
+                    about {each.requests} requests a month, in {each.runs} runs
+                    {changed && asSaved && <> ({asSaved.requests} as saved)</>}
+                    {cap !== null && each.requests > cap && (
+                      <p className="missing">
+                        More than its Monthly Cap of {cap}: some runs would wait for the next
+                        month.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <span className="hint">not searched through: no key, or off</span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -502,13 +600,33 @@ const PAGE_NAMES: Record<string, string> = Object.fromEntries(
 
 function SearchProviderItem({ searchProvider }: { searchProvider: SearchProviderRead }) {
   const queryClient = useQueryClient()
-  const changed = () => queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
-  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: changed })
-  const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: changed })
-  const often = useMutation({ ...saveSearchProviderFrequencyMutation(), onSuccess: changed })
-  const pages = useMutation({ ...saveSearchProviderPagesMutation(), onSuccess: changed })
-  const path = { search_provider: searchProvider.search_provider }
+  const saved = useDiscoverySaved()
+  const keyChanged = () => {
+    void queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: listSearchRequestsQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: [ESTIMATE] })
+  }
+  const { draft, setProviderFrequency, setPages } = useDiscoveryDraft()
+  const provider = searchProvider.search_provider
+  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: keyChanged })
+  const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: keyChanged })
+  const often = useMutation({
+    ...saveSearchProviderFrequencyMutation(),
+    onSuccess: () => {
+      setProviderFrequency(provider, undefined)
+      saved()
+    },
+  })
+  const pages = useMutation({
+    ...saveSearchProviderPagesMutation(),
+    onSuccess: () => {
+      setPages(provider, undefined)
+      saved()
+    },
+  })
+  const path = { search_provider: provider }
   const name = searchProvider.name
+  const draftPages = draft.pages?.[provider]
 
   return (
     <KeyItem
@@ -519,25 +637,36 @@ function SearchProviderItem({ searchProvider }: { searchProvider: SearchProvider
       removing="Discovery stops searching with it. With no key left, it makes no searches."
       note={
         <>
-          <FrequencyPicker
+          <DraftPicker
             label={`Search through ${name}`}
-            value={searchProvider.frequency}
-            onChange={(frequency) => often.mutate({ path, body: { frequency } })}
+            names={FREQUENCY_NAMES}
+            saved={searchProvider.frequency}
+            draft={draft.frequencies?.[provider]}
+            onDraft={(frequency) => {
+              often.reset()
+              setProviderFrequency(provider, frequency)
+            }}
+            onSave={(frequency) => often.mutate({ path, body: { frequency } })}
             saving={often.isPending}
-            saved={often.isSuccess}
+            justSaved={often.isSuccess}
             failed={
               often.isError
                 ? (refusal(often.error) ?? 'Could not save how often. Try again.')
                 : null
             }
           />
-          <SettingPicker
+          <DraftPicker
             label={`Pages read per run on ${name}`}
             names={PAGE_NAMES}
-            value={String(searchProvider.pages)}
-            onChange={(value) => pages.mutate({ path, body: { pages: Number(value) } })}
+            saved={String(searchProvider.pages)}
+            draft={draftPages === undefined ? undefined : String(draftPages)}
+            onDraft={(value) => {
+              pages.reset()
+              setPages(provider, value === undefined ? undefined : Number(value))
+            }}
+            onSave={(value) => pages.mutate({ path, body: { pages: Number(value) } })}
             saving={pages.isPending}
-            saved={pages.isSuccess}
+            justSaved={pages.isSuccess}
             failed={
               pages.isError
                 ? (refusal(pages.error) ?? 'Could not save the pages. Try again.')
@@ -545,15 +674,101 @@ function SearchProviderItem({ searchProvider }: { searchProvider: SearchProvider
             }
           />
           {searchProvider.fresh_runs && (
-            <FreshRunPickers name={name} freshRuns={searchProvider.fresh_runs} onSaved={changed} />
+            <FreshRunPickers name={name} freshRuns={searchProvider.fresh_runs} onSaved={saved} />
           )}
+          <MonthlyCapForm searchProvider={searchProvider} onSaved={saved} />
         </>
       }
     />
   )
 }
 
-/** How a Search Provider runs Fresh Runs and Full Sweeps, each saved as soon as it is changed. */
+/** This month's requests through a Search Provider, against its Monthly Cap. */
+function RequestsThisMonth({ usage }: { usage: SearchRequestsRead }) {
+  const held = usage.held > 0 ? `, and ${usage.held} held by runs not reported yet` : ''
+  return (
+    <div className="hint">
+      This month: {usage.requests} requests used{held}
+      {usage.monthly_cap === null
+        ? ', with no Monthly Cap'
+        : ` of its Monthly Cap of ${usage.monthly_cap}, ${usage.left} left`}
+      .
+    </div>
+  )
+}
+
+/** A Search Provider's Monthly Cap in requests, or none, saved with its button, with this
+ * month's requests. */
+function MonthlyCapForm({
+  searchProvider,
+  onSaved,
+}: {
+  searchProvider: SearchProviderRead
+  onSaved: () => void
+}) {
+  const usage = useQuery(listSearchRequestsOptions())
+  const saved = searchProvider.monthly_cap
+  const [capped, setCapped] = useState(saved !== null)
+  const [count, setCount] = useState(String(saved ?? ''))
+  const save = useMutation({ ...saveSearchProviderMonthlyCapMutation(), onSuccess: onSaved })
+  const name = searchProvider.name
+  const cap = Number(count)
+  const valid = !capped || (count.trim() !== '' && Number.isInteger(cap) && cap >= 1)
+  const mine = usage.data?.find((each) => each.search_provider === searchProvider.search_provider)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (valid) {
+      save.mutate({
+        path: { search_provider: searchProvider.search_provider },
+        body: { monthly_cap: capped ? cap : null },
+      })
+    }
+  }
+
+  return (
+    <form onSubmit={submit} aria-label={`Monthly Cap on ${name}`}>
+      {mine && <RequestsThisMonth usage={mine} />}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={capped}
+          onChange={(event) => {
+            setCapped(event.target.checked)
+            save.reset()
+          }}
+        />
+        Monthly Cap on {name}
+      </label>
+      <label>
+        Requests a month
+        <input
+          type="number"
+          min={1}
+          step={1}
+          required={capped}
+          disabled={!capped}
+          value={count}
+          onChange={(event) => {
+            setCount(event.target.value)
+            save.reset()
+          }}
+        />
+      </label>
+      <div className="actions">
+        <button type="submit" disabled={!valid || save.isPending} aria-busy={save.isPending}>
+          Save cap
+        </button>
+        {save.isSuccess && <span className="hint">Saved</span>}
+      </div>
+      {save.isError && (
+        <p role="alert">{refusal(save.error) ?? 'Could not save the cap. Try again.'}</p>
+      )}
+    </form>
+  )
+}
+
+/** How a Search Provider runs Fresh Runs and Full Sweeps, each saved when the user says. */
 function FreshRunPickers({
   name,
   freshRuns,
@@ -563,31 +778,54 @@ function FreshRunPickers({
   freshRuns: NonNullable<SearchProviderRead['fresh_runs']>
   onSaved: () => void
 }) {
-  const freshness = useMutation({ ...saveSerperFreshnessMutation(), onSuccess: onSaved })
-  const fullSweep = useMutation({ ...saveSerperFullSweepMutation(), onSuccess: onSaved })
+  const { draft, setFreshness, setFullSweep } = useDiscoveryDraft()
+  const freshness = useMutation({
+    ...saveSerperFreshnessMutation(),
+    onSuccess: () => {
+      setFreshness(undefined)
+      onSaved()
+    },
+  })
+  const fullSweep = useMutation({
+    ...saveSerperFullSweepMutation(),
+    onSuccess: () => {
+      setFullSweep(undefined)
+      onSaved()
+    },
+  })
 
   return (
     <>
-      <SettingPicker
+      <DraftPicker
         label={`Fresh Runs on ${name} ask for pages from`}
         names={FRESHNESS_NAMES}
-        value={freshRuns.freshness}
-        onChange={(value) => freshness.mutate({ body: { freshness: value } })}
+        saved={freshRuns.freshness}
+        draft={draft.freshness ?? undefined}
+        onDraft={(value) => {
+          freshness.reset()
+          setFreshness(value)
+        }}
+        onSave={(value) => freshness.mutate({ body: { freshness: value } })}
         saving={freshness.isPending}
-        saved={freshness.isSuccess}
+        justSaved={freshness.isSuccess}
         failed={
           freshness.isError
             ? (refusal(freshness.error) ?? 'Could not save the filter. Try again.')
             : null
         }
       />
-      <SettingPicker
+      <DraftPicker
         label={`Full Sweeps on ${name}`}
         names={FULL_SWEEP_NAMES}
-        value={freshRuns.full_sweep}
-        onChange={(value) => fullSweep.mutate({ body: { full_sweep: value } })}
+        saved={freshRuns.full_sweep}
+        draft={draft.full_sweep ?? undefined}
+        onDraft={(value) => {
+          fullSweep.reset()
+          setFullSweep(value)
+        }}
+        onSave={(value) => fullSweep.mutate({ body: { full_sweep: value } })}
         saving={fullSweep.isPending}
-        saved={fullSweep.isSuccess}
+        justSaved={fullSweep.isSuccess}
         failed={
           fullSweep.isError
             ? (refusal(fullSweep.error) ?? 'Could not save how often. Try again.')
@@ -617,7 +855,7 @@ function DiscoverySection() {
   )
 }
 
-/** How often Discovery searches each known ATS, saved as soon as it is changed. */
+/** How often Discovery searches each known ATS, saved when the user says. */
 function AtsFrequencies() {
   const atss = useQuery(listAtsFrequenciesOptions())
 
@@ -646,10 +884,14 @@ function AtsFrequencies() {
 }
 
 function AtsFrequencyItem({ ats }: { ats: AtsFrequencyRead }) {
-  const queryClient = useQueryClient()
+  const saved = useDiscoverySaved()
+  const { draft, setAtsFrequency } = useDiscoveryDraft()
   const save = useMutation({
     ...saveAtsFrequencyMutation(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: listAtsFrequenciesQueryKey() }),
+    onSuccess: () => {
+      setAtsFrequency(ats.name, undefined)
+      saved()
+    },
   })
 
   return (
@@ -658,12 +900,18 @@ function AtsFrequencyItem({ ats }: { ats: AtsFrequencyRead }) {
       <span className="badges">
         {ats.supported ? <Badge tone="good">Supported</Badge> : <Badge>Leads only</Badge>}
       </span>
-      <FrequencyPicker
+      <DraftPicker
         label={`Search ${ats.label}`}
-        value={ats.frequency}
-        onChange={(frequency) => save.mutate({ path: { ats: ats.name }, body: { frequency } })}
+        names={FREQUENCY_NAMES}
+        saved={ats.frequency}
+        draft={draft.ats_frequencies?.[ats.name]}
+        onDraft={(frequency) => {
+          save.reset()
+          setAtsFrequency(ats.name, frequency)
+        }}
+        onSave={(frequency) => save.mutate({ path: { ats: ats.name }, body: { frequency } })}
         saving={save.isPending}
-        saved={save.isSuccess}
+        justSaved={save.isSuccess}
         failed={
           save.isError ? (refusal(save.error) ?? 'Could not save how often. Try again.') : null
         }

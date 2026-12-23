@@ -277,7 +277,7 @@ def asked_what_is_due(etl: Etl) -> int:
     return sum(
         1
         for request in etl.webapp.requests
-        if request.method == "GET" and request.url.path == "/api/etl/searches"
+        if request.method == "POST" and request.url.path == "/api/etl/searches/due"
     )
 
 
@@ -1530,10 +1530,13 @@ async def set_lever_daily(user: httpx2.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
-async def due_now(user: httpx2.AsyncClient) -> list[tuple[str, str, str]]:
-    """The Search Runs the webapp says are due, as `(provider, kind, freshness)`, in order."""
-    response = await user.get("/api/etl/searches", headers=ETL)
+async def due_now(user: httpx2.AsyncClient, settings: Settings) -> list[tuple[str, str, str]]:
+    """The Search Runs the webapp says are due, as `(provider, kind, freshness)`, in order: a
+    look, which leaves them to the ETL's next Discovery run rather than holding them."""
+    response = await user.post("/api/etl/searches/due", json={"batch_id": "look"}, headers=ETL)
     assert response.status_code == 200, response.text
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("DELETE FROM search_run_leases WHERE batch_id = 'look'")
     return [(r["provider"], r["kind"], r["freshness"]) for r in response.json()["search_runs"]]
 
 
@@ -1591,7 +1594,7 @@ async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_th
     await discover(etl)  # a Fresh Run
     days_pass(webapp_settings, 1)
     # A Fresh Run is due, and so is the weekly Full Sweep: only the Full Sweep runs
-    assert await due_now(user) == [("serper", "full", "none")]
+    assert await due_now(user, webapp_settings) == [("serper", "full", "none")]
     # Its first page is read; its second fails, even when asked again
     serper.answer_next(
         q, serper_page(*[lever(n) for n in range(10)]), *[httpx2.Response(500)] * ATTEMPTS
@@ -1626,14 +1629,14 @@ async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_th
     assert (await last_runs(user))["remote"][0] == "failed"
 
     # Nothing else is due for it that UTC day, of either kind
-    assert await due_now(user) == []
+    assert await due_now(user, webapp_settings) == []
     serper.asked.clear()
     assert await discover(etl) == tasks.Discovered(searches=0, failed=0)
     assert serper.asked == []
 
     # The next day, only the Full Sweep is due
     days_pass(webapp_settings, 1)
-    assert await due_now(user) == [("serper", "full", "none")]
+    assert await due_now(user, webapp_settings) == [("serper", "full", "none")]
 
 
 @pytest.mark.parametrize(

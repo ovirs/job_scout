@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, func, true
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -74,3 +74,37 @@ class FirstRun(Base):
     # The last UTC day of it that the limit left one of the ATS's companies out, whichever
     # host it was found on
     left_out_on: Mapped[date | None]
+
+
+class SearchRunLease(Base):
+    """A Search Run handed out to the ETL as due, and the requests it holds of its Search
+    Provider's Monthly Cap until it is reported: then its run's own requests count instead.
+    One never reported goes on holding them for its month, since they may have been spent."""
+
+    __tablename__ = "search_run_leases"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "run_id"),
+        # The leases not reported yet, as handing out and each report look them up
+        Index(
+            "ix_search_run_leases_open",
+            "owner_id",
+            "search_id",
+            "host",
+            "search_provider",
+            postgresql_where="run_id IS NULL",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Made by the ETL, one per Discovery run: what it asks for again under the same one
+    # replaces what it was handed and did not report
+    batch_id: Mapped[str]
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"))
+    host: Mapped[str]
+    search_provider: Mapped[SearchProvider] = mapped_column(String)
+    kind: Mapped[RunKind] = mapped_column(String)
+    max_requests: Mapped[int]  # the most the run may make, retries included
+    handed_out_at: Mapped[datetime]  # the month it counts in
+    # The run that reported it, by the ETL's id; None until then
+    run_id: Mapped[str | None]

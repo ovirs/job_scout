@@ -2403,7 +2403,7 @@
     "/api/settings/search-providers": {
       "get": {
         "summary": "List Search Providers",
-        "description": "Every Search Provider, the owner's key for it, masked, how often Discovery searches\nthrough it (Serper daily and Brave weekly unless the owner set another), and the most pages\na run reads on it (6 of 10 results on Serper and 2 of 20 on Brave unless the owner set\nanother). Serper's also says how its Fresh Runs and Full Sweeps run: Fresh Runs ask for\npages of the past week, and a Full Sweep runs every 4 weeks, unless the owner set another.\nDiscovery runs on the ones that have a key and are not off; with none, it makes no\nsearch.",
+        "description": "Every Search Provider, the owner's key for it, masked, how often Discovery searches\nthrough it (Serper daily and Brave weekly unless the owner set another), and the most pages\na run reads on it (6 of 10 results on Serper and 2 of 20 on Brave unless the owner set\nanother), and its Monthly Cap in requests (2,000 on Serper and 900 on Brave unless the\nowner set another or turned it off). Serper's also says how its Fresh Runs and Full Sweeps\nrun: Fresh Runs ask for pages of the past week, and a Full Sweep runs every 4 weeks,\nunless the owner set another. Discovery runs on the ones that have a key and are not off;\nwith none, it makes no search.",
         "operationId": "list_search_providers",
         "responses": {
           "200": {
@@ -2477,6 +2477,60 @@
         }
       }
     },
+    "/api/settings/search-providers/{search_provider}/monthly-cap": {
+      "put": {
+        "summary": "Save Search Provider Monthly Cap",
+        "description": "Set the most requests Discovery makes through the Search Provider in a calendar month\n(UTC), or null to turn the cap off, from Discovery's next ask for what is due. Search Runs\nwhose pages would not fit in what is left of the month wait for the next month, or a\nhigher cap; a key's check is never held back by it, but counts toward it.",
+        "operationId": "save_search_provider_monthly_cap",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyCapSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/search-providers/serper/full-sweep": {
       "put": {
         "summary": "Save Serper Full Sweep",
@@ -2519,7 +2573,7 @@
     "/api/settings/search-providers/{search_provider}/key": {
       "put": {
         "summary": "Save Search Provider Key",
-        "description": "Save the owner's key for the Search Provider, replacing any earlier one; Discovery uses\nit from its next run. Checked first with one search request, which counts as use on the\nowner's plan: a key the search does not work with is not saved, and the reason is\nreturned (422).",
+        "description": "Save the owner's key for the Search Provider, replacing any earlier one; Discovery uses\nit from its next run. Checked first with one search request, which counts as use on the\nowner's plan and toward the Monthly Cap whenever the Search Provider answered it: a key\nthe search does not work with is not saved, and the reason is returned (422).",
         "operationId": "save_search_provider_key",
         "parameters": [
           {
@@ -3008,6 +3062,72 @@
         }
       }
     },
+    "/api/search-providers/usage": {
+      "get": {
+        "summary": "List Search Requests",
+        "description": "What each Search Provider used of its Monthly Cap this calendar month (UTC): the\nrequests its Search Runs reported, retries and failures included, and its key checks\nmade; those held by runs handed out and not reported yet; and what is left. One in use\nwhose cap leaves less than a run's pages is stopped: its Search Runs wait until the next\nmonth begins, or a higher cap, while the other goes on.",
+        "operationId": "list_search_requests",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchRequestsRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Search Requests"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/estimate": {
+      "post": {
+        "summary": "Estimate Search Requests",
+        "description": "What a month of Discovery would make through each Search Provider, in requests, for\nthe settings as saved with the draft's laid over them, so that a change can be weighed\nbefore it is saved; nothing is saved. It replays the next 30 days with the rules that say\nwhat is due, from each combination's own history, every run taken to succeed, each\ncounted at what past successful runs of its host, Search Provider and kind made on\naverage, up to its pages, or at its pages with no such run yet. 422 for a frequency of no\nknown ATS.",
+        "operationId": "estimate_search_requests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchRequestsEstimateRead"
+                  },
+                  "type": "array",
+                  "title": "Response Estimate Search Requests"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/discovery": {
       "get": {
         "summary": "Get Discovery Options",
@@ -3403,11 +3523,21 @@
         ]
       }
     },
-    "/api/etl/searches": {
-      "get": {
+    "/api/etl/searches/due": {
+      "post": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. Each comes with its kind and the most pages to\nread: a combination's first run is a Full Sweep, with no freshness filter; on Serper the\nlater ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own\nfrequency, which alone runs when both are due; a Fresh Run whose filter would not reach\nback to the last success is a Full Sweep instead. On Brave every run is a Full Sweep. The\nETL runs them, reports each, and asks again until none is due.",
+        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. Each comes with its kind and the most pages to\nread: a combination's first run is a Full Sweep, with no freshness filter; on Serper the\nlater ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own\nfrequency, which alone runs when both are due; a Fresh Run whose filter would not reach\nback to the last success is a Full Sweep instead. On Brave every run is a Full Sweep.\n\nOnly runs whose pages fit in what is left of their Search Provider's Monthly Cap are\nhanded out, each holding its pages, `max_requests`, until it is reported; the others wait\nfor the next month or a higher cap. A combination handed out to another `batch_id` and\nnot reported is left to it for 6 hours. Asked again under the same `batch_id`, as on a\nretry, what that batch was handed and has not reported is handed out afresh in its place.\nThe ETL runs them, reports each, and asks again until none is due.",
         "operationId": "etl_searches",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DueAsk"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3415,6 +3545,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EtlSearches"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -5019,6 +5159,81 @@
         ],
         "title": "DocumentVersionRead"
       },
+      "DueAsk": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Batch Id",
+            "examples": [
+              "5b2e7c1a-9d40-4f8e-a6c3-1e7f0b9d2a54"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id"
+        ],
+        "title": "DueAsk",
+        "description": "Discovery's ask for what is due."
+      },
+      "EstimateDraft": {
+        "properties": {
+          "frequencies": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Frequency"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/SearchProvider"
+            },
+            "type": "object",
+            "title": "Frequencies"
+          },
+          "pages": {
+            "additionalProperties": {
+              "type": "integer",
+              "maximum": 10.0,
+              "minimum": 1.0
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/SearchProvider"
+            },
+            "type": "object",
+            "title": "Pages"
+          },
+          "freshness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Freshness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "full_sweep": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FullSweepFrequency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ats_frequencies": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Frequency"
+            },
+            "type": "object",
+            "title": "Ats Frequencies"
+          }
+        },
+        "type": "object",
+        "title": "EstimateDraft",
+        "description": "Settings on screen, not saved yet, each laid over the saved one it names; those left\nout are as saved."
+      },
       "EtlSearchProvider": {
         "properties": {
           "provider": {
@@ -5072,6 +5287,10 @@
           "max_pages": {
             "type": "integer",
             "title": "Max Pages"
+          },
+          "max_requests": {
+            "type": "integer",
+            "title": "Max Requests"
           }
         },
         "type": "object",
@@ -5083,7 +5302,8 @@
           "provider",
           "kind",
           "freshness",
-          "max_pages"
+          "max_pages",
+          "max_requests"
         ],
         "title": "EtlSearchRun",
         "description": "A Search Run that is due: one Search, on one search host, through one Search\nProvider."
@@ -5111,7 +5331,7 @@
           "search_runs"
         ],
         "title": "EtlSearches",
-        "description": "What Discovery is to run now: the Search Providers in use, with their keys, and the\nSearch Runs that are due."
+        "description": "What Discovery is to run now: the Search Providers in use, with their keys, and the\nSearch Runs that are due and fit in what is left of their Search Provider's Monthly\nCap."
       },
       "EtlWatchlistEntry": {
         "properties": {
@@ -6327,6 +6547,31 @@
         "title": "ModelsRead",
         "description": "The models of every Provider the owner has set up, and whether dated snapshots are\noffered."
       },
+      "MonthlyCapSave": {
+        "properties": {
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0,
+                "examples": [
+                  2000
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monthly_cap"
+        ],
+        "title": "MonthlyCapSave",
+        "description": "The most requests Discovery makes through a Search Provider in a calendar month (UTC);\nnull turns the cap off."
+      },
       "NoteAdd": {
         "properties": {
           "text": {
@@ -7019,6 +7264,17 @@
                 "type": "null"
               }
             ]
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
           }
         },
         "type": "object",
@@ -7028,10 +7284,11 @@
           "key",
           "frequency",
           "pages",
-          "fresh_runs"
+          "fresh_runs",
+          "monthly_cap"
         ],
         "title": "SearchProviderRead",
-        "description": "A Search Provider, the owner's key for it, never in full, how often Discovery searches\nthrough it once it has a key, and the most pages a run reads on it."
+        "description": "A Search Provider, the owner's key for it, never in full, how often Discovery searches\nthrough it once it has a key, the most pages a run reads on it, and its Monthly Cap."
       },
       "SearchRead": {
         "properties": {
@@ -7110,6 +7367,108 @@
           "leads_found"
         ],
         "title": "SearchRead"
+      },
+      "SearchRequestsEstimateRead": {
+        "properties": {
+          "search_provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "in_use": {
+            "type": "boolean",
+            "title": "In Use"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_provider",
+          "in_use",
+          "runs",
+          "requests"
+        ],
+        "title": "SearchRequestsEstimateRead",
+        "description": "What a month of Discovery would make through a Search Provider."
+      },
+      "SearchRequestsRead": {
+        "properties": {
+          "search_provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month"
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "held": {
+            "type": "integer",
+            "title": "Held"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "stopped": {
+            "type": "boolean",
+            "title": "Stopped"
+          },
+          "run_pages": {
+            "type": "integer",
+            "title": "Run Pages"
+          },
+          "resumes_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Resumes On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_provider",
+          "name",
+          "month",
+          "monthly_cap",
+          "requests",
+          "held",
+          "left",
+          "stopped",
+          "run_pages",
+          "resumes_on"
+        ],
+        "title": "SearchRequestsRead",
+        "description": "What a Search Provider used of its Monthly Cap this calendar month (UTC), and whether\nthe cap has stopped Discovery on it."
       },
       "SearchResult": {
         "properties": {

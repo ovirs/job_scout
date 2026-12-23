@@ -12,13 +12,14 @@ from pydantic import ValidationError
 
 from job_scout import queue
 from job_scout.ats_registry import domain as ats_registry
+from job_scout.discovery import caps
 from job_scout.discovery import domain as discovery
-from job_scout.discovery import due
 from job_scout.etl_api import domain as etl_api
 from job_scout.etl_api import request_body
 from job_scout.etl_api.schemas import (
     AdapterReport,
     BoardSnapshot,
+    DueAsk,
     EtlSearches,
     EtlWatchlistEntry,
     PullOutcome,
@@ -158,8 +159,8 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
     await session.commit()
 
 
-@router.get("/searches")
-async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
+@router.post("/searches/due")
+async def etl_searches(body: DueAsk, session: Session, owner: Owner) -> EtlSearches:
     """Endpoint 4: the Search Providers in use (those with a key, not off), with the key in
     full, and the Search Runs that are due, in order: each active Search, on each search host
     of an ATS whose frequency is not off, through each Search Provider in use, once the least
@@ -169,9 +170,17 @@ async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
     read: a combination's first run is a Full Sweep, with no freshness filter; on Serper the
     later ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own
     frequency, which alone runs when both are due; a Fresh Run whose filter would not reach
-    back to the last success is a Full Sweep instead. On Brave every run is a Full Sweep. The
-    ETL runs them, reports each, and asks again until none is due."""
-    return EtlSearches.of(await due.due(session, owner_id=owner))
+    back to the last success is a Full Sweep instead. On Brave every run is a Full Sweep.
+
+    Only runs whose pages fit in what is left of their Search Provider's Monthly Cap are
+    handed out, each holding its pages, `max_requests`, until it is reported; the others wait
+    for the next month or a higher cap. A combination handed out to another `batch_id` and
+    not reported is left to it for 6 hours. Asked again under the same `batch_id`, as on a
+    retry, what that batch was handed and has not reported is handed out afresh in its place.
+    The ETL runs them, reports each, and asks again until none is due."""
+    handed = await caps.hand_out(session, owner_id=owner, batch_id=body.batch_id)
+    await session.commit()
+    return EtlSearches.of(handed)
 
 
 @router.post("/searches/results")

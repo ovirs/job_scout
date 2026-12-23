@@ -1,8 +1,9 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
 recommended Evaluation default kept through setup, a Search Provider's key added, refused and
-removed, Fresh Runs, Full Sweeps and pages per Search Provider, Discovery's limit on companies
-a day's run adds, and this month's LLM tokens."""
+removed, Fresh Runs, Full Sweeps and pages per Search Provider, each saved when the user says,
+a month's estimate of searches before they do, the Monthly Cap and when it stops Discovery,
+Discovery's limit on companies a day's run adds, and this month's LLM tokens."""
 
 import httpx
 import httpx2
@@ -11,6 +12,8 @@ import pytest
 from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, expect
 from test_etl_api import report_adapters
+from test_screening_rules import REMOTE_US, STAFF, location, saved, title
+from test_searches import save_key
 
 from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
@@ -185,10 +188,13 @@ async def test_how_often_each_ats_and_search_provider_is_searched_is_set(
     await expect(icims.get_by_label("Search iCIMS")).to_have_value("off")
 
     await icims.get_by_label("Search iCIMS").select_option("weekly")
+    await expect(icims).to_contain_text("Not saved")
+    await icims.get_by_role("button", name="Save Search iCIMS").click()
     await expect(icims).to_contain_text("Saved")
     brave = page.get_by_role("list", name="Search Providers").get_by_role("listitem", name="Brave")
     await expect(brave.get_by_label("Search through Brave")).to_have_value("weekly")
     await brave.get_by_label("Search through Brave").select_option("off")
+    await brave.get_by_role("button", name="Save Search through Brave").click()
     await expect(brave).to_contain_text("Saved")
 
     await page.reload()
@@ -216,23 +222,35 @@ async def test_fresh_runs_full_sweeps_and_pages_are_set_and_a_filter_that_misses
     await expect(brave.get_by_label("Pages read per run on Brave")).to_have_value("2")
     await expect(brave.get_by_label("Fresh Runs on Brave ask for pages from")).to_have_count(0)
 
+    save_freshness = serper.get_by_role(
+        "button", name="Save Fresh Runs on Serper ask for pages from"
+    )
     await freshness.select_option("past_day")
+    await save_freshness.click()
     await expect(serper.get_by_role("alert")).to_contain_text(
         "Fresh Runs on Serper look back only the past day, but Discovery would search Lever"
         " every 3 days: the days in between would be missed."
     )
+    await serper.get_by_role(
+        "button", name="Discard Fresh Runs on Serper ask for pages from"
+    ).click()
     await expect(freshness).to_have_value("past_week")
 
     lever = page.get_by_role("region", name="ATSs searched").get_by_role("listitem", name="Lever")
     await lever.get_by_label("Search Lever").select_option("daily")
+    await lever.get_by_role("button", name="Save Search Lever").click()
     await expect(lever).to_contain_text("Saved")
     await freshness.select_option("past_day")
+    await save_freshness.click()
     await expect(serper).to_contain_text("Saved")
     await full_sweep.select_option("every_week")
+    await serper.get_by_role("button", name="Save Full Sweeps on Serper").click()
     await brave.get_by_label("Pages read per run on Brave").select_option("4")
+    await brave.get_by_role("button", name="Save Pages read per run on Brave").click()
     await expect(brave).to_contain_text("Saved")
     # From the other side: searching Lever less often would now miss days
     await lever.get_by_label("Search Lever").select_option("weekly")
+    await lever.get_by_role("button", name="Save Search Lever").click()
     await expect(lever.get_by_role("alert")).to_contain_text("would be missed")
 
     await page.reload()
@@ -240,6 +258,80 @@ async def test_fresh_runs_full_sweeps_and_pages_are_set_and_a_filter_that_misses
     await expect(full_sweep).to_have_value("every_week")
     await expect(brave.get_by_label("Pages read per run on Brave")).to_have_value("4")
     await expect(lever.get_by_label("Search Lever")).to_have_value("daily")
+
+
+async def test_a_months_estimate_follows_changes_on_screen_before_they_are_saved(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await report_adapters(client, "lever")  # searched every 3 days
+        await save_key(client)
+        await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
+
+    await page.goto("/#/settings")
+    serper = page.get_by_role("list", name="Search Providers").get_by_role(
+        "listitem", name="Serper"
+    )
+    month = page.get_by_role("region", name="A month of searches").get_by_role(
+        "listitem", name="Serper a month"
+    )
+    # Every 3 days for 30 days, and a Full Sweep 4 weeks after the first: 11 runs of 6 pages
+    await expect(month).to_contain_text("about 66 requests a month, in 11 runs")
+
+    await serper.get_by_label("Pages read per run on Serper").select_option("3")
+    await expect(month).to_contain_text("about 33 requests a month, in 11 runs (66 as saved)")
+    lever = page.get_by_role("region", name="ATSs searched").get_by_role("listitem", name="Lever")
+    await lever.get_by_label("Search Lever").select_option("weekly")
+    await expect(month).to_contain_text("about 15 requests a month, in 5 runs (66 as saved)")
+
+    await page.reload()  # nothing was saved
+    await expect(month).to_contain_text("about 66 requests a month, in 11 runs")
+    await expect(month).not_to_contain_text("as saved")
+
+    await serper.get_by_label("Pages read per run on Serper").select_option("3")
+    await serper.get_by_role("button", name="Save Pages read per run on Serper").click()
+    await expect(serper).to_contain_text("Saved")
+    await expect(month).to_contain_text("about 33 requests a month, in 11 runs")
+    await expect(month).not_to_contain_text("as saved")
+
+
+async def test_a_monthly_cap_is_set_and_settings_and_searches_say_when_it_stops_discovery(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await save_key(client)  # its check: one request
+
+    await page.goto("/#/settings")
+    cap = page.get_by_role("form", name="Monthly Cap on Serper")
+    await expect(cap).to_contain_text(
+        "This month: 1 requests used of its Monthly Cap of 2000, 1999 left."
+    )
+    await expect(cap.get_by_label("Requests a month")).to_have_value("2000")
+    await cap.get_by_label("Requests a month").fill("4")
+    await cap.get_by_role("button", name="Save cap").click()
+    await expect(cap).to_contain_text("Saved")
+
+    # 3 left, fewer than the 6 pages a run reads
+    stopped = (
+        "Discovery on Serper has stopped: its Monthly Cap of 4 requests leaves 3 this month"
+        " (1 are used), fewer than the 6 a run reads. Its Search Runs wait, and resume on "
+    )
+    notice = page.get_by_role("alert").filter(has_text="Discovery on Serper has stopped")
+    await expect(notice).to_contain_text(stopped)
+    await page.goto("/#/searches")
+    await expect(notice).to_contain_text(stopped)
+    settings_text = await notice.inner_text()
+
+    await page.goto("/#/settings")
+    assert await notice.inner_text() == settings_text  # word for word, the date too
+    await cap.get_by_label("Monthly Cap on Serper").uncheck()
+    await cap.get_by_role("button", name="Save cap").click()
+    await expect(cap).to_contain_text("This month: 1 requests used, with no Monthly Cap.")
+    await expect(notice).to_have_count(0)
 
 
 async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(

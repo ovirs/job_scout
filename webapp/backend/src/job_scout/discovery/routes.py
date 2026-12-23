@@ -1,15 +1,22 @@
 from fastapi import APIRouter, HTTPException
 
 from job_scout.ats_registry import domain as ats_registry
+from job_scout.discovery import caps, estimate, freshness, runs
 from job_scout.discovery import domain as discovery
-from job_scout.discovery import freshness, runs
-from job_scout.discovery.schemas import AtsFrequencyRead, DiscoveryOptionsBody, SearchGroupRead
+from job_scout.discovery.schemas import (
+    AtsFrequencyRead,
+    DiscoveryOptionsBody,
+    EstimateDraft,
+    SearchGroupRead,
+    SearchRequestsEstimateRead,
+    SearchRequestsRead,
+)
 from job_scout.frequencies import FrequencySave
 from job_scout.routing import Owner, Session
 from job_scout.screening_rules import domain as screening_rules
 from job_scout.screening_rules.schemas import ScreeningRulesRead
 from job_scout.search_providers import domain as search_providers
-from job_scout.search_providers.models import SearchProvider
+from job_scout.search_providers.models import SEARCH_PROVIDERS, SearchProvider
 from job_scout.search_providers.schemas import FreshnessSave, SearchProviderRead
 from job_scout.searches import domain as searches
 
@@ -124,6 +131,35 @@ async def save_serper_freshness(
     await session.commit()
     setups = await search_providers.setups(session, owner_id=owner)
     return SearchProviderRead.of("serper", setups["serper"])
+
+
+@router.get("/search-providers/usage")
+async def list_search_requests(session: Session, owner: Owner) -> list[SearchRequestsRead]:
+    """What each Search Provider used of its Monthly Cap this calendar month (UTC): the
+    requests its Search Runs reported, retries and failures included, and its key checks
+    made; those held by runs handed out and not reported yet; and what is left. One in use
+    whose cap leaves less than a run's pages is stopped: its Search Runs wait until the next
+    month begins, or a higher cap, while the other goes on."""
+    usage = await caps.usage(session, owner_id=owner)
+    return [SearchRequestsRead.of(usage[name]) for name in SEARCH_PROVIDERS]
+
+
+@router.post("/settings/search-providers/estimate")
+async def estimate_search_requests(
+    body: EstimateDraft, session: Session, owner: Owner
+) -> list[SearchRequestsEstimateRead]:
+    """What a month of Discovery would make through each Search Provider, in requests, for
+    the settings as saved with the draft's laid over them, so that a change can be weighed
+    before it is saved; nothing is saved. It replays the next 30 days with the rules that say
+    what is due, from each combination's own history, every run taken to succeed, each
+    counted at what past successful runs of its host, Search Provider and kind made on
+    average, up to its pages, or at its pages with no such run yet. 422 for a frequency of no
+    known ATS."""
+    try:
+        found = await estimate.estimate(session, owner_id=owner, draft=body.draft())
+    except ats_registry.UnknownAts as unknown:
+        raise HTTPException(status_code=422, detail=str(unknown)) from None
+    return [SearchRequestsEstimateRead.of(found[name]) for name in SEARCH_PROVIDERS]
 
 
 @router.get("/settings/discovery")

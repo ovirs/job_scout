@@ -163,6 +163,9 @@ class EtlSearchRun(BaseModel):
     # Full Sweep, or a Fresh Run with no filter
     freshness: Freshness
     max_pages: int  # the most pages of results to read
+    # The most requests to make, retries included: what the run holds of the Search
+    # Provider's Monthly Cap until it is reported
+    max_requests: int
 
     @classmethod
     def of(cls, run: due.DueRun) -> "EtlSearchRun":
@@ -175,6 +178,7 @@ class EtlSearchRun(BaseModel):
             kind=run.kind,
             freshness=run.freshness,
             max_pages=run.max_pages,
+            max_requests=run.max_pages,
         )
 
 
@@ -190,9 +194,18 @@ class EtlSearchProvider(BaseModel):
         return cls(provider=key.search_provider, api_key=key.api_key)
 
 
+class DueAsk(BaseModel):
+    """Discovery's ask for what is due."""
+
+    # Made by the ETL, one per Discovery run and the same on every ask of it, retries
+    # included: an ask under it again hands out afresh what it was handed and did not report
+    batch_id: _Identifier = Field(examples=["5b2e7c1a-9d40-4f8e-a6c3-1e7f0b9d2a54"])
+
+
 class EtlSearches(BaseModel):
     """What Discovery is to run now: the Search Providers in use, with their keys, and the
-    Search Runs that are due."""
+    Search Runs that are due and fit in what is left of their Search Provider's Monthly
+    Cap."""
 
     search_providers: list[EtlSearchProvider]  # Serper first; empty while none is in use
     search_runs: list[EtlSearchRun]  # by Search, then Search Provider, then host

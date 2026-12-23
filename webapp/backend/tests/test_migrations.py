@@ -12,7 +12,7 @@ from test_cover_letter_drafts import delete_draft, generated_application, save_d
 from test_cover_letters import RunTasks, cover_letter
 from test_etl_api import ETL, report_adapters
 from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, set_frequency, title
-from test_searches import search_run
+from test_searches import ask_due, search_run
 
 from job_scout import migrations
 from job_scout.config import Settings
@@ -281,7 +281,7 @@ async def test_search_runs_recorded_before_are_full_sweeps_with_no_filter(
             ("full", "none")
         ]
     # So the next run is a Fresh Run, the last Full Sweep being recent enough
-    handed = (await client.get("/api/etl/searches", headers=ETL)).json()["search_runs"]
+    handed = (await ask_due(client)).json()["search_runs"]
     assert [(run["kind"], run["freshness"]) for run in handed] == [("fresh", "past_week")]
 
 

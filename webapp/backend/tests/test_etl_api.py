@@ -34,7 +34,7 @@ A_SEARCH_RUN = {
 ETL_CALLS = [
     ("POST", "/api/etl/adapters", {"adapters": ["greenhouse"]}),
     ("GET", "/api/etl/watchlist", None),
-    ("GET", "/api/etl/searches", None),
+    ("POST", "/api/etl/searches/due", {"batch_id": "1"}),
     ("POST", "/api/etl/searches/failures", {**A_SEARCH_RUN, "error": "Timed out"}),
     ("POST", "/api/etl/searches/results", {**A_SEARCH_RUN, "results": []}),
     ("POST", "/api/etl/boards/snapshots", {"ats": "lever", "ats_board": "acme", "postings": []}),

@@ -56,6 +56,9 @@ class DueRun:
     kind: RunKind
     freshness: Freshness  # how old a page to ask for at most: none for a Full Sweep
     max_pages: int  # the most pages of results to read
+    # The most requests to make, retries included: what the run holds of its provider's
+    # Monthly Cap until it is reported
+    max_requests: int
 
     @property
     def combination(self) -> tuple[int, str, str]:
@@ -201,10 +204,12 @@ class WebappApi:
             },
         )
 
-    async def due(self) -> Due:
+    async def due(self, batch_id: str) -> Due:
         """Endpoint 4: the search providers in use with their keys, and the Search Runs that
-        are due, in the order to run them."""
-        answer = await self._call("GET", "/api/etl/searches")
+        are due and fit in their provider's Monthly Cap, in the order to run them, handed out
+        to the Discovery run `batch_id`: asked again under it, the webapp hands out afresh
+        what it handed it and was not reported."""
+        answer = await self._call("POST", "/api/etl/searches/due", json={"batch_id": batch_id})
         return Due(
             search_providers=[
                 SearchProviderKey(provider=p["provider"], api_key=SecretStr(p["api_key"]))
@@ -220,6 +225,7 @@ class WebappApi:
                     kind=r["kind"],
                     freshness=r["freshness"],
                     max_pages=r["max_pages"],
+                    max_requests=r["max_requests"],
                 )
                 for r in answer["search_runs"]
             ],
