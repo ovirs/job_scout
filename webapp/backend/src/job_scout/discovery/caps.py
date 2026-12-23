@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.discovery import due, runs
 from job_scout.discovery.models import SearchRun, SearchRunLease
+from job_scout.months import month_of, next_month, start
 from job_scout.search_providers import domain as search_providers
 from job_scout.search_providers import options
 from job_scout.search_providers.models import (
@@ -78,7 +79,7 @@ class Usage:
         than a run's pages, so that only a higher cap, or fewer pages a run, resume it."""
         if self.monthly_cap is not None and self.monthly_cap < self.run_pages:
             return None
-        return _next_month(self.month)
+        return next_month(self.month)
 
 
 @dataclass(frozen=True)
@@ -102,28 +103,16 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def month_of(now: datetime) -> date:
-    """The first day of the calendar month, in UTC, that `now` is in."""
-    return now.astimezone(UTC).date().replace(day=1)
-
-
-def _next_month(month: date) -> date:
-    return date(month.year + month.month // 12, month.month % 12 + 1, 1)
-
-
-def _start(day: date) -> datetime:
-    return datetime(day.year, day.month, day.day, tzinfo=UTC)
-
-
 async def usage(
     session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | None = None
 ) -> dict[SearchProvider, Usage]:
-    """What each Search Provider used of its Monthly Cap this month, in the order Discovery
-    uses them. Read under Discovery's lock, so that a run being reported, or handed out, is
-    seen either before or after, never as neither its hold nor its requests."""
+    """What each Search Provider used of its Monthly Cap this month, or the month `now` is in,
+    in the order Discovery uses them; the cap is always the one set today. Read under
+    Discovery's lock, so that a run being reported, or handed out, is seen either before or
+    after, never as neither its hold nor its requests."""
     await runs.lock(session, owner_id)
     month = month_of(now or _now())
-    start, end = _start(month), _start(_next_month(month))
+    since, until = start(month), start(next_month(month))
     counted_at = func.coalesce(SearchRunLease.handed_out_at, SearchRun.ran_at)
     reported = await session.execute(
         select(SearchRun.search_provider, func.sum(SearchRun.requests))
@@ -135,15 +124,15 @@ async def usage(
                 SearchRunLease.run_id == SearchRun.run_id,
             ),
         )
-        .where(SearchRun.owner_id == owner_id, counted_at >= start, counted_at < end)
+        .where(SearchRun.owner_id == owner_id, counted_at >= since, counted_at < until)
         .group_by(SearchRun.search_provider)
     )
     checked = await session.execute(
         select(SearchKeyCheck.search_provider, func.count())
         .where(
             SearchKeyCheck.owner_id == owner_id,
-            SearchKeyCheck.checked_at >= start,
-            SearchKeyCheck.checked_at < end,
+            SearchKeyCheck.checked_at >= since,
+            SearchKeyCheck.checked_at < until,
         )
         .group_by(SearchKeyCheck.search_provider)
     )
@@ -152,8 +141,8 @@ async def usage(
         .where(
             SearchRunLease.owner_id == owner_id,
             _not_reported(),
-            SearchRunLease.handed_out_at >= start,
-            SearchRunLease.handed_out_at < end,
+            SearchRunLease.handed_out_at >= since,
+            SearchRunLease.handed_out_at < until,
         )
         .group_by(SearchRunLease.search_provider)
     )
@@ -176,6 +165,20 @@ async def usage(
         )
         for name in SEARCH_PROVIDERS
     }
+
+
+async def first_used_at(session: AsyncSession, *, owner_id: uuid.UUID) -> datetime | None:
+    """When a Search Provider was first used: a Search Run handed out or reported, or a key
+    checked."""
+    firsts = [
+        await session.scalar(select(func.min(at)).where(owner == owner_id))
+        for at, owner in (
+            (SearchRunLease.handed_out_at, SearchRunLease.owner_id),
+            (SearchRun.ran_at, SearchRun.owner_id),
+            (SearchKeyCheck.checked_at, SearchKeyCheck.owner_id),
+        )
+    ]
+    return min((first for first in firsts if first is not None), default=None)
 
 
 def _not_reported() -> ColumnElement[bool]:

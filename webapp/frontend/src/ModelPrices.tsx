@@ -5,7 +5,7 @@ import {
   resetModelPriceMutation,
   saveModelPriceMutation,
 } from './api/@tanstack/react-query.gen'
-import type { ModelChoiceBody, ModelPriceRead, PriceRead, TokensUsedRead } from './api/types.gen'
+import type { ModelChoiceBody, ModelPriceRead, PriceRead, SpentRead } from './api/types.gen'
 import { Badge } from './Badge'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
@@ -30,9 +30,12 @@ function dollars(value: number, digits: number): string {
   })
 }
 
-/** What the calls of a usage row cost: "unknown" for calls of a model that had no price, which
- * is not the same as nothing. */
-export function costText({ cost, unknown_cost_calls: unknown }: TokensUsedRead): string {
+/** What a number of calls cost: "unknown" for calls of a model that had no price, which is not
+ * the same as nothing. */
+export function costText({
+  cost,
+  unknown_cost_calls: unknown,
+}: Pick<SpentRead, 'cost' | 'unknown_cost_calls'>): string {
   if (cost === null) return 'unknown'
   const known = cost > 0 && cost < 0.0001 ? '<$0.0001' : dollars(cost, 4)
   return unknown === 0 ? known : `${known} + ${unknown} unknown`

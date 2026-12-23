@@ -10,6 +10,7 @@ from job_scout import tables  # noqa: F401  # registers every table before the f
 from job_scout.applications.routes import router as applications
 from job_scout.clippings.routes import router as clippings
 from job_scout.config import Settings
+from job_scout.costs.routes import router as costs
 from job_scout.cover_letters.routes import router as cover_letters
 from job_scout.discovery.routes import router as discovery
 from job_scout.etl_api.routes import router as etl_api
@@ -46,6 +47,7 @@ ROUTERS = [
     screening,  # how Screening stands, shown in Settings and a banner
     settings_routes,
     llm_usage,  # what the LLM calls used, shown in Settings
+    costs,  # what a month cost, on the Costs page
     waits,  # why automatic work waits, shown in a banner
     search_providers,
     watchlist,

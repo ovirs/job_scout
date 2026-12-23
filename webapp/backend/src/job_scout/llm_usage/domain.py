@@ -9,15 +9,16 @@ tokens recorded, once.
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.llm.interface import ModelChoice, Provider, Usage
 from job_scout.llm_usage.models import CallOutcome, CallStep, LlmCall
 from job_scout.model_prices import domain as model_prices
+from job_scout.months import month_of, next_month, start
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,14 @@ class CallContext:
     job_posting_id: int | None
     automatic: bool
     first_run: bool
+
+
+# What a group of calls cost, as the columns of a `Spent`
+SPENT = (
+    func.count(LlmCall.id),
+    func.sum(LlmCall.cost),
+    func.count(LlmCall.id).filter(LlmCall.cost.is_(None)),
+)
 
 
 async def record(
@@ -93,7 +102,7 @@ async def month_tokens(
 ) -> list[TokensUsed]:
     """The tokens the owner's calls used this calendar month in UTC, and their cost, per
     Provider, model and step, in that order."""
-    since = month_start(now or datetime.now(UTC))
+    since = start(month_of(now or datetime.now(UTC)))
     key = (LlmCall.provider, LlmCall.model, LlmCall.step)
     rows = await session.execute(
         select(
@@ -111,6 +120,64 @@ async def month_tokens(
         .order_by(*key)
     )
     return [TokensUsed(**row._mapping) for row in rows]
+
+
+@dataclass(frozen=True)
+class Spent:
+    """What a number of calls cost, in dollars: `cost` is that of the calls whose cost is
+    known, None when none is, though there were calls. No calls cost 0."""
+
+    calls: int = 0
+    cost: Decimal | None = Decimal(0)
+    unknown_cost_calls: int = 0
+
+    def __add__(self, other: "Spent") -> "Spent":
+        known = [each.cost for each in (self, other) if each.calls and each.cost is not None]
+        calls = self.calls + other.calls
+        return Spent(
+            calls=calls,
+            cost=sum(known, Decimal(0)) if known or not calls else None,
+            unknown_cost_calls=self.unknown_cost_calls + other.unknown_cost_calls,
+        )
+
+
+@dataclass(frozen=True)
+class SpentOn:
+    """What the calls of one step to one Provider on one UTC day cost, the work the app
+    started by itself apart from the user's."""
+
+    provider: Provider
+    step: CallStep
+    automatic: bool
+    day: date
+    spent: Spent
+
+
+async def month_spent(session: AsyncSession, *, owner_id: uuid.UUID, month: date) -> list[SpentOn]:
+    """What the owner's calls of the calendar month in UTC cost, by Provider, step, who started
+    the work and day, in that order: read at once, so that any sums of them agree."""
+    day = cast(func.timezone("UTC", LlmCall.called_at), Date)
+    key = (LlmCall.provider, LlmCall.step, LlmCall.automatic, day)
+    rows = await session.execute(
+        select(*key, *SPENT)
+        .where(
+            LlmCall.owner_id == owner_id,
+            LlmCall.called_at >= start(month),
+            LlmCall.called_at < start(next_month(month)),
+        )
+        .group_by(*key)
+        .order_by(*key)
+    )
+    return [
+        SpentOn(provider, step, automatic, on, Spent(calls, cost, unknown))
+        for provider, step, automatic, on, calls, cost, unknown in rows
+    ]
+
+
+async def first_call_at(session: AsyncSession, *, owner_id: uuid.UUID) -> datetime | None:
+    return await session.scalar(
+        select(func.min(LlmCall.called_at)).where(LlmCall.owner_id == owner_id)
+    )
 
 
 async def models_with_unknown_costs(
@@ -162,8 +229,3 @@ def _used(call: LlmCall) -> Usage:
         cache_write_tokens=call.cache_write_tokens,
         output_tokens=call.output_tokens,
     )
-
-
-def month_start(now: datetime) -> datetime:
-    """The start of the calendar month in UTC that `now` falls in."""
-    return now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)

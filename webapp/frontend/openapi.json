@@ -2516,6 +2516,56 @@
         }
       }
     },
+    "/api/costs": {
+      "get": {
+        "summary": "Get Costs",
+        "description": "What a calendar month (UTC) cost in dollars: per LLM Provider; per step, automatic work\napart from what the user started; per day for Evaluations; and per ATS for its First Run,\nin the month and in all. Every call a Provider answered counts, at the cost saved with it;\na cost still unknown is counted apart. Then the requests each Search Provider used that\nmonth, with its Monthly Cap as it is set today. 422 for a month that has not begun.",
+        "operationId": "get_costs",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any day of the month to show; this month without one",
+              "title": "Month"
+            },
+            "description": "Any day of the month to show; this month without one"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waits": {
       "get": {
         "summary": "List Waits",
@@ -4522,6 +4572,74 @@
         ],
         "title": "ClippingSubmit"
       },
+      "CostsRead": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month"
+          },
+          "months": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderCostRead"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepCostRead"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "evaluation_days": {
+            "items": {
+              "$ref": "#/components/schemas/DayCostRead"
+            },
+            "type": "array",
+            "title": "Evaluation Days"
+          },
+          "first_runs": {
+            "items": {
+              "$ref": "#/components/schemas/FirstRunCostRead"
+            },
+            "type": "array",
+            "title": "First Runs"
+          },
+          "search_providers": {
+            "items": {
+              "$ref": "#/components/schemas/SearchProviderCostRead"
+            },
+            "type": "array",
+            "title": "Search Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "months",
+          "total",
+          "providers",
+          "steps",
+          "evaluation_days",
+          "first_runs",
+          "search_providers"
+        ],
+        "title": "CostsRead",
+        "description": "What a calendar month (UTC) cost."
+      },
       "CoverLetterDraftRead": {
         "properties": {
           "id": {
@@ -5025,6 +5143,42 @@
         ],
         "title": "CoverLetterRevise",
         "description": "A request to revise the latest draft, hand edits included, as `instruction` says,\nfrom the same inputs as generating; `evaluation_case` as for generating."
+      },
+      "DayCostRead": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unknown_cost_calls": {
+            "type": "integer",
+            "title": "Unknown Cost Calls"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "cost",
+          "unknown_cost_calls",
+          "day"
+        ],
+        "title": "DayCostRead"
       },
       "DealBreakerRead": {
         "properties": {
@@ -6049,6 +6203,32 @@
           "nice_to_have_technologies"
         ],
         "title": "ExtractedFields"
+      },
+      "FirstRunCostRead": {
+        "properties": {
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "month": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "in_all": {
+            "$ref": "#/components/schemas/SpentRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ats",
+          "label",
+          "month",
+          "in_all"
+        ],
+        "title": "FirstRunCostRead"
       },
       "FocusRead": {
         "properties": {
@@ -7184,6 +7364,40 @@
           "google"
         ]
       },
+      "ProviderCostRead": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unknown_cost_calls": {
+            "type": "integer",
+            "title": "Unknown Cost Calls"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "cost",
+          "unknown_cost_calls",
+          "provider"
+        ],
+        "title": "ProviderCostRead"
+      },
       "ProviderKeyRead": {
         "properties": {
           "masked": {
@@ -7694,6 +7908,46 @@
           "brave"
         ]
       },
+      "SearchProviderCostRead": {
+        "properties": {
+          "search_provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "held": {
+            "type": "integer",
+            "title": "Held"
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_provider",
+          "name",
+          "requests",
+          "held",
+          "monthly_cap"
+        ],
+        "title": "SearchProviderCostRead",
+        "description": "The requests a Search Provider used in the month, as its Monthly Cap counts them."
+      },
       "SearchProviderRead": {
         "properties": {
           "search_provider": {
@@ -8193,6 +8447,37 @@
         "title": "SnapshotIngested",
         "description": "What a snapshot came to: all zeros for a retry of one already stored."
       },
+      "SpentRead": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unknown_cost_calls": {
+            "type": "integer",
+            "title": "Unknown Cost Calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "cost",
+          "unknown_cost_calls"
+        ],
+        "title": "SpentRead",
+        "description": "What a number of calls cost. `cost`, in dollars, is that of the calls whose cost is\nknown, null when there were calls and none is: an unknown cost, of a call of a model with\nno price, is not 0."
+      },
       "Step": {
         "type": "string",
         "enum": [
@@ -8201,6 +8486,26 @@
           "cover_letter",
           "location_search_words"
         ]
+      },
+      "StepCostRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/CallStep"
+          },
+          "automatic": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "user_started": {
+            "$ref": "#/components/schemas/SpentRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "automatic",
+          "user_started"
+        ],
+        "title": "StepCostRead"
       },
       "SupportedAts": {
         "properties": {

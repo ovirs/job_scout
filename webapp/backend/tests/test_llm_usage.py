@@ -30,7 +30,7 @@ from job_scout.llm import Failure
 from job_scout.llm.fake import A_CALLS_USAGE, NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import Usage
 from job_scout.llm_runs import domain as llm_runs
-from job_scout.llm_usage.domain import month_start
+from job_scout.months import month_of, start
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.runtime import Runtime
 
@@ -287,7 +287,7 @@ async def test_this_months_tokens_are_summed_per_provider_model_and_step(
         settings,
         "UPDATE llm_calls SET called_at = %(last_month)s"
         " WHERE id = (SELECT min(id) FROM llm_calls)",
-        last_month=month_start(datetime.now(UTC)) - timedelta(seconds=1),
+        last_month=start(month_of(datetime.now(UTC))) - timedelta(seconds=1),
     )
     run_sql(
         settings,

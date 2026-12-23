@@ -44,7 +44,6 @@ import {
 import { estimateSearchRequests } from './api/sdk.gen'
 import type {
   AtsFrequencyRead,
-  CallStep,
   DefaultRead,
   DefaultsSave,
   EstimateDraft,
@@ -68,6 +67,7 @@ import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { MissingPrice, ModelPricesSection, costText } from './ModelPrices'
 import { refusal } from './refusal'
+import { STEP_NAMES } from './steps'
 import { Loading } from './Waiting'
 
 /** The Settings page: how the app is set up to run. */
@@ -991,16 +991,6 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
   )
 }
 
-/** The steps whose calls are recorded, as the usage table names them. */
-const STEP_NAMES: Record<CallStep, string> = {
-  extraction: 'Extraction',
-  evaluation: 'Evaluation',
-  cover_letter: 'Cover Letter',
-  location_search_words: 'Location search words',
-  screening: 'Screening',
-  board_check: 'Board check',
-}
-
 /** Screening: the model it runs on, and the open postings waiting to be screened. */
 function ScreeningSection() {
   const screening = useQuery(getScreeningOptions())
@@ -1052,7 +1042,8 @@ function UsageSection() {
         The tokens your LLM calls used since the 1st of this month (UTC), and what they cost, per
         Provider, model and step. Every call a Provider answered counts, refused and retried ones
         included. Cached input is counted apart, as it costs less. The cost of a call is unknown
-        while its model has no price.
+        while its model has no price. <a href="#/costs">Costs</a> shows where it went, and past
+        months.
       </p>
       {usage.isPending && <Loading />}
       {usage.isError && <p role="alert">Could not load this month's usage.</p>}
