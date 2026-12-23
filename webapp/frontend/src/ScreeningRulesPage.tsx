@@ -338,10 +338,13 @@ function TitleFrequency({ saved }: { saved: TargetTitleRead | undefined }) {
   const save = useMutation({
     ...saveTargetTitleFrequencyMutation(),
     // Only this title's frequency changes: the answer may come after a newer version was
-    // saved, which must not be replaced by the version it read
-    onSuccess: (_, { path, body }) => {
+    // saved, which must not be replaced by the version it read. A read of the rules under way
+    // would answer with the frequency it read, so it is called off first.
+    onSuccess: async (_, { path, body }) => {
+      const queryKey = getCurrentScreeningRulesQueryKey()
+      await queryClient.cancelQueries({ queryKey })
       queryClient.setQueryData<ScreeningRulesRead | null>(
-        getCurrentScreeningRulesQueryKey(),
+        queryKey,
         (latest) =>
           latest && {
             ...latest,

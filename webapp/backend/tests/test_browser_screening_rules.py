@@ -207,3 +207,45 @@ async def test_a_late_answer_to_reading_the_rules_again_keeps_rules_saved_since(
         ("Staff Engineer", "weekly"),
         ("Data Engineer", "daily"),
     ]
+
+
+async def test_a_late_answer_to_reading_the_rules_again_keeps_a_frequency_changed_since(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        response = await client.post(
+            "/api/screening-rules/versions",
+            json={
+                "target_titles": [{"title": "Staff Software Engineer"}],
+                "acceptable_locations": [{"location": "remote in US", "search_words": ["remote"]}],
+            },
+        )
+        assert response.status_code == 201, response.text
+    release = asyncio.Event()
+    settled = asyncio.Event()
+
+    async def answer_late(route: Route) -> None:
+        answered = await route.fetch()  # reads daily; its answer arrives after weekly is saved
+        await release.wait()
+        try:
+            await route.fulfill(response=answered)
+        except PlaywrightError:
+            pass  # the page called the read off
+        settled.set()
+
+    await page.goto("/#/screening-rules")
+    await expect(page.get_by_text("Version 1,")).to_be_visible()
+    await page.route("**/api/screening-rules", answer_late)
+    # Coming back to the page reads the rules again
+    await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+    staff = page.get_by_role("listitem", name="Staff Software Engineer")
+    await staff.get_by_label("Search for this").select_option("weekly")
+    await expect(staff.get_by_text("Saved", exact=True)).to_be_visible()
+
+    release.set()
+    await settled.wait()
+
+    await expect(staff.get_by_text("Saved", exact=True)).to_be_visible()
+    await expect(staff.get_by_label("Search for this")).to_have_value("weekly")
