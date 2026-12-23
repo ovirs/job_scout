@@ -3,15 +3,17 @@ import { useState } from 'react'
 import { age } from './age'
 import { ApplicationStateBadge } from './ApplicationPage'
 import {
+  evaluateAnywayMutation,
   listJobPostingsOptions,
   listJobPostingsQueryKey,
   listWaitsQueryKey,
   rerunEvaluationMutation,
   rerunUnactedEvaluationsMutation,
 } from './api/@tanstack/react-query.gen'
-import type { JobPostingRead, ListJobPostingsData } from './api/types.gen'
+import type { JobPostingRead, ListJobPostingsData, ScreeningQuestion } from './api/types.gen'
 import { Badge } from './Badge'
 import { RecommendationBadge, ScoreBadge } from './EvaluationPanel'
+import { refusal } from './refusal'
 import { TriageButtons } from './TriageButtons'
 import { Loading } from './Waiting'
 import { WAITING_REFRESH_MS } from './WaitBanner'
@@ -22,6 +24,12 @@ type Sort = NonNullable<NonNullable<ListJobPostingsData['query']>['sort']>
 /** `sort` is how the list is ordered until the user picks otherwise. */
 const LISTS: { name: ListName; label: string; sort: Sort; empty: string }[] = [
   { name: 'inbox', sort: 'score', label: 'Inbox', empty: 'Nothing waiting for your call.' },
+  {
+    name: 'screened-out',
+    sort: 'near-miss',
+    label: 'Screened out',
+    empty: 'No open posting screened out.',
+  },
   { name: 'skip', sort: 'score', label: 'Skip list', empty: 'Nothing recommended to skip.' },
   { name: 'not-evaluated', sort: 'age', label: 'Not evaluated', empty: 'Every untriaged posting is evaluated.' },
   { name: 'shortlist', sort: 'age', label: 'Shortlist', empty: 'No postings you are interested in.' },
@@ -29,12 +37,31 @@ const LISTS: { name: ListName; label: string; sort: Sort; empty: string }[] = [
   { name: 'ignored', sort: 'age', label: 'Ignored', empty: 'No ignored postings.' },
 ]
 
+const SORTS: { sort: Sort; label: string }[] = [
+  { sort: 'score', label: 'Score, highest first' },
+  { sort: 'near-miss', label: 'Near misses first' },
+  { sort: 'age', label: 'Age, newest first' },
+]
+
+/** The Screening questions, as the Screened out list names them. */
+const QUESTIONS: { question: ScreeningQuestion; label: string }[] = [
+  { question: 'title', label: 'Title' },
+  { question: 'location', label: 'Location' },
+  { question: 'focus', label: 'Focus' },
+]
+
 export function PostingLists() {
   const [list, setList] = useState(LISTS[0])
   const [sort, setSort] = useState<Sort>(LISTS[0].sort)
+  const [failing, setFailing] = useState<ScreeningQuestion | ''>('')
   const name = list.name
+  const screenedOut = name === 'screened-out'
+  // Near misses only mean something on the Screened out list, and the score elsewhere
+  const sorts = SORTS.filter((s) => s.sort !== (screenedOut ? 'score' : 'near-miss'))
   const postings = useQuery({
-    ...listJobPostingsOptions({ query: { list: name, sort } }),
+    ...listJobPostingsOptions({
+      query: { list: name, sort, failing: screenedOut && failing ? failing : undefined },
+    }),
     // Poll while the worker has Evaluations still to run, and more slowly while some wait
     refetchInterval: (query) => {
       const statuses = query.state.data?.map((p) => p.evaluation_status) ?? []
@@ -65,10 +92,29 @@ export function PostingLists() {
       <label className="inline">
         Sort by{' '}
         <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          <option value="score">Score, highest first</option>
-          <option value="age">Age, newest first</option>
+          {sorts.map((s) => (
+            <option key={s.sort} value={s.sort}>
+              {s.label}
+            </option>
+          ))}
         </select>
       </label>
+      {screenedOut && (
+        <label className="inline">
+          {' '}Failing{' '}
+          <select
+            value={failing}
+            onChange={(e) => setFailing(e.target.value as ScreeningQuestion | '')}
+          >
+            <option value="">Any question</option>
+            {QUESTIONS.map((q) => (
+              <option key={q.question} value={q.question}>
+                {q.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <RerunUnacted />
       {postings.isPending && <Loading />}
       {postings.isError && <p role="alert">Could not load the job postings.</p>}
@@ -124,7 +170,11 @@ function PostingRow({ posting }: { posting: JobPostingRead }) {
           </p>
         </>
       )}
-      {!evaluation && <NotEvaluated posting={posting} />}
+      {screenedOutOf(posting) ? (
+        <ScreenedOut posting={posting} />
+      ) : (
+        !evaluation && <NotEvaluated posting={posting} />
+      )}
       <TriageButtons posting={posting} />
     </li>
   )
@@ -202,5 +252,68 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
         </>
       )}
     </p>
+  )
+}
+
+/** A Pipeline posting that screened out, which the user has not asked to evaluate anyway. */
+function screenedOutOf(posting: JobPostingRead): boolean {
+  return posting.screened_in === false && !posting.evaluate_anyway
+}
+
+/** A screened-out posting's Screening Scores, those that failed marked with the threshold
+ * they needed, and the user's override. */
+function ScreenedOut({ posting }: { posting: JobPostingRead }) {
+  const queryClient = useQueryClient()
+  const evaluate = useMutation({
+    ...evaluateAnywayMutation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+  })
+  const scores = posting.screening_scores
+  const needs = (question: ScreeningQuestion) =>
+    posting.screening_failed.find((failed) => failed.question === question)?.threshold
+  return (
+    <div className="hint">
+      <Badge>Screened out</Badge>{' '}
+      {scores && (
+        <ul className="scores" aria-label="Screening Scores">
+          <ScoreItem label="Title" score={scores.title} needs={needs('title')} />
+          <ScoreItem label="Location" score={scores.location} needs={needs('location')} />
+          {scores.focuses?.map((focus, index) => (
+            <ScoreItem
+              key={index}
+              label={`Focus: ${focus.centres_on}`}
+              score={focus.score}
+              needs={needs('focus')}
+            />
+          ))}
+        </ul>
+      )}{' '}
+      <button
+        type="button"
+        disabled={evaluate.isPending}
+        aria-busy={evaluate.isPending}
+        onClick={() => evaluate.mutate({ path: { job_posting_id: posting.id } })}
+      >
+        {evaluate.isPending ? 'Queuing…' : 'Evaluate anyway'}
+      </button>
+      {evaluate.isError && (
+        <span role="alert">
+          {' '}
+          {refusal(evaluate.error) ?? 'Could not queue the Evaluation. Try again.'}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** One Screening Score; one that failed says the threshold it needed. */
+function ScoreItem({ label, score, needs }: { label: string; score: number; needs?: number }) {
+  return (
+    <li>
+      <Badge tone={needs === undefined ? 'neutral' : 'warn'}>
+        {label} {score.toFixed(2)}
+        {needs !== undefined && `, needs ${needs.toFixed(2)}`}
+      </Badge>
+    </li>
   )
 }

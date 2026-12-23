@@ -9,17 +9,26 @@ from job_scout.posting_view import domain as posting_view
 from job_scout.posting_view.domain import ListName, Sort
 from job_scout.posting_view.schemas import JobPostingRead
 from job_scout.routing import Owner, Session
+from job_scout.screening.questions import ScreeningQuestion
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/job-postings")
 async def list_job_postings(
-    session: Session, owner: Owner, list: ListName | None = None, sort: Sort | None = None
+    session: Session,
+    owner: Owner,
+    list: ListName | None = None,
+    sort: Sort | None = None,
+    failing: ScreeningQuestion | None = None,
 ) -> list[JobPostingRead]:
-    """Every posting, the newest first; or one of the lists: inbox, skip, not-evaluated,
-    shortlist, later or ignored. A list is sorted by `sort` (score or age), by default as
-    its own use suits: the inbox and skip list by score, the others by age."""
+    """Every posting, the newest first; or one of the lists: inbox, screened-out (the
+    open, untriaged Pipeline postings that screened out, unless asked to be evaluated
+    anyway), skip, not-evaluated, shortlist, later or ignored. A list is sorted by `sort`
+    (score, age, or near-miss: by how far below the Screening thresholds it scored), by
+    default as its own use suits: the inbox and skip list by score, the screened-out list
+    near misses first, the others by age; and holds only the postings that failed the
+    Screening question `failing` (title, location or focus), if given."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner)
@@ -27,7 +36,7 @@ async def list_job_postings(
     )
     found = await posting_view.entries(session, owner_id=owner, postings=[*postings])
     if list is not None:
-        found = posting_view.listing(found, list, sort)
+        found = posting_view.listing(found, list, sort, failing)
     return [posting_view.read_of(entry) for entry in found]
 
 

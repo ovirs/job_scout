@@ -18,6 +18,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -37,6 +38,9 @@ TITLE = "title"
 LOCATION = "location"
 TARGET_TITLE = "target_title"
 OTHER = "other"
+
+# The questions that gate: a posting screens in when it passes each that was asked
+type ScreeningQuestion = Literal["title", "location", "focus"]
 
 # The title question's general wording (v3), which holds for any user's Target Titles
 TITLE_TRUE = (
@@ -74,6 +78,15 @@ class Thresholds:
     title: float
     location: float
     focus: float
+
+    def of(self, question: ScreeningQuestion) -> float:
+        match question:
+            case "title":
+                return self.title
+            case "location":
+                return self.location
+            case "focus":
+                return self.focus
 
 
 # Measured for gemini-decision-2 on the labelled sets (#108); a model without its own
@@ -235,9 +248,28 @@ class ScreeningScores(BaseModel):
     focuses: list[FocusScore] | None
 
     def screened_in(self, thresholds: Thresholds) -> bool:
-        if self.title < thresholds.title or self.location < thresholds.location:
-            return False
-        return self.focuses is None or any(each.score >= thresholds.focus for each in self.focuses)
+        return not self.failed(thresholds)
+
+    def failed(self, thresholds: Thresholds) -> dict[ScreeningQuestion, float]:
+        """The score of each question asked that failed, below its threshold, in the order
+        asked, the Focuses by the one that scored best; none when the posting screens in."""
+        found: dict[ScreeningQuestion, float] = {}
+        if self.title < thresholds.title:
+            found["title"] = self.title
+        if self.location < thresholds.location:
+            found["location"] = self.location
+        if self.focuses is not None:
+            best = max((each.score for each in self.focuses), default=0.0)
+            if best < thresholds.focus:
+                found["focus"] = best
+        return found
+
+    def shortfall(self, thresholds: Thresholds) -> float:
+        """How far the posting is from screening in: by how much, in all, the questions
+        that failed scored below their thresholds; 0 when it screens in."""
+        return sum(
+            thresholds.of(question) - score for question, score in self.failed(thresholds).items()
+        )
 
     def matched_target_title(self) -> str | None:
         """The Target Title matched, or None when none was (`other`)."""

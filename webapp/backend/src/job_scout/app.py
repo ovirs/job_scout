@@ -21,6 +21,7 @@ from job_scout.llm.providers import ProviderModelLister
 from job_scout.llm_runs.routes import router as waits
 from job_scout.llm_usage.routes import router as llm_usage
 from job_scout.notes.routes import router as notes
+from job_scout.pipeline_extraction.routes import router as pipeline_extraction
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import LLM_TASKS, open_runtime
 from job_scout.screening.routes import router as screening
@@ -37,6 +38,7 @@ ROUTERS = [
     notes,
     job_postings,
     evaluations,
+    pipeline_extraction,  # evaluating a screened-out posting anyway
     cover_letters,
     clippings,
     user_inputs,

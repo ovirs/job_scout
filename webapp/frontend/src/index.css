@@ -953,3 +953,14 @@ mark.active {
 .wait-banner .actions {
   margin: 0;
 }
+
+/* A screened-out posting's Screening Scores, in a row of badges */
+ul.scores {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  vertical-align: middle;
+}

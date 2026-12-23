@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.job_postings.extraction import ExtractedFields, WorkplaceType
@@ -82,6 +82,27 @@ async def lock(session: AsyncSession, posting: JobPosting) -> None:
     record about it (its Triage, its Application, its next Evaluation) is checked and
     changed by one transaction at a time."""
     await session.refresh(posting, with_for_update=True)
+
+
+def cleared_for_evaluation() -> ColumnElement[bool]:
+    """A Pipeline posting cleared for its extraction and Evaluation, in a query: its current
+    text screened in (ADR 0002), or the user asked to evaluate it anyway. No other Pipeline
+    posting is extracted or evaluated."""
+    return or_(
+        JobPosting.evaluate_anyway.is_(True),
+        and_(
+            JobPosting.screened_in.is_(True),
+            JobPosting.screened_content_hash == JobPosting.content_hash,
+        ),
+    )
+
+
+def is_cleared_for_evaluation(posting: JobPosting) -> bool:
+    """Whether the Pipeline posting is cleared for its extraction and Evaluation (see
+    `cleared_for_evaluation`)."""
+    return posting.evaluate_anyway or (
+        posting.screened_in is True and posting.screened_content_hash == posting.content_hash
+    )
 
 
 def close(posting: JobPosting, *, at: datetime | None = None) -> None:
