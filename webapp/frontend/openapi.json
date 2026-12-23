@@ -2326,7 +2326,7 @@
     "/api/settings/defaults": {
       "get": {
         "summary": "List Defaults",
-        "description": "Each step's default model choice, which its runs take when queued, and why a run\ncannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or\nno longer listed; and the choice recommended for the step, while it is offered. Read\nfrom the cached listing.",
+        "description": "Each step's default model choice, which its runs take when queued, and why a run\ncannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or\nno longer listed; whether its automatic work waits, its model having no price; and the\nchoice recommended for the step, while it is offered. Read from the cached listing.",
         "operationId": "list_defaults",
         "responses": {
           "200": {
@@ -2347,7 +2347,7 @@
       },
       "put": {
         "summary": "Save Defaults",
-        "description": "Make each choice given its step's default; a step left out keeps its own. Refused,\nsaving none, when one is not offered, or its model does not take its effort.",
+        "description": "Make each choice given its step's default; a step left out keeps its own. Refused,\nsaving none, when one is not offered, or its model does not take its effort, or has no\nprice while the step runs automatically too.",
         "operationId": "save_defaults",
         "requestBody": {
           "content": {
@@ -2376,10 +2376,131 @@
         }
       }
     },
+    "/api/settings/model-prices": {
+      "get": {
+        "summary": "List Model Prices",
+        "description": "What each model charges now, in dollars per million tokens, by Provider, those with no\nprice first: the owner's own price, or else the one shipped with the app. Every model\noffered is listed, and every one a price is missing for.",
+        "operationId": "list_model_prices",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPricesRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/model-prices/{provider}/{model_id}": {
+      "put": {
+        "summary": "Save Model Price",
+        "description": "Set the owner's price for a model listed, in place of the shipped one if it has one.\nCosts saved before stay as they are; a model's first price also works out the costs of its\nearlier calls, and resumes the automatic work waiting for it.",
+        "operationId": "save_model_price",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "google"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPriceSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Reset Model Price",
+        "description": "Drop the owner's price for a model, which has the shipped one again; saved costs stay.\nRefused for a model with no shipped price, which would be left with none.",
+        "operationId": "reset_model_price",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "google"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/llm-usage": {
       "get": {
         "summary": "Get Llm Usage",
-        "description": "The tokens the owner's LLM calls used this calendar month in UTC, per Provider, model\nand step: every call a Provider answered, failed ones and retries included.",
+        "description": "The tokens the owner's LLM calls used this calendar month in UTC, and what they cost in\ndollars, per Provider, model and step: every call a Provider answered, failed ones and\nretries included. A call of a model with no price has an unknown cost, counted apart.",
         "operationId": "get_llm_usage",
         "responses": {
           "200": {
@@ -2398,7 +2519,7 @@
     "/api/waits": {
       "get": {
         "summary": "List Waits",
-        "description": "Why automatic work waits, the oldest reason first, each with how many postings it\nholds: work the user starts goes ahead all the same. Empty while nothing waits, and\nwithout a Provider's refusal whose try found nothing to call.",
+        "description": "Why automatic work waits, the oldest reason first, each with how many postings it\nholds: work the user starts goes ahead all the same. Empty while nothing waits, and\nwithout a Provider's refusal whose try found nothing to call, or a model with no price that\nnothing waits to call.",
         "operationId": "list_waits",
         "responses": {
           "200": {
@@ -2421,7 +2542,7 @@
     "/api/waits/{wait_id}/try-again": {
       "post": {
         "summary": "Try Wait Again",
-        "description": "Try one call of a Provider that refused calls because of the account at once, rather\nthan at its next try. Once a call goes through, every posting waiting resumes, in order.\nRefused for a wait of another reason, which only a new month or a higher limit lifts.",
+        "description": "Try one call of a Provider that refused calls because of the account at once, rather\nthan at its next try. Once a call goes through, every posting waiting resumes, in order.\nRefused for a wait of another reason, which only a new month, a higher limit or a price\nlifts.",
         "operationId": "try_wait_again",
         "parameters": [
           {
@@ -5048,6 +5169,10 @@
             ],
             "title": "Problem"
           },
+          "unpriced": {
+            "type": "boolean",
+            "title": "Unpriced"
+          },
           "recommended": {
             "anyOf": [
               {
@@ -5065,10 +5190,11 @@
           "name",
           "choice",
           "problem",
+          "unpriced",
           "recommended"
         ],
         "title": "DefaultRead",
-        "description": "A step's default model choice, why a run cannot take it now, if it cannot, and the\nchoice recommended for the step."
+        "description": "A step's default model choice, why a run cannot take it now, if it cannot, and the\nchoice recommended for the step. `unpriced` when the model has no price and the step runs\nautomatically too: its automatic work waits until the model has one."
       },
       "DefaultsSave": {
         "properties": {
@@ -6523,7 +6649,7 @@
           "tokens"
         ],
         "title": "LlmUsageRead",
-        "description": "This calendar month's tokens in UTC, from its start, per Provider, model and step."
+        "description": "This calendar month's tokens in UTC, from its start, and their cost, per Provider,\nmodel and step."
       },
       "ModelChoiceBody": {
         "properties": {
@@ -6559,6 +6685,158 @@
         ],
         "title": "ModelChoiceBody",
         "description": "A Provider's model, and its effort level in the Provider's own names; a null effort\nleaves it to the Provider's default."
+      },
+      "ModelPriceRead": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own": {
+            "type": "boolean",
+            "title": "Own"
+          },
+          "reset_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceChangeRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "price",
+          "own",
+          "reset_to",
+          "next"
+        ],
+        "title": "ModelPriceRead",
+        "description": "A model and what it charges now; a null price is unknown, not free."
+      },
+      "ModelPriceSave": {
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Input"
+          },
+          "cache_read": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cache Read"
+          },
+          "cache_write": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cache Write"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input",
+          "cache_read",
+          "cache_write",
+          "output"
+        ],
+        "title": "ModelPriceSave",
+        "description": "What a model charges, in dollars per million tokens. All four are needed, so that no\ncall's cost leaves any of its tokens out."
+      },
+      "ModelPricesRead": {
+        "properties": {
+          "checked_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Checked On"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/PriceSourceRead"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPriceRead"
+            },
+            "type": "array",
+            "title": "Prices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_on",
+          "sources",
+          "prices"
+        ],
+        "title": "ModelPricesRead",
+        "description": "Every model's price, and when the shipped ones were last checked, against which\npages."
       },
       "ModelRead": {
         "properties": {
@@ -6826,6 +7104,77 @@
         ],
         "title": "PostingCopyRead",
         "description": "The posting as it was when the Application first moved to Applied."
+      },
+      "PriceChangeRead": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "price"
+        ],
+        "title": "PriceChangeRead",
+        "description": "A change of price a Provider has announced."
+      },
+      "PriceRead": {
+        "properties": {
+          "input": {
+            "type": "number",
+            "title": "Input"
+          },
+          "cache_read": {
+            "type": "number",
+            "title": "Cache Read"
+          },
+          "cache_write": {
+            "type": "number",
+            "title": "Cache Write"
+          },
+          "output": {
+            "type": "number",
+            "title": "Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input",
+          "cache_read",
+          "cache_write",
+          "output"
+        ],
+        "title": "PriceRead",
+        "description": "What a model charges, in dollars per million tokens: `input` for those neither read\nfrom its cache nor written to it."
+      },
+      "PriceSourceRead": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "name",
+          "url"
+        ],
+        "title": "PriceSourceRead",
+        "description": "A Provider's price page."
       },
       "Provider": {
         "type": "string",
@@ -7998,6 +8347,21 @@
           "output_tokens": {
             "type": "integer",
             "title": "Output Tokens"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unknown_cost_calls": {
+            "type": "integer",
+            "title": "Unknown Cost Calls"
           }
         },
         "type": "object",
@@ -8009,10 +8373,12 @@
           "input_tokens",
           "cache_read_tokens",
           "cache_write_tokens",
-          "output_tokens"
+          "output_tokens",
+          "cost",
+          "unknown_cost_calls"
         ],
         "title": "TokensUsedRead",
-        "description": "The tokens one Provider's model used for one step this month, and in how many calls.\n`cache_write_tokens` is null when the Provider counts none, as Gemini does not."
+        "description": "The tokens one Provider's model used for one step this month, and in how many calls.\n`cache_write_tokens` is null when the Provider counts none, as Gemini does not. `cost`, in\ndollars, is that of the calls whose cost is known, null when none is: an unknown cost, of a\ncall of a model with no price, is not 0."
       },
       "TriageRead": {
         "properties": {
@@ -8148,7 +8514,8 @@
             "enum": [
               "account",
               "monthly_cap",
-              "first_run_budget"
+              "first_run_budget",
+              "no_price"
             ],
             "title": "Reason"
           },
@@ -8161,6 +8528,17 @@
                 "type": "null"
               }
             ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "detail": {
             "anyOf": [
@@ -8200,13 +8578,14 @@
           "id",
           "reason",
           "provider",
+          "model",
           "detail",
           "since",
           "next_try_at",
           "waiting_postings"
         ],
         "title": "WaitRead",
-        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `detail` is\nwhat the Provider said, for an account refusal; `next_try_at` is when one call is tried\nagain, for an account refusal only."
+        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `model` is the\nmodel with no price, null for the other reasons; `detail` is what the Provider said, for an\naccount refusal; `next_try_at` is when one call is tried again, for an account refusal\nonly."
       },
       "WatchlistAdd": {
         "properties": {

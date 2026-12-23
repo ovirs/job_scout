@@ -4,11 +4,15 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Depends, HTTPException
 
 from job_scout.llm.interface import PROVIDERS, Provider
+from job_scout.model_prices.domain import NoShippedPrice
 from job_scout.routing import Lister, Owner, Session, TaskQueue
 from job_scout.settings import domain as settings
+from job_scout.settings import prices
 from job_scout.settings.schemas import (
     DefaultRead,
     DefaultsSave,
+    ModelPriceSave,
+    ModelPricesRead,
     ModelsRead,
     OfferedModelRead,
     ProviderKeySave,
@@ -117,8 +121,8 @@ async def unhide_model(provider: Provider, model_id: str, session: Session, owne
 async def list_defaults(session: Session, lister: Lister, owner: Owner) -> list[DefaultRead]:
     """Each step's default model choice, which its runs take when queued, and why a run
     cannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or
-    no longer listed; and the choice recommended for the step, while it is offered. Read
-    from the cached listing."""
+    no longer listed; whether its automatic work waits, its model having no price; and the
+    choice recommended for the step, while it is offered. Read from the cached listing."""
     found = await settings.defaults(session, lister, owner_id=owner)
     return [DefaultRead.of(default) for default in found]
 
@@ -126,9 +130,53 @@ async def list_defaults(session: Session, lister: Lister, owner: Owner) -> list[
 @router.put("/settings/defaults", status_code=204)
 async def save_defaults(body: DefaultsSave, session: Session, lister: Lister, owner: Owner) -> None:
     """Make each choice given its step's default; a step left out keeps its own. Refused,
-    saving none, when one is not offered, or its model does not take its effort."""
+    saving none, when one is not offered, or its model does not take its effort, or has no
+    price while the step runs automatically too."""
     with _refusals():
         await settings.save_defaults(session, lister, owner_id=owner, choices=body.choices())
+
+
+@router.get("/settings/model-prices")
+async def list_model_prices(session: Session, lister: Lister, owner: Owner) -> ModelPricesRead:
+    """What each model charges now, in dollars per million tokens, by Provider, those with no
+    price first: the owner's own price, or else the one shipped with the app. Every model
+    offered is listed, and every one a price is missing for."""
+    return ModelPricesRead.of(await prices.listed(session, lister, owner_id=owner))
+
+
+@router.put("/settings/model-prices/{provider}/{model_id}", status_code=204)
+async def save_model_price(
+    provider: Provider,
+    model_id: str,
+    body: ModelPriceSave,
+    session: Session,
+    lister: Lister,
+    task_queue: TaskQueue,
+    owner: Owner,
+) -> None:
+    """Set the owner's price for a model listed, in place of the shipped one if it has one.
+    Costs saved before stay as they are; a model's first price also works out the costs of its
+    earlier calls, and resumes the automatic work waiting for it."""
+    with _refusals():
+        await prices.save(
+            session,
+            lister,
+            task_queue,
+            owner_id=owner,
+            provider=provider,
+            model=model_id,
+            price=body.price(),
+        )
+
+
+@router.delete("/settings/model-prices/{provider}/{model_id}", status_code=204)
+async def reset_model_price(
+    provider: Provider, model_id: str, session: Session, owner: Owner
+) -> None:
+    """Drop the owner's price for a model, which has the shipped one again; saved costs stay.
+    Refused for a model with no shipped price, which would be left with none."""
+    with _refusals():
+        await prices.reset(session, owner_id=owner, provider=provider, model=model_id)
 
 
 async def require_set_up(session: Session, owner: Owner) -> None:
@@ -162,6 +210,14 @@ def _refusals() -> Iterator[None]:
         yield
     except settings.NoSuchKey:
         raise HTTPException(status_code=404, detail="No key for this Provider") from None
+    except prices.NoSuchModel:
+        raise HTTPException(
+            status_code=404, detail="No Provider offers this model: refresh the models first"
+        ) from None
+    except NoShippedPrice:
+        raise HTTPException(
+            status_code=409, detail="This model has no shipped price to go back to"
+        ) from None
     except (settings.Refused, settings.NotUsable) as refusal:
         raise HTTPException(status_code=422, detail=str(refusal)) from None
     except (settings.NotAvailable, settings.NoProvider, settings.NoDefaults) as refusal:

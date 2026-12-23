@@ -541,6 +541,8 @@ async def test_each_decisions_request_is_recorded_with_its_tokens_as_automatic_w
             "cache_read_tokens": 0,
             "cache_write_tokens": None,
             "output_tokens": 0,
+            "cost": 0.00008,  # 10 cents per million tokens in, and nothing for the answers
+            "unknown_cost_calls": 0,
         }
     ]
 

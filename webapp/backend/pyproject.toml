@@ -91,10 +91,14 @@ layers = [
     "triage | evaluations | screening_rules",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
     "posting_text | llm_runs | watchlist | leads | search_providers",
-    # What every LLM call used, recorded by the LLM job run
-    "user_inputs | job_postings | settings | ats_registry | searches | llm_usage",
-    # Why automatic work waits, which the LLM job run and saving a key act on
-    "waits",
+    # Settings lists the prices of the models the owner has, and why they matter
+    "user_inputs | job_postings | settings | ats_registry | searches",
+    # What every LLM call used and cost, recorded by the LLM job run; saving a price fills in
+    # the costs left unknown for want of it
+    "llm_usage",
+    # What a model charges; why automatic work waits, which the LLM job run and saving a key
+    # act on
+    "model_prices | waits",
     "queue : routing : fields : frequencies : owners : llm.interface : llm.decisions : prompts : migrations : db : config",
 ]
 ignore_imports = [

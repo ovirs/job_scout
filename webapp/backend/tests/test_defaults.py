@@ -23,9 +23,9 @@ OPUS_HIGH = {**OPUS, "effort": "high"}
 SONNET_MEDIUM = {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium"}
 
 GPT = ListedModel(
-    provider="openai", id="gpt-5", display_name="GPT-5", snapshot=False, efforts=("low", "high")
+    provider="openai", id="gpt-5.1", display_name="GPT-5.1", snapshot=False, efforts=("low", "high")
 )
-GPT_LOW = {"provider": "openai", "model": "gpt-5", "effort": "low"}
+GPT_LOW = {"provider": "openai", "model": "gpt-5.1", "effort": "low"}
 
 
 async def save_defaults(client: httpx.AsyncClient, **choices: dict[str, Any]) -> httpx.Response:

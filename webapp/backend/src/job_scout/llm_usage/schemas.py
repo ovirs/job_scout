@@ -9,7 +9,9 @@ from job_scout.llm_usage.models import CallStep
 
 class TokensUsedRead(BaseModel):
     """The tokens one Provider's model used for one step this month, and in how many calls.
-    `cache_write_tokens` is null when the Provider counts none, as Gemini does not."""
+    `cache_write_tokens` is null when the Provider counts none, as Gemini does not. `cost`, in
+    dollars, is that of the calls whose cost is known, null when none is: an unknown cost, of a
+    call of a model with no price, is not 0."""
 
     provider: Provider
     model: str
@@ -19,10 +21,13 @@ class TokensUsedRead(BaseModel):
     cache_read_tokens: int
     cache_write_tokens: int | None
     output_tokens: int
+    cost: float | None
+    unknown_cost_calls: int
 
 
 class LlmUsageRead(BaseModel):
-    """This calendar month's tokens in UTC, from its start, per Provider, model and step."""
+    """This calendar month's tokens in UTC, from its start, and their cost, per Provider,
+    model and step."""
 
     since: datetime
     tokens: list[TokensUsedRead]

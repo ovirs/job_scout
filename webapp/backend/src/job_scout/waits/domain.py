@@ -1,4 +1,5 @@
-"""Waits: why automatic work on a Provider, or for First Runs, waits instead of calling it.
+"""Waits: why automatic work on a Provider or a model, or for First Runs, waits instead of
+calling it.
 
 Only automatic work waits: user-started work is always tried, and fails with the Provider's
 reason when it refuses. Nothing waiting fails or is dropped; `llm_runs` holds its runs off
@@ -11,6 +12,9 @@ or asks to try again. The worker looks for tries due every minute, so a try is n
 The wait is lifted as soon as a call to the Provider that was sent after its latest refusal
 goes through, whoever made it, and only then: a try that finds nothing to call leaves it in
 place, for the work to come.
+A model with no price places a wait on that model alone: its Provider's other models still
+run. `llm_runs` places it as a run on the model would start, and lifts it once the model has a
+price.
 The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted by what
 keeps those limits.
 """
@@ -42,12 +46,13 @@ TRY_TASK = "try_due_waits"
 
 class NotTriedAgain(Exception):
     """Only a Provider refusing calls because of the account is tried again on request: the
-    other reasons wait for a new month or a higher limit."""
+    other reasons wait for a new month, a higher limit or a price."""
 
 
-def covers(wait: Wait, *, provider: Provider, first_run: bool) -> bool:
-    """Whether the wait holds an automatic call to the Provider, for a First Run or not. A
-    First Run's calls do not count toward a Monthly Cap, but toward the First Run Budget."""
+def covers(wait: Wait, *, provider: Provider, model: str, first_run: bool) -> bool:
+    """Whether the wait holds an automatic call of the Provider's model, for a First Run or
+    not. A First Run's calls do not count toward a Monthly Cap, but toward the First Run
+    Budget."""
     match wait.reason:
         case "account":
             return wait.provider == provider
@@ -55,6 +60,8 @@ def covers(wait: Wait, *, provider: Provider, first_run: bool) -> bool:
             return wait.provider == provider and not first_run
         case "first_run_budget":
             return first_run
+        case "no_price":
+            return wait.provider == provider and wait.model == model
 
 
 async def of_owner(session: AsyncSession, owner_id: uuid.UUID) -> list[Wait]:
@@ -101,7 +108,7 @@ async def account_refused(
             next_try_at=now + TRY_EVERY,
         )
         .on_conflict_do_update(
-            index_elements=[Wait.owner_id, Wait.reason, Wait.provider],
+            index_elements=[Wait.owner_id, Wait.reason, Wait.provider, Wait.model],
             set_={
                 "detail": case((latest, detail), else_=Wait.detail),
                 "refused_at": func.greatest(Wait.refused_at, now),
@@ -130,6 +137,27 @@ async def account_wait(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+
+
+async def without_price(
+    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, model: str, now: datetime
+) -> None:
+    """Place the wait for the model's price, or keep the one in place; uncommitted. The caller
+    has the owner's prices locked (see `model_prices`), so none is saved unseen meanwhile."""
+    await session.execute(
+        insert(Wait)
+        .values(owner_id=owner_id, reason="no_price", provider=provider, model=model, since=now)
+        .on_conflict_do_nothing()
+    )
+
+
+async def for_a_price(session: AsyncSession, owner_id: uuid.UUID | None = None) -> list[Wait]:
+    """The waits for a model's price, the owner's or, with none given, every owner's; the
+    oldest first, unlocked."""
+    query = select(Wait).where(Wait.reason == "no_price").order_by(Wait.id)
+    if owner_id is not None:
+        query = query.where(Wait.owner_id == owner_id)
+    return list(await session.scalars(query))
 
 
 def lifted_by(wait: Wait, called_at: datetime) -> bool:

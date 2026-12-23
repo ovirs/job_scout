@@ -3,7 +3,8 @@ returning the app to the setup screen, hiding a model, each step's default model
 recommended Evaluation default kept through setup, a Search Provider's key added, refused and
 removed, Fresh Runs, Full Sweeps and pages per Search Provider, each saved when the user says,
 a month's estimate of searches before they do, the Monthly Cap and when it stops Discovery,
-Discovery's limit on companies a day's run adds, and this month's LLM tokens."""
+Discovery's limit on companies a day's run adds, model prices, and this month's LLM tokens and
+their cost."""
 
 import httpx
 import httpx2
@@ -17,6 +18,7 @@ from test_searches import save_key
 
 from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
+from job_scout.llm.interface import ListedModel
 from job_scout.owners import LOCAL_USER_ID
 
 pytestmark = pytest.mark.browser
@@ -393,15 +395,15 @@ async def test_this_months_llm_tokens_are_shown_per_provider_model_and_step(
 
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
-            "INSERT INTO llm_calls (owner_id, provider, model, step, called_at, outcome,"
-            " automatic, first_run, input_tokens, cache_read_tokens, cache_write_tokens,"
-            " output_tokens) VALUES"
-            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'evaluation', now(), 'ok', false, false,"
-            " 1200, 30000, 400, 500),"
-            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'evaluation', now(), 'malformed', false,"
-            " false, 1000, 0, 0, 700),"
-            " (%(owner)s, 'openai', 'gpt-5', 'extraction', now(), 'ok', false, false,"
-            " 800, 0, null, 90)",
+            "INSERT INTO llm_calls (owner_id, provider, model, requested_model, step, called_at,"
+            " outcome, automatic, first_run, input_tokens, cache_read_tokens, cache_write_tokens,"
+            " output_tokens, cost) VALUES"
+            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'claude-opus-5-5', 'evaluation', now(),"
+            " 'ok', false, false, 1200, 30000, 400, 500, 0.0228),"
+            " (%(owner)s, 'anthropic', 'claude-opus-5-5', 'claude-opus-5-5', 'evaluation', now(),"
+            " 'malformed', false, false, 1000, 0, 0, 700, null),"
+            " (%(owner)s, 'openai', 'gpt-5', 'gpt-5', 'extraction', now(), 'ok', false, false,"
+            " 800, 0, null, 90, null)",
             {"owner": LOCAL_USER_ID},
         )
     await page.reload()
@@ -409,5 +411,87 @@ async def test_this_months_llm_tokens_are_shown_per_provider_model_and_step(
     table = page.get_by_role("table", name="Tokens used this month")
     rows = table.get_by_role("row")
     await expect(rows).to_have_count(3)
-    await expect(rows.nth(1)).to_have_text("Anthropicclaude-opus-5-5Evaluation22,20030,0004001,200")
-    await expect(rows.nth(2)).to_have_text("OpenAIgpt-5Extraction18000–90")
+    await expect(rows.nth(1)).to_have_text(
+        "Anthropicclaude-opus-5-5Evaluation22,20030,0004001,200$0.0228 + 1 unknown"
+    )
+    await expect(rows.nth(2)).to_have_text("OpenAIgpt-5Extraction18000–90unknown")
+
+
+GPT_5 = ListedModel(
+    provider="openai", id="gpt-5", display_name="GPT-5", snapshot=False, efforts=("low",)
+)
+
+
+async def test_a_model_with_no_price_is_a_default_only_once_its_price_is_added(
+    page: Page, api_url: str, fake_lister: FakeModelLister
+) -> None:
+    fake_lister.listings["openai"] = [GPT_5]
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await client.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
+    await page.goto("/#/settings")
+
+    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
+        "listitem", name="Evaluating a Job Posting"
+    )
+    await evaluation.get_by_label("Model").select_option("openai/gpt-5")
+    await evaluation.get_by_role("button", name="Save").click()
+    await expect(evaluation.get_by_role("alert")).to_contain_text("gpt-5 has no price.")
+
+    await page.get_by_text("OpenAI: ").click()
+    openai = page.get_by_role("table", name="OpenAI model prices")
+    await openai.get_by_role("button", name="Add the price of gpt-5", exact=True).click()
+    form = openai.get_by_role("form", name="Price of gpt-5")
+    for part, price in (
+        ("Input", "1.25"),
+        ("Cache read", "0.125"),
+        ("Cache write", "1.25"),
+        ("Output", "10"),
+    ):
+        await form.get_by_label(part).fill(price)
+    await form.get_by_role("button", name="Save price").click()
+
+    row = openai.get_by_role("row").filter(has=page.get_by_text("gpt-5", exact=True))
+    await expect(row).to_contain_text("gpt-5 Yours$1.25$0.125$1.25$10.00")
+    await evaluation.get_by_role("button", name="Save").click()
+    await expect(evaluation).to_contain_text("GPT-5 gpt-5, Provider default effort")
+
+
+async def test_a_shipped_price_is_replaced_and_taken_back(page: Page, api_url: str) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+    await page.goto("/#/settings")
+    await page.get_by_text("Anthropic: ").click()
+    table = page.get_by_role("table", name="Anthropic model prices")
+    row = table.get_by_role("row").filter(has=page.get_by_text("claude-opus-5-5", exact=True))
+    await expect(row).to_contain_text("claude-opus-5-5 $4.00$0.20$5.00$20.00")
+
+    await row.get_by_role("button", name="Change the price of claude-opus-5-5").click()
+    await table.get_by_label("Output").fill("0")
+    await table.get_by_role("button", name="Save price").click()
+    await expect(row).to_contain_text("claude-opus-5-5 Yours$4.00$0.20$5.00$0.00")
+
+    await row.get_by_role("button", name="Change the price of claude-opus-5-5").click()
+    await table.get_by_role("button", name="Drop your price").click()
+    await expect(row).to_contain_text("claude-opus-5-5 $4.00$0.20$5.00$20.00")
+
+
+async def test_setup_asks_for_the_price_of_a_model_that_has_none(
+    page: Page, api_url: str, fake_lister: FakeModelLister
+) -> None:
+    fake_lister.listings["openai"] = [GPT_5]
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await client.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
+    await page.goto("/")
+
+    missing = page.get_by_role("region", name="Missing price")
+    await expect(missing).to_contain_text("gpt-5 has no price.")
+    for part in ("Input", "Cache read", "Cache write", "Output"):
+        await missing.get_by_label(part).fill("1")
+    await missing.get_by_role("button", name="Save price").click()
+    await expect(missing).to_be_hidden()
+    await page.get_by_role("button", name="Use for every step").click()
+
+    await expect(page.get_by_role("heading", name="Set up Job Scout")).to_be_hidden()

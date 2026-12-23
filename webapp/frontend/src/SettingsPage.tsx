@@ -14,6 +14,7 @@ import {
   listAtsFrequenciesQueryKey,
   listDefaultsOptions,
   listDefaultsQueryKey,
+  listModelPricesQueryKey,
   listModelsOptions,
   listModelsQueryKey,
   listOfferedModelsOptions,
@@ -65,6 +66,7 @@ import { CapNotices } from './CapNotices'
 import { DiscoveryDraftProvider, hasChanges, useDiscoveryDraft } from './DiscoveryDraft'
 import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
+import { MissingPrice, ModelPricesSection, costText } from './ModelPrices'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
 
@@ -76,6 +78,7 @@ export function SettingsPage() {
       <ProvidersSection />
       <ModelsSection />
       <DefaultsSection />
+      <ModelPricesSection />
       <DiscoveryDraftProvider>
         <SearchProvidersSection />
         <DiscoverySection />
@@ -112,6 +115,7 @@ function useModelsChanged() {
       queryClient.invalidateQueries({ queryKey: listModelsQueryKey() }),
       queryClient.invalidateQueries({ queryKey: listOfferedModelsQueryKey() }),
       queryClient.invalidateQueries({ queryKey: listDefaultsQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: listModelPricesQueryKey() }),
     ])
 }
 
@@ -257,7 +261,10 @@ function ModelsSection() {
     ...refreshModelsMutation(),
     onSuccess: async (refreshed) => {
       queryClient.setQueryData(listModelsQueryKey(), refreshed)
-      await queryClient.invalidateQueries({ queryKey: listOfferedModelsQueryKey() })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: listOfferedModelsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: listModelPricesQueryKey() }),
+      ])
     },
   })
   const snapshots = useMutation({ ...saveShowSnapshotsMutation(), onSuccess: modelsChanged })
@@ -420,6 +427,13 @@ function DefaultItem({ entry, models }: { entry: DefaultRead; models: OfferedMod
         <p role="alert">
           This default cannot be used: {entry.problem}. Runs of this step fail until you choose
           another.
+        </p>
+      )}
+      {entry.choice && entry.unpriced && !entry.problem && (
+        <p role="alert">
+          {entry.choice.model} has no price, so automatic work on this step waits: it never calls a
+          model whose cost is unknown. Add its price under Model prices, or choose another model.
+          Runs you start yourself go ahead.
         </p>
       )}
       {valid ? (
@@ -1035,9 +1049,10 @@ function UsageSection() {
     <>
       <h3>Usage this month</h3>
       <p>
-        The tokens your LLM calls used since the 1st of this month (UTC), per Provider, model and
-        step. Every call a Provider answered counts, refused and retried ones included. Cached
-        input is counted apart, as it costs less.
+        The tokens your LLM calls used since the 1st of this month (UTC), and what they cost, per
+        Provider, model and step. Every call a Provider answered counts, refused and retried ones
+        included. Cached input is counted apart, as it costs less. The cost of a call is unknown
+        while its model has no price.
       </p>
       {usage.isPending && <Loading />}
       {usage.isError && <p role="alert">Could not load this month's usage.</p>}
@@ -1056,6 +1071,7 @@ function UsageSection() {
                 <th>Cache read</th>
                 <th>Cache write</th>
                 <th>Output</th>
+                <th>Cost</th>
               </tr>
             </thead>
             <tbody>
@@ -1081,6 +1097,7 @@ function UsageRow({ row }: { row: TokensUsedRead }) {
       <td>{count(row.cache_read_tokens)}</td>
       <td>{count(row.cache_write_tokens)}</td>
       <td>{count(row.output_tokens)}</td>
+      <td>{costText(row)}</td>
     </tr>
   )
 }
@@ -1234,6 +1251,7 @@ function DefaultsSetup() {
       {offered.data && !valid && (
         <p className="missing">Your Provider lists no model the app can use.</p>
       )}
+      {valid && <MissingPrice choice={valid} />}
       {valid && defaults.data && (
         <form className="panel" onSubmit={submit}>
           <ModelChoiceFields models={offered.data ?? []} value={valid} onChange={setChoice} />

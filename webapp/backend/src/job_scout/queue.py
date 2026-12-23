@@ -39,6 +39,11 @@ SCREENING_TASK = "queue_screening"
 # minute. Named here, so that the runs it follows (see `llm_runs`) can ask for it at once.
 PIPELINE_WORK_TASK = "queue_pipeline_work"
 
+# The task that works out the costs left unknown, and resumes the automatic work held, for want
+# of a model's price it has now; `llm_runs` registers it to run every minute. Named here, so
+# that saving a price can ask for it at once.
+PRICED_WORK_TASK = "resume_priced_work"
+
 logger = logging.getLogger(__name__)
 
 

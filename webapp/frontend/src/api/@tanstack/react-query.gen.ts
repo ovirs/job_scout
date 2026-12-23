@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, estimateSearchRequests, etlSearches, etlWatchlist, evaluateAnyway, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getLlmUsage, getScreening, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listAtsFrequencies, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModels, listOfferedModels, listProviders, listSearchedAtss, listSearches, listSearchProviders, listSearchRequests, listWaits, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, removeSearchProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportPullOutcome, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveAtsFrequency, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveProviderKey, saveScreeningRules, saveSearchProviderFrequency, saveSearchProviderKey, saveSearchProviderMonthlyCap, saveSearchProviderPages, saveSerperFreshness, saveSerperFullSweep, saveShowSnapshots, saveTargetTitleFrequency, setApplicationState, setJobPostingTriage, startApplication, submitBoardSnapshot, submitClipping, submitSearchResults, tryWaitAgain, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
-import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EstimateSearchRequestsData, EstimateSearchRequestsError, EstimateSearchRequestsResponse, EtlSearchesData, EtlSearchesError, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, EvaluateAnywayData, EvaluateAnywayError, EvaluateAnywayResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetLlmUsageData, GetLlmUsageResponse, GetScreeningData, GetScreeningResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListAtsFrequenciesData, ListAtsFrequenciesResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchedAtssData, ListSearchedAtssResponse, ListSearchesData, ListSearchesResponse, ListSearchProvidersData, ListSearchProvidersResponse, ListSearchRequestsData, ListSearchRequestsResponse, ListWaitsData, ListWaitsResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RemoveSearchProviderKeyData, RemoveSearchProviderKeyError, RemoveSearchProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportPullOutcomeData, ReportPullOutcomeError, ReportPullOutcomeResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveAtsFrequencyData, SaveAtsFrequencyError, SaveAtsFrequencyResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyError, SaveSearchProviderFrequencyResponse, SaveSearchProviderKeyData, SaveSearchProviderKeyError, SaveSearchProviderKeyResponse, SaveSearchProviderMonthlyCapData, SaveSearchProviderMonthlyCapError, SaveSearchProviderMonthlyCapResponse, SaveSearchProviderPagesData, SaveSearchProviderPagesError, SaveSearchProviderPagesResponse, SaveSerperFreshnessData, SaveSerperFreshnessError, SaveSerperFreshnessResponse, SaveSerperFullSweepData, SaveSerperFullSweepError, SaveSerperFullSweepResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyError, SaveTargetTitleFrequencyResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitBoardSnapshotData, SubmitBoardSnapshotResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, TryWaitAgainData, TryWaitAgainError, TryWaitAgainResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
+import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, estimateSearchRequests, etlSearches, etlWatchlist, evaluateAnyway, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getLlmUsage, getScreening, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listAtsFrequencies, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModelPrices, listModels, listOfferedModels, listProviders, listSearchedAtss, listSearches, listSearchProviders, listSearchRequests, listWaits, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, removeSearchProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportPullOutcome, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, resetModelPrice, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveAtsFrequency, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveModelPrice, saveProviderKey, saveScreeningRules, saveSearchProviderFrequency, saveSearchProviderKey, saveSearchProviderMonthlyCap, saveSearchProviderPages, saveSerperFreshness, saveSerperFullSweep, saveShowSnapshots, saveTargetTitleFrequency, setApplicationState, setJobPostingTriage, startApplication, submitBoardSnapshot, submitClipping, submitSearchResults, tryWaitAgain, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
+import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EstimateSearchRequestsData, EstimateSearchRequestsError, EstimateSearchRequestsResponse, EtlSearchesData, EtlSearchesError, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, EvaluateAnywayData, EvaluateAnywayError, EvaluateAnywayResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetLlmUsageData, GetLlmUsageResponse, GetScreeningData, GetScreeningResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListAtsFrequenciesData, ListAtsFrequenciesResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelPricesData, ListModelPricesResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchedAtssData, ListSearchedAtssResponse, ListSearchesData, ListSearchesResponse, ListSearchProvidersData, ListSearchProvidersResponse, ListSearchRequestsData, ListSearchRequestsResponse, ListWaitsData, ListWaitsResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RemoveSearchProviderKeyData, RemoveSearchProviderKeyError, RemoveSearchProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportPullOutcomeData, ReportPullOutcomeError, ReportPullOutcomeResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, ResetModelPriceData, ResetModelPriceError, ResetModelPriceResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveAtsFrequencyData, SaveAtsFrequencyError, SaveAtsFrequencyResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveModelPriceData, SaveModelPriceError, SaveModelPriceResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyError, SaveSearchProviderFrequencyResponse, SaveSearchProviderKeyData, SaveSearchProviderKeyError, SaveSearchProviderKeyResponse, SaveSearchProviderMonthlyCapData, SaveSearchProviderMonthlyCapError, SaveSearchProviderMonthlyCapResponse, SaveSearchProviderPagesData, SaveSearchProviderPagesError, SaveSearchProviderPagesResponse, SaveSerperFreshnessData, SaveSerperFreshnessError, SaveSerperFreshnessResponse, SaveSerperFullSweepData, SaveSerperFullSweepError, SaveSerperFullSweepResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyError, SaveTargetTitleFrequencyResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitBoardSnapshotData, SubmitBoardSnapshotResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, TryWaitAgainData, TryWaitAgainError, TryWaitAgainResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1160,8 +1160,8 @@ export const listDefaultsQueryKey = (options?: Options<ListDefaultsData>) => cre
  *
  * Each step's default model choice, which its runs take when queued, and why a run
  * cannot take it now, if it cannot: its Provider's key is gone, or its model is hidden or
- * no longer listed; and the choice recommended for the step, while it is offered. Read
- * from the cached listing.
+ * no longer listed; whether its automatic work waits, its model having no price; and the
+ * choice recommended for the step, while it is offered. Read from the cached listing.
  */
 export const listDefaultsOptions = (options?: Options<ListDefaultsData>) => queryOptions<ListDefaultsResponse, DefaultError, ListDefaultsResponse, ReturnType<typeof listDefaultsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1180,7 +1180,8 @@ export const listDefaultsOptions = (options?: Options<ListDefaultsData>) => quer
  * Save Defaults
  *
  * Make each choice given its step's default; a step left out keeps its own. Refused,
- * saving none, when one is not offered, or its model does not take its effort.
+ * saving none, when one is not offered, or its model does not take its effort, or has no
+ * price while the step runs automatically too.
  */
 export const saveDefaultsMutation = (options?: Partial<Options<SaveDefaultsData>>): UseMutationOptions<SaveDefaultsResponse, SaveDefaultsError, Options<SaveDefaultsData>> => {
     const mutationOptions: UseMutationOptions<SaveDefaultsResponse, SaveDefaultsError, Options<SaveDefaultsData>> = {
@@ -1196,13 +1197,77 @@ export const saveDefaultsMutation = (options?: Partial<Options<SaveDefaultsData>
     return mutationOptions;
 };
 
+export const listModelPricesQueryKey = (options?: Options<ListModelPricesData>) => createQueryKey('listModelPrices', options);
+
+/**
+ * List Model Prices
+ *
+ * What each model charges now, in dollars per million tokens, by Provider, those with no
+ * price first: the owner's own price, or else the one shipped with the app. Every model
+ * offered is listed, and every one a price is missing for.
+ */
+export const listModelPricesOptions = (options?: Options<ListModelPricesData>) => queryOptions<ListModelPricesResponse, DefaultError, ListModelPricesResponse, ReturnType<typeof listModelPricesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listModelPrices({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listModelPricesQueryKey(options)
+});
+
+/**
+ * Reset Model Price
+ *
+ * Drop the owner's price for a model, which has the shipped one again; saved costs stay.
+ * Refused for a model with no shipped price, which would be left with none.
+ */
+export const resetModelPriceMutation = (options?: Partial<Options<ResetModelPriceData>>): UseMutationOptions<ResetModelPriceResponse, ResetModelPriceError, Options<ResetModelPriceData>> => {
+    const mutationOptions: UseMutationOptions<ResetModelPriceResponse, ResetModelPriceError, Options<ResetModelPriceData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await resetModelPrice({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Model Price
+ *
+ * Set the owner's price for a model listed, in place of the shipped one if it has one.
+ * Costs saved before stay as they are; a model's first price also works out the costs of its
+ * earlier calls, and resumes the automatic work waiting for it.
+ */
+export const saveModelPriceMutation = (options?: Partial<Options<SaveModelPriceData>>): UseMutationOptions<SaveModelPriceResponse, SaveModelPriceError, Options<SaveModelPriceData>> => {
+    const mutationOptions: UseMutationOptions<SaveModelPriceResponse, SaveModelPriceError, Options<SaveModelPriceData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveModelPrice({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const getLlmUsageQueryKey = (options?: Options<GetLlmUsageData>) => createQueryKey('getLlmUsage', options);
 
 /**
  * Get Llm Usage
  *
- * The tokens the owner's LLM calls used this calendar month in UTC, per Provider, model
- * and step: every call a Provider answered, failed ones and retries included.
+ * The tokens the owner's LLM calls used this calendar month in UTC, and what they cost in
+ * dollars, per Provider, model and step: every call a Provider answered, failed ones and
+ * retries included. A call of a model with no price has an unknown cost, counted apart.
  */
 export const getLlmUsageOptions = (options?: Options<GetLlmUsageData>) => queryOptions<GetLlmUsageResponse, DefaultError, GetLlmUsageResponse, ReturnType<typeof getLlmUsageQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1224,7 +1289,8 @@ export const listWaitsQueryKey = (options?: Options<ListWaitsData>) => createQue
  *
  * Why automatic work waits, the oldest reason first, each with how many postings it
  * holds: work the user starts goes ahead all the same. Empty while nothing waits, and
- * without a Provider's refusal whose try found nothing to call.
+ * without a Provider's refusal whose try found nothing to call, or a model with no price that
+ * nothing waits to call.
  */
 export const listWaitsOptions = (options?: Options<ListWaitsData>) => queryOptions<ListWaitsResponse, DefaultError, ListWaitsResponse, ReturnType<typeof listWaitsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1244,7 +1310,8 @@ export const listWaitsOptions = (options?: Options<ListWaitsData>) => queryOptio
  *
  * Try one call of a Provider that refused calls because of the account at once, rather
  * than at its next try. Once a call goes through, every posting waiting resumes, in order.
- * Refused for a wait of another reason, which only a new month or a higher limit lifts.
+ * Refused for a wait of another reason, which only a new month, a higher limit or a price
+ * lifts.
  */
 export const tryWaitAgainMutation = (options?: Partial<Options<TryWaitAgainData>>): UseMutationOptions<TryWaitAgainResponse, TryWaitAgainError, Options<TryWaitAgainData>> => {
     const mutationOptions: UseMutationOptions<TryWaitAgainResponse, TryWaitAgainError, Options<TryWaitAgainData>> = {

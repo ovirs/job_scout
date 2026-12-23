@@ -14,6 +14,11 @@ A step's default is checked when it is saved, and again whenever a run takes it:
 kept when it can no longer be used (its key removed, its model hidden or no longer
 listed), so Settings can show why, and a run that takes it fails at once.
 
+The default of a step that runs automatically must have a price too (see `model_prices`):
+automatic work never makes a call whose cost is unknown. Settings refuses one without; one
+chosen before is kept, and its automatic work waits until the model has a price. Work the user
+starts goes ahead all the same.
+
 Some steps have a recommended model choice. Saving the key of its Provider makes it the
 step's default when the step has none yet and the Provider offers it; a default the owner
 already chose is kept. Settings shows the recommendation while it is offered.
@@ -40,6 +45,8 @@ from job_scout.llm.interface import (
     Provider,
     Step,
 )
+from job_scout.model_prices import domain as model_prices
+from job_scout.model_prices.domain import Prices
 from job_scout.settings.models import (
     HiddenModel,
     ModelListing,
@@ -62,6 +69,9 @@ STEP_NAMES: dict[Step, str] = {
     "cover_letter": "Writing a Cover Letter",
     "location_search_words": "Writing a location's search words",
 }
+
+# The steps the app runs by itself, on their defaults; the others only the user starts
+AUTOMATIC_STEPS: frozenset[Step] = frozenset({"extraction", "evaluation"})
 
 # The model choice recommended for a step, where one is. Evaluation runs on Claude Sonnet
 # 5.5 at medium effort: about 65% cheaper than Opus 5.5 at medium without missing Deal
@@ -263,6 +273,13 @@ async def models(
     return await _models(session, lister, owner_id=owner_id, fetch="all" if refresh else "stale")
 
 
+async def cached_models(
+    session: AsyncSession, lister: ModelLister, *, owner_id: uuid.UUID
+) -> Models:
+    """The owner's models, as `models` last had them; never fetches a listing."""
+    return await _models(session, lister, owner_id=owner_id, fetch="never")
+
+
 async def offered(
     session: AsyncSession, lister: ModelLister, *, owner_id: uuid.UUID
 ) -> list[ListedModel]:
@@ -288,11 +305,13 @@ async def usable(
 @dataclass(frozen=True)
 class Default:
     """A step's default model choice, why a run cannot take it now, if it cannot, and the
-    choice recommended for the step, while it is offered."""
+    choice recommended for the step, while it is offered. `unpriced` when the step runs
+    automatically and the model has no price, so that its automatic work waits for one."""
 
     step: Step
     choice: ModelChoice | None  # None until one is chosen
     problem: str | None
+    unpriced: bool
     recommended: ModelChoice | None
 
 
@@ -302,6 +321,7 @@ async def defaults(
     """Every step's default, in the order of `STEPS`. Never fetches a listing."""
     cached = await _models(session, lister, owner_id=owner_id, fetch="never")
     stored = await _stored_defaults(session, owner_id=owner_id)
+    prices = await model_prices.read(session, owner_id=owner_id)
     found = []
     for step in STEPS:
         row = stored.get(step)
@@ -313,6 +333,7 @@ async def defaults(
                 problem="No default model is chosen for this step"
                 if choice is None
                 else _problem(cached, choice),
+                unpriced=choice is not None and _unpriced(prices, step, choice),
                 recommended=_recommended(cached, step),
             )
         )
@@ -379,12 +400,20 @@ async def save_defaults(
     choices: Mapping[Step, ModelChoice],
 ) -> None:
     """Make each choice its step's default, committed; the other steps keep theirs. Raises
-    `NotUsable`, saving none, when a run could not use one of them."""
+    `NotUsable`, saving none, when a run could not use one of them, or when one has no price
+    and its step runs automatically."""
     cached = await _models(session, lister, owner_id=owner_id, fetch="never")
-    for choice in choices.values():
+    prices = await model_prices.read(session, owner_id=owner_id)
+    for step, choice in choices.items():
         reason = _problem(cached, choice)
         if reason is not None:
             raise NotUsable(reason)
+        if _unpriced(prices, step, choice):
+            raise NotUsable(
+                f"{choice.model} has no price. {STEP_NAMES[step]} also runs automatically, and"
+                " automatic work never calls a model whose cost is unknown. Add its price"
+                " first, or choose another model"
+            )
     stored = await _stored_defaults(session, owner_id=owner_id)
     for step, choice in choices.items():
         row = stored.get(step)
@@ -395,6 +424,11 @@ async def save_defaults(
         row.model_id = choice.model
         row.effort = choice.effort
     await session.commit()
+
+
+def _unpriced(prices: Prices, step: Step, choice: ModelChoice) -> bool:
+    """Whether automatic work of the step would wait for the model's price."""
+    return step in AUTOMATIC_STEPS and not prices.priced(choice.provider, choice.model)
 
 
 def _problem(cached: Models, choice: ModelChoice) -> str | None:
