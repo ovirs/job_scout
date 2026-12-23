@@ -14,13 +14,14 @@ import json
 import logging
 from collections import OrderedDict
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout import queue
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers, DecisionRequest
-from job_scout.llm.interface import Failure, Llm, Outcome
+from job_scout.llm.interface import AnsweredCall, Failure, Llm, Outcome
 from job_scout.llm_runs.domain import Refusal
 from job_scout.llm_usage.models import CallStep
 from job_scout.screening import domain as screening
@@ -55,6 +56,7 @@ class ScreeningTask:
         recorded: an unexpected error is a failure to retry, not a raise."""
         first_request = questions.first_request(inputs.rules, inputs.posting)
         kept = ANSWERED_FIRST.take(inputs.model, first_request)
+        first_at = datetime.now(UTC)
         first = kept or await llm.decide(first_request)
         if isinstance(first.result, Failure):
             return _worded(first, first.result)
@@ -66,7 +68,8 @@ class ScreeningTask:
         except Exception as error:
             return _worded(first, _unexpected(error))
         # Recorded with the attempt that asked it, and only with that one
-        earlier = (*first.earlier_calls, *((first.usage,) if first.usage else ()))
+        earlier = (AnsweredCall(first_at, first.usage),) if first.usage else ()
+        second_at = datetime.now(UTC)
         try:
             second = await llm.decide(questions.focus_request(inputs.posting, focuses))
         except Exception as error:
@@ -89,6 +92,7 @@ class ScreeningTask:
             prompt_version=questions.WORDING_VERSION,
             usage=second.usage,
             earlier_calls=earlier,
+            called_at=second_at,
         )
 
     async def record(

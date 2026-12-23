@@ -37,11 +37,16 @@ def upgrade() -> None:
         sa.Column("cache_read", sa.Numeric(), nullable=False),
         sa.Column("cache_write", sa.Numeric(), nullable=False),
         sa.Column("output", sa.Numeric(), nullable=False),
-        sa.Column("saved_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("starts_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("ends_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("model_prices_pkey")),
-        sa.UniqueConstraint(
-            "owner_id", "provider", "model", name=op.f("model_prices_owner_id_provider_model_key")
-        ),
+    )
+    op.create_index(
+        "ix_model_prices_in_force",
+        "model_prices",
+        ["owner_id", "provider", "model"],
+        unique=True,
+        postgresql_where=sa.text("ends_at IS NULL"),
     )
     op.create_index(op.f("ix_model_prices_owner_id"), "model_prices", ["owner_id"], unique=False)
 
@@ -75,9 +80,9 @@ def downgrade() -> None:
     # replaced once it has been for an hour
     for table in RUN_TABLES:
         op.execute(
-            f"UPDATE {table} SET status = 'queued', wait_id = NULL"
+            f"UPDATE {table} SET wait_id = NULL,"
+            " status = CASE status WHEN 'waiting' THEN 'queued' ELSE status END"
             " WHERE wait_id IN (SELECT id FROM waits WHERE reason = 'no_price')"
-            " AND status = 'waiting'"
         )
     op.execute("DELETE FROM waits WHERE reason = 'no_price'")
     op.drop_constraint(op.f("waits_owner_id_reason_provider_model_key"), "waits", type_="unique")
@@ -94,4 +99,5 @@ def downgrade() -> None:
     op.drop_column("llm_calls", "cost")
 
     op.drop_index(op.f("ix_model_prices_owner_id"), table_name="model_prices")
+    op.drop_index("ix_model_prices_in_force", table_name="model_prices")
     op.drop_table("model_prices")

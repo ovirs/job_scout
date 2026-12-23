@@ -58,13 +58,16 @@ class Price:
 
 @dataclass(frozen=True)
 class DatedPrice:
-    """A price, and when it starts; None for one with no price before it."""
+    """A price, when it starts, None for one that always held before the next, and when it
+    ends, None for one that holds until the next starts, if any does."""
 
     price: Price
     starts_at: datetime | None = None
+    ends_at: datetime | None = None
 
 
-# A model's prices, the earliest first; the first has no start, so there is one at any time
+# A model's prices, the earliest first. A shipped model's first has no start, so that it has
+# one at any time.
 type Schedule = tuple[DatedPrice, ...]
 
 

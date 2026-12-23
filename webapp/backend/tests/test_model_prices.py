@@ -309,14 +309,61 @@ async def test_an_unknown_cost_is_not_zero_and_a_price_of_zero_is_a_known_one(
 async def test_a_first_price_saved_while_a_call_is_under_way_counts_for_it(
     client: httpx.AsyncClient, settings: Settings, fake_llm: FakeLlm, run_queued_tasks: RunTasks
 ) -> None:
-    async def a_price_is_saved(_: object) -> None:
+    async def a_price_is_saved_then_changed(_: object) -> None:
         assert (await save_price(client)).status_code == 204
+        assert (await save_price(client, output=1000)).status_code == 204
 
-    fake_llm.manual_entry_extraction.while_answering(a_price_is_saved)
+    fake_llm.manual_entry_extraction.while_answering(a_price_is_saved_then_changed)
     await read_a_clipping(client)
     await run_queued_tasks()
 
     assert costs(settings) == [AT_A_PRICE]
+
+
+async def test_a_price_changed_while_a_call_is_under_way_counts_for_the_next_one(
+    client: httpx.AsyncClient, settings: Settings, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    async def the_price_changes(_: object) -> None:
+        assert (await save_price(client, "claude-opus-5-5", "anthropic")).status_code == 204
+
+    fake_llm.manual_entry_extraction.while_answering(the_price_changes)
+    for _ in range(2):
+        await read_a_clipping(client, OPUS)
+        await run_queued_tasks()
+
+    assert costs(settings) == [ON_OPUS, AT_A_PRICE]
+
+
+async def test_a_price_saved_before_earlier_calls_are_priced_leaves_them_the_shipped_one(
+    client: httpx.AsyncClient, settings: Settings, runtime: Runtime, run_queued_tasks: RunTasks
+) -> None:
+    await read_a_clipping(client, OPUS)
+    await run_queued_tasks()
+    migrations.downgrade(settings.database_url, "0035")
+    migrations.upgrade(settings.database_url)
+
+    assert (await save_price(client, "claude-opus-5-5", "anthropic")).status_code == 204
+    await the_look_every_minute(runtime, run_queued_tasks)
+
+    assert costs(settings) == [ON_OPUS]
+
+
+@pytest.mark.usefixtures("openai")
+async def test_undoing_the_migration_frees_the_runs_held_for_a_price(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+) -> None:
+    ids = await board(api, posting=OLD)
+    await queue_automatic_on(runtime, UNPRICED, ids["posting"])
+    await run_queued_tasks()
+
+    migrations.downgrade(settings.database_url, "0035")
+    migrations.upgrade(settings.database_url)
+
+    assert await statuses(api, ids["posting"]) == ["queued"]
+    assert await waiting(api) == []
 
 
 async def test_calls_from_before_costs_were_kept_are_priced_by_the_shipped_table_once(
@@ -540,12 +587,14 @@ def test_every_shipped_price_is_in_order_and_never_dearer_to_read_from_the_cache
         ("anthropic", "claude-haiku-4-5-20251001", "claude-haiku-4-5"),
         ("openai", "gpt-5.1-2025-11-13", "gpt-5.1"),
         ("google", "gemini-3.1-flash-lite-001", "gemini-3.1-flash-lite"),
+        ("google", "gemini-3.1-flash-lite-09-2026", "gemini-3.1-flash-lite"),
     ],
 )
 def test_a_release_pinned_by_its_date_or_version_costs_what_its_model_does(
     provider: Provider, release: str, model: str
 ) -> None:
     prices = Prices({})
+    now = datetime.now(UTC)
 
-    assert prices.schedule(provider, release) is not None
-    assert prices.schedule(provider, release) == prices.schedule(provider, model)
+    assert prices.at(provider, release, now) is not None
+    assert prices.at(provider, release, now) == prices.at(provider, model, now)

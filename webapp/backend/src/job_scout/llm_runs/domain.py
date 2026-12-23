@@ -43,7 +43,7 @@ the result. This module owns the rest:
 - what follows: once a run ends, done or failed, or is held or put off, the looks its task
   names for the work that follows it are queued at once, rather than at their next minute;
 - usage: every call a Provider answered is recorded with the tokens it used and their cost at
-  the model's price as the attempt started, unknown without one (see `llm_usage`), whatever
+  the model's price when it was sent, unknown without one (see `llm_usage`), whatever
   became of it: retried, refused, malformed, or answered after its run stopped being under
   way; an attempt that made several calls, such as Screening's two Decisions requests,
   records each;
@@ -91,7 +91,6 @@ from job_scout.llm_usage.domain import CallContext
 from job_scout.llm_usage.models import CallStep
 from job_scout.model_prices import domain as model_prices
 from job_scout.model_prices.domain import Prices
-from job_scout.model_prices.shipped import Price
 from job_scout.settings import domain as provider_settings
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -449,8 +448,6 @@ class _Attempt[I]:
     choice: ModelChoice
     api_key: str
     call: CallContext
-    # What its model charged as it started; None for a model with no price
-    price: Price | None
     # The wait it is the call tried for, if it is
     tried_for: int | None
 
@@ -507,8 +504,7 @@ async def _start[R: LlmRun, I, T](
             automatic=run.automatic,
             first_run=first_run,
         )
-        price = prices.at(choice.provider, choice.model, run.started_at)
-        return _Attempt(gathered, choice, api_key, call, price, tried_for=run.wait_id)
+        return _Attempt(gathered, choice, api_key, call, tried_for=run.wait_id)
 
 
 def _lacks_a_price(prices: Prices, run: LlmRun) -> bool:
@@ -683,21 +679,21 @@ async def _record_call(
     called_at: datetime,
 ) -> None:
     """Record the attempt's calls the Provider answered: each earlier one, which went
-    through, and the last, if it got a response; with none, there is no usage to record."""
+    through, and the last, if it got a response; with none, there is no usage to record. The
+    last was sent at `called_at`, unless its outcome says when."""
     if outcome.usage is None and not outcome.earlier_calls:
         return
     result = outcome.result
     async with sessions.begin() as session:
-        for usage in outcome.earlier_calls:
+        for earlier in outcome.earlier_calls:
             await llm_usage.record(
                 session,
                 attempt.call,
                 choice=attempt.choice,
                 model=outcome.model,
-                called_at=called_at,
+                called_at=earlier.called_at,
                 outcome="ok",
-                usage=usage,
-                price=attempt.price,
+                usage=earlier.usage,
             )
         if outcome.usage is not None:
             await llm_usage.record(
@@ -705,10 +701,9 @@ async def _record_call(
                 attempt.call,
                 choice=attempt.choice,
                 model=outcome.model,
-                called_at=called_at,
+                called_at=outcome.called_at or called_at,
                 outcome=result.kind if isinstance(result, Failure) else "ok",
                 usage=outcome.usage,
-                price=attempt.price,
             )
 
 

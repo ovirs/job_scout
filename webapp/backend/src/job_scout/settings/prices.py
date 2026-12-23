@@ -71,15 +71,14 @@ async def _models(
 
 
 def _listed(prices: Prices, provider: Provider, model: str, now: datetime) -> ListedPrice:
-    own = (provider, model) in prices.own
-    schedule = prices.schedule(provider, model) or ()
+    own = prices.has_own(provider, model, now)
     return ListedPrice(
         provider=provider,
         model=model,
         price=prices.at(provider, model, now),
         own=own,
         reset_to=prices.without_own(provider, model).at(provider, model, now) if own else None,
-        next=next((each for each in schedule if each.starts_at and each.starts_at > now), None),
+        next=prices.next(provider, model, now),
     )
 
 
