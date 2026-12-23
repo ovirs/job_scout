@@ -114,7 +114,7 @@ async def test_a_supported_board_or_posting_url_joins_the_watchlist_unverified(
 
     assert summary == {"companies_added": 3, "companies_over_limit": 0, "leads": 0, "dropped": 0}
     entries = {entry["ats_board"]: entry for entry in await watchlist(api)}
-    assert set(entries) == {"acme-robotics", "initech", "Hooli"}
+    assert set(entries) == {"acme-robotics", "initech", "hooli"}
     acme = entries["acme-robotics"]
     assert (acme["ats"], acme["company_name"]) == ("greenhouse", "Acme Robotics")
     assert (acme["origin"], acme["verified"], acme["status"]) == ("discovery", False, "active")
@@ -125,7 +125,7 @@ async def test_a_supported_board_or_posting_url_joins_the_watchlist_unverified(
     }
     assert acme["discovered_at"] is not None
     pulled = (await etl_watchlist(api)).json()
-    assert sorted(entry["ats_board"] for entry in pulled) == ["Hooli", "acme-robotics", "initech"]
+    assert sorted(entry["ats_board"] for entry in pulled) == ["acme-robotics", "hooli", "initech"]
     assert await leads(api) == []
 
 
@@ -166,6 +166,22 @@ async def test_an_ashby_board_with_spaces_in_its_name_is_added_once_by_its_name(
         "solo funds",
         "Solo Funds",
     )
+
+
+async def test_an_ashby_board_written_in_two_cases_is_added_once(api: httpx.AsyncClient) -> None:
+    search_id = await a_search(api)
+
+    summary = await filed(
+        api,
+        search_id,
+        result("https://jobs.ashbyhq.com/EliseAI/8ead1e0b-998c-4b81-9713-5442f9e3c8cc"),
+        result("https://jobs.ashbyhq.com/eliseai/0d0efac3-eac8-4a2d-ac25-f0858fccd7ef"),
+        result("https://jobs.ashbyhq.com/eliseai"),
+    )
+
+    assert summary == {"companies_added": 1, "companies_over_limit": 0, "leads": 0, "dropped": 0}
+    (entry,) = await watchlist(api)
+    assert (entry["ats_board"], entry["company_name"]) == ("eliseai", "EliseAI")
 
 
 async def test_submitting_the_same_results_again_changes_nothing(
@@ -230,6 +246,20 @@ async def test_a_board_the_user_removed_is_never_added_again(api: httpx.AsyncCli
     assert (await etl_watchlist(api)).json() == []
 
 
+@pytest.mark.parametrize("again", ["Perplexity", "perplexity"])
+async def test_an_ashby_board_the_user_removed_is_never_added_again_in_either_case(
+    api: httpx.AsyncClient, again: str
+) -> None:
+    pasted = await watched(api, "https://jobs.ashbyhq.com/Perplexity")
+    await api.delete(f"/api/watchlist/{pasted['id']}")
+    search_id = await a_search(api)
+
+    summary = await filed(api, search_id, result(f"https://jobs.ashbyhq.com/{again}"))
+
+    assert summary["companies_added"] == 0
+    assert await watchlist(api) == []
+
+
 async def test_a_board_rejected_by_discovery_is_never_added_again(
     api: httpx.AsyncClient, settings: Settings
 ) -> None:
@@ -245,6 +275,23 @@ async def test_a_board_rejected_by_discovery_is_never_added_again(
     assert summary["companies_added"] == 0
     assert [entry["status"] for entry in await watchlist(api)] == ["rejected_by_discovery"]
     assert (await etl_watchlist(api)).json() == []
+
+
+@pytest.mark.parametrize("again", ["Perplexity", "perplexity"])
+async def test_an_ashby_board_rejected_by_discovery_is_never_added_again_in_either_case(
+    api: httpx.AsyncClient, settings: Settings, again: str
+) -> None:
+    search_id = await a_search(api)
+    await filed(api, search_id, result("https://jobs.ashbyhq.com/Perplexity"))
+    run_sql(
+        settings,
+        "UPDATE watchlist_entries SET status = 'rejected_by_discovery' WHERE owner_id = %(owner)s",
+    )
+
+    summary = await filed(api, search_id, result(f"https://jobs.ashbyhq.com/{again}"))
+
+    assert summary["companies_added"] == 0
+    assert [entry["status"] for entry in await watchlist(api)] == ["rejected_by_discovery"]
 
 
 # The limit on companies a day's run adds
@@ -475,6 +522,27 @@ async def test_a_posting_on_an_ashby_board_with_spaces_in_its_name_is_read(
         "Grindr Llc",
         "0d0efac3-eac8-4a2d-ac25-f0858fccd7ef",
         url,
+    )
+
+
+async def test_a_posting_on_an_ashby_board_written_in_two_cases_is_one_lead(
+    client: httpx.AsyncClient,
+) -> None:
+    await report_adapters(client, "greenhouse")  # not Ashby, so its postings are Leads
+    search_id = await a_search(client)
+    posting = "0d0efac3-eac8-4a2d-ac25-f0858fccd7ef"
+
+    await filed(
+        client,
+        search_id,
+        result(f"https://jobs.ashbyhq.com/EliseAI/{posting}"),
+        result(f"https://jobs.ashbyhq.com/eliseai/{posting}"),
+    )
+
+    (lead,) = await leads(client)
+    assert (lead["company_name"], lead["url"]) == (
+        "EliseAI",
+        f"https://jobs.ashbyhq.com/EliseAI/{posting}",
     )
 
 

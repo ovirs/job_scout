@@ -106,6 +106,7 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
             _url(r"jobs\.ashbyhq\.com/" + _SPACED_SLUG + r"/(?P<posting>" + _UUID + r")" + _REST),
             _url(r"jobs\.ashbyhq\.com/" + _SPACED_SLUG + _REST),
         ),
+        lowercase_board=True,
     ),
     KnownAts(
         name="lever",

@@ -236,16 +236,16 @@ async def test_the_snapshot_is_sent_gzip_compressed_and_complete(
     assert posting["raw_payload"] == job(1)  # the job as Ashby sent it
 
 
-async def test_a_board_is_pulled_by_its_job_board_name_as_watched(
+async def test_a_board_is_pulled_by_its_job_board_name_lowercased(
     etl: Etl, user: httpx2.AsyncClient, ashby: FakeAshby
 ) -> None:
     await watching(user, f"https://jobs.ashbyhq.com/Acme.Labs/{posting_id(1)}/application")
-    ashby.board("Acme.Labs", job(1, board="Acme.Labs"))
+    ashby.board("acme.labs", job(1, board="Acme.Labs"))
 
     pulled = await pull(etl)
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
-    assert [r.url.path for r in ashby.requests] == ["/posting-api/job-board/Acme.Labs"]
+    assert [r.url.path for r in ashby.requests] == ["/posting-api/job-board/acme.labs"]
     assert set(await postings(user)) == {"Data Engineer"}
 
 
