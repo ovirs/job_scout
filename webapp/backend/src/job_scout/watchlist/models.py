@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import ForeignKey, String, UniqueConstraint, false, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -10,8 +11,10 @@ from job_scout.db import Base
 Origin = Literal["manual", "discovery"]
 # Active entries are pulled; one Discovery rejected, or that kept failing, is not
 Status = Literal["active", "rejected_by_discovery", "broken"]
-# A pull that produced a snapshot; one that failed; one the ATS put off (HTTP 429)
-PullStatus = Literal["ok", "failed", "rate_limited"]
+# A pull that produced a snapshot; one that failed; one the ATS put off (HTTP 429); one that
+# read the board of a company Discovery found, whose board check could not be made, so that
+# nothing of it was stored
+PullStatus = Literal["ok", "failed", "rate_limited", "unchecked"]
 
 
 class WatchlistEntry(Base):
@@ -46,6 +49,13 @@ class WatchlistEntry(Base):
     in_first_run: Mapped[bool] = mapped_column(default=False, server_default=false())
     verified: Mapped[bool] = mapped_column(default=False)  # once a pull has succeeded
     status: Mapped[Status] = mapped_column(String, default="active")
+    # What Discovery's rejection gate decided on its board, and by what (a `gate.BoardDecision`):
+    # once, and kept as it was whatever the user does or changes later. Null while undecided,
+    # and on an entry the gate never checks
+    board_decision: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Whether the user asked for the company by themselves: pasted its URL, though Discovery had
+    # found it, or added it anyway. The gate then never checks it
+    gate_waived: Mapped[bool] = mapped_column(default=False, server_default=false())
     # How the last pull went; null before the first
     last_pull_at: Mapped[datetime | None]
     last_pull_status: Mapped[PullStatus | None] = mapped_column(String)
@@ -57,4 +67,5 @@ class WatchlistEntry(Base):
     last_failed_pull_id: Mapped[str | None]
     last_rate_limited_pull_id: Mapped[str | None]
     last_snapshot_pull_id: Mapped[str | None]
+    last_unchecked_pull_id: Mapped[str | None]
     deleted_at: Mapped[datetime | None]

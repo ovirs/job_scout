@@ -11,7 +11,8 @@ the result. This module owns the rest:
   whose default cannot be used, or a run whose enqueue fails, is failed at once, so the
   user can fix Settings or retry it;
 - the order: user-started runs start before every automatic one waiting, and automatic
-  ones start with the newest published posting;
+  ones start with the check of a board, which a pull waits for, then with the newest
+  published posting;
 - skipping: a run is skipped, not failed, when its task no longer wants it as its turn
   comes (the posting changed, say), and an automatic one also when its posting closed
   before it started, or when the user starts a run of the same thing while it waits;
@@ -117,8 +118,9 @@ UNDER_WAY = ("queued", "running", "waiting")
 # Under way on the queue: waiting for a worker, or at one
 ON_THE_QUEUE = ("queued", "running")
 
-# The priority of the call tried for a wait: ahead of every other automatic run
-TRY_PRIORITY = queue.USER_STARTED_PRIORITY - 1
+# The priority of the call tried for a wait, and of a board's check: ahead of every other
+# automatic run
+TRY_PRIORITY = BOARD_PRIORITY = queue.USER_STARTED_PRIORITY - 1
 
 
 @dataclass(frozen=True)
@@ -293,8 +295,10 @@ async def commit_and_enqueue_chosen(
 
 def _priority(run: LlmRun, published_at: datetime | None) -> int:
     """The run's place on the queue: an automatic one by its posting's published date,
-    behind every run the user started."""
-    return queue.automatic_priority(published_at) if run.automatic else queue.USER_STARTED_PRIORITY
+    or a board's check ahead of those, behind every run the user started."""
+    if not run.automatic:
+        return queue.USER_STARTED_PRIORITY
+    return BOARD_PRIORITY if run.board is not None else queue.automatic_priority(published_at)
 
 
 async def _defer(
@@ -476,7 +480,13 @@ async def _start[R: LlmRun, I, T](
             _skip(run)
             return None
         # Only automatic work counts toward a First Run
-        first_run = run.automatic and posting is not None and posting.in_first_run
+        board = run.board
+        found_in_first_run = (
+            board.in_first_run
+            if board is not None
+            else posting is not None and posting.in_first_run
+        )
+        first_run = run.automatic and found_in_first_run
         wait = _held_by(owner_waits, run, first_run)
         if wait is not None:
             _hold(run, wait)
@@ -503,6 +513,7 @@ async def _start[R: LlmRun, I, T](
             job_posting_id=None if posting is None else posting.id,
             automatic=run.automatic,
             first_run=first_run,
+            watchlist_entry_id=None if board is None else board.watchlist_entry_id,
         )
         return _Attempt(gathered, choice, api_key, call, tried_for=run.wait_id)
 
@@ -788,7 +799,7 @@ async def _try(
                 covered.append(each.run)
             elif each.run.status == "waiting":
                 _queue_again(each.run)
-                await _enqueue(task_queue, each.run, queue.automatic_priority(each.published_at))
+                await _enqueue(task_queue, each.run, _priority(each.run, each.published_at))
         if covered:
             run = covered[0]
             run.status = "queued"
@@ -926,7 +937,7 @@ async def _resume(
             run.wait_id = None
     await session.delete(wait)
     for each in resumed:
-        await _enqueue(task_queue, each.run, queue.automatic_priority(each.published_at))
+        await _enqueue(task_queue, each.run, _priority(each.run, each.published_at))
     await session.commit()
 
 
@@ -1074,6 +1085,13 @@ async def skip_not_started(
         .execution_options(populate_existing=True)
     )
     for run in runs:
+        _skip(run)
+
+
+def withdraw(run: LlmRun) -> None:
+    """Skip an automatic run, locked by the caller, that nothing waits for any longer, wherever
+    it is: what a call under way answers is then not stored, though its use is recorded."""
+    if under_way(run):
         _skip(run)
 
 

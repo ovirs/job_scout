@@ -2,7 +2,8 @@
 
 Only a board on a supported ATS can be added. The user adds one by pasting a URL of the
 board or of one of its postings; a manual paste is never checked by Discovery's rejection
-gate. Removing an entry keeps it, and its postings, and pasting it again brings it back.
+gate (see `gate.py`). Removing an entry keeps it, and its postings, and pasting it again
+brings it back.
 
 Discovery adds the boards its Searches find, but never one the Watchlist already holds in
 any state: watched, removed by the user, rejected by Discovery or broken. Finding a broken
@@ -21,6 +22,7 @@ from job_scout.ats_registry import domain as ats_registry
 from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS
 from job_scout.job_postings import domain as job_postings
 from job_scout.searches.models import Search
+from job_scout.watchlist import gate
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -37,14 +39,17 @@ async def add_manually(session: AsyncSession, *, owner_id: uuid.UUID, url: str) 
     """Add the board the URL names, unverified until its first pull, named from its slug; or
     bring back the one already there if it was removed, rejected by Discovery or broken. The
     caller commits. Refused, with why, when the board is not on a supported ATS or is
-    already watched."""
+    already watched; except that one Discovery found and has not decided on is then watched
+    at the user's word, never to be checked."""
     board = await _supported_board(session, url)
     entry = await session.scalar(
-        select(WatchlistEntry).where(
+        select(WatchlistEntry)
+        .where(
             WatchlistEntry.owner_id == owner_id,
             WatchlistEntry.ats == board.ats.name,
             WatchlistEntry.ats_board == board.ats_board,
         )
+        .with_for_update()  # so that no decision on its board lands meanwhile
     )
     if entry is None:
         entry = WatchlistEntry(
@@ -60,8 +65,9 @@ async def add_manually(session: AsyncSession, *, owner_id: uuid.UUID, url: str) 
         session.add(entry)
         await session.flush()
         return entry
-    if entry.deleted_at is None and entry.status == "active":
+    if entry.deleted_at is None and entry.status == "active" and not gate.applies(entry):
         raise AlreadyWatched(entry)
+    entry.gate_waived = True
     if entry.status == "broken":
         entry.verified = False  # another try, from scratch
     entry.status = "active"
@@ -235,6 +241,34 @@ async def entry(
             WatchlistEntry.deleted_at.is_(None),
         )
     )
+
+
+class NotRejected(Exception):
+    """Only a company Discovery rejected can be added anyway."""
+
+
+async def add_anyway(
+    session: AsyncSession, *, owner_id: uuid.UUID, entry_id: int
+) -> WatchlistEntry | None:
+    """Watch a company Discovery rejected all the same: its next pull is ingested without the
+    gate, which never checks it again; the decision stays as it was. None when there is no such
+    entry, or it was removed; the caller commits. Raises `NotRejected`."""
+    found = await session.scalar(
+        select(WatchlistEntry)
+        .where(
+            WatchlistEntry.id == entry_id,
+            WatchlistEntry.owner_id == owner_id,
+            WatchlistEntry.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if found is None:
+        return None
+    if found.status != "rejected_by_discovery":
+        raise NotRejected
+    found.status = "active"
+    found.gate_waived = True
+    return found
 
 
 async def to_pull(

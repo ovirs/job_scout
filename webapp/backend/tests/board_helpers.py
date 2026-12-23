@@ -64,11 +64,13 @@ async def submit(client: httpx.AsyncClient, body: dict[str, Any]) -> httpx.Respo
 async def ingested(
     client: httpx.AsyncClient, *postings: dict[str, Any], **fields: Any
 ) -> dict[str, int]:
-    """Submit a complete snapshot of the postings, which must be accepted; what it came to."""
+    """Submit a complete snapshot of the postings, which must be taken in; what it came to."""
     response = await submit(client, snapshot(*postings, **fields))
     assert response.status_code == 200, response.text
-    came_to: dict[str, int] = response.json()
-    return came_to
+    came_to = response.json()
+    assert came_to.pop("board") == "ingested"
+    counts: dict[str, int] = came_to
+    return counts
 
 
 async def report(

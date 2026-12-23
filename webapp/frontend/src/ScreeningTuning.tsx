@@ -381,9 +381,9 @@ function DiscoveryThresholdsForm({ screening }: { screening: ScreeningRead }) {
       <h4>Discovery filtering</h4>
       <p>
         The score at which a board Discovery finds is rejected, as an Aggregator's or as an IT
-        Services Firm's. Discovery does not check boards yet: these are kept for when it does, and
-        apply only to boards checked from then on. Saving them checks nothing, and leaves your
-        Watchlist, the boards already decided and your postings as they are.
+        Services Firm's. A board is checked once, on its first pull, so new thresholds apply only
+        to boards checked from then on. Saving them checks nothing, and leaves your Watchlist, the
+        boards already decided and your postings as they are.
       </p>
       {field('aggregator', 'Aggregator')}
       {field('it_services', 'IT Services Firm')}

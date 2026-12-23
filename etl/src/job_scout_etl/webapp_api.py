@@ -33,6 +33,10 @@ ATTEMPTS = 3
 # A slow answer is a failed attempt; a bulk upload may take a while
 _TIMEOUT = httpx2.Timeout(60.0, connect=10.0)
 
+# The first snapshot of a company Discovery found is answered once its board was checked,
+# which the webapp gives two minutes
+_SNAPSHOT_TIMEOUT = httpx2.Timeout(180.0, connect=10.0)
+
 
 class WebappRefused(Exception):
     """The webapp answered a call with an error, after any retries."""
@@ -175,7 +179,8 @@ class WebappApi:
     async def submit_snapshot(self, snapshot: Snapshot) -> None:
         """Endpoint 2: a pull's snapshot of a board, gzip-compressed. Any character that
         cannot be stored is left out of its texts first, so that one cannot keep the whole
-        board out."""
+        board out. The webapp checks a newly found company's board before it answers, and
+        what that comes to is its own to keep."""
         body = jsonlib.dumps(
             unstorable.left_out_of_json(_snapshot_json(snapshot)), ensure_ascii=False
         ).encode()
@@ -184,6 +189,7 @@ class WebappApi:
             "/api/etl/boards/snapshots",
             content=gzip.compress(body, mtime=0),
             headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
+            timeout=_SNAPSHOT_TIMEOUT,
         )
 
     async def report_pull_outcome(

@@ -1,5 +1,5 @@
 """What the ETL-facing contract adds to the packages it feeds: who may call it, and what a
-board snapshot does across the Watchlist and the Job Postings.
+board snapshot does across Discovery's rejection gate, the Watchlist and the Job Postings.
 
 The caller is the ETL, presenting the service credential that the webapp API and Airflow
 share through their environment. It is not a user login.
@@ -10,10 +10,15 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 
+import procrastinate
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout.board_checks import domain as board_checks
+from job_scout.board_checks.domain import Board
+from job_scout.board_checks.tasks import BOARD_CHECK
 from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.domain import PulledPosting, Stored
 from job_scout.watchlist import pulls
@@ -32,14 +37,18 @@ def authorised(configured: SecretStr | None, presented: str | None) -> bool:
 
 @dataclass(frozen=True)
 class Ingested:
-    """What a board snapshot came to."""
+    """What a board snapshot came to: with nothing stored, all zeros."""
 
-    stored: Stored
-    closed: int  # open postings it no longer contains
+    stored: Stored = Stored(new=0, changed=0, unchanged=0, reopened=0)
+    closed: int = 0  # open postings it no longer contains
+    # Whether its postings were taken in; or Discovery rejected the company; or its board could
+    # not be checked yet, and waits for its next pull
+    board: Literal["ingested", "rejected", "undecided"] = "ingested"
 
 
 async def ingest_snapshot(
     session: AsyncSession,
+    task_queue: procrastinate.App,
     *,
     owner_id: uuid.UUID,
     ats: str,
@@ -52,11 +61,25 @@ async def ingest_snapshot(
     """Store every posting of a pulled board (ADR 0002), close those it no longer contains
     when the snapshot allows, and record the pull as a success; the caller commits. New
     postings are left unscreened. Raises `pulls.NotWatched`, storing nothing. A retry
-    of a pull already stored changes nothing, so it cannot undo what the user did since."""
+    of a pull already stored changes nothing, so it cannot undo what the user did since.
+
+    The first of a company Discovery found is checked before (see `board_checks`), which may
+    take a while, and commits what it comes to; none of its postings are stored unless the
+    company is accepted."""
+    verdict = await board_checks.check(
+        session,
+        task_queue,
+        BOARD_CHECK,
+        owner_id=owner_id,
+        pull_id=pull_id,
+        board=Board(ats=ats, ats_board=ats_board, name=board_name, postings=postings),
+    )
+    if verdict != "take_in":
+        return Ingested(board=verdict)
     now = datetime.now(UTC)
     entry = await pulls.active_entry(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
     if pulls.already_stored(entry, pull_id):
-        return Ingested(stored=Stored(new=0, changed=0, unchanged=0, reopened=0), closed=0)
+        return Ingested()
     before = await job_postings.lock_board(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
     # The postings of the first pull of a company found during its ATS's First Run belong to
     # that First Run, however late their work runs

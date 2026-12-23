@@ -1,0 +1,280 @@
+"""Discovery's rejection gate: the check of a newly found company's board on its first pull,
+before anything of it is stored, that keeps Aggregators, IT Services Firms and ATS test boards
+off the Watchlist. A company the user pasted is never checked.
+
+A board is rejected by the first rule it breaks (see `rules`), with no model asked, or else by
+its scores on two questions about a summary of it (see `questions`), by the screening model and
+Discovery thresholds in Settings as the check begins. It is decided once, and the decision kept
+on its Watchlist entry (see `watchlist.gate`).
+
+The questions are asked by the worker, like every call to a Provider, as an automatic LLM run
+ahead of the others, with their pacing, waits, prices and record of use. Only the pull has the
+board, which is not stored, so its snapshot waits for the answer: up to `ANSWER_WITHIN`. The
+worker keeps the decision on the entry itself, so an answer is never lost with the snapshot's
+request.
+
+A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
+tries again: with no Google key, while Google refuses calls for the account or the model has no
+price, when the call failed or came to no answer in time, or while it lists no postings, which
+leaves nothing to judge.
+"""
+
+import asyncio
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+import procrastinate
+from sqlalchemy import ColumnElement, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from job_scout.board_checks import questions, rules
+from job_scout.board_checks.models import BoardCheckRun
+from job_scout.job_postings.domain import PulledPosting
+from job_scout.llm.decisions import Answers
+from job_scout.llm.interface import ModelChoice
+from job_scout.llm_runs import domain as llm_runs
+from job_scout.settings import domain as provider_settings
+from job_scout.settings import screening as screening_settings
+from job_scout.waits import domain as waits
+from job_scout.waits.models import Wait
+from job_scout.watchlist import gate, pulls
+from job_scout.watchlist.gate import BoardDecision, BoardScores
+from job_scout.watchlist.models import WatchlistEntry
+
+# How long a pull waits for its board's check: time for a run put off to the next minute by
+# the pacing, or tried again after an error, to be answered. Less than the ETL waits for an
+# answer to a snapshot.
+ANSWER_WITHIN = timedelta(seconds=120)
+LOOK_EVERY_SECONDS = 0.2
+
+NO_KEY = "Checking the board needs a Google key: add one in Settings"
+NO_POSTINGS = "The board lists no postings yet, so there is nothing to check"
+NO_ANSWER = "The board's check was not answered in time"
+
+# What a pulled board comes to: its postings may be taken in, its company is rejected, or it
+# is still to be decided
+type Verdict = Literal["take_in", "rejected", "undecided"]
+
+
+@dataclass(frozen=True)
+class Board:
+    """A board as a pull read it."""
+
+    ats: str
+    ats_board: str
+    name: str | None  # the company, as the ATS names it
+    postings: Sequence[PulledPosting]
+
+
+async def check(
+    session: AsyncSession,
+    task_queue: procrastinate.App,
+    task: llm_runs.AnyTask,
+    *,
+    owner_id: uuid.UUID,
+    pull_id: str,
+    board: Board,
+) -> Verdict:
+    """What the pulled board comes to, checking it first, by a run of `task`, if it is still to
+    be. Unless its postings may be taken in, how the pull went is recorded, and all is
+    committed; if they may, the entry is left locked, for the caller to store them before
+    anything about it changes.
+    Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
+    entry = await _entry(session, owner_id, pull_id, board)
+    settled = await _settled(session, entry, pull_id, board)
+    if settled is not None:
+        return settled
+    if entry.last_unchecked_pull_id == pull_id:
+        return "undecided"  # a retry, which changes nothing
+    broken = rules.broken_by(board.ats_board, board.postings)
+    if broken is not None:
+        made = BoardDecision.by_rule(
+            broken.rule, broken.finding, pull_id=pull_id, decided_at=_now()
+        )
+        gate.decide(entry, made)
+        return await _rejected(session, entry, board)
+    if not board.postings:
+        return await _undecided(session, entry, pull_id, NO_POSTINGS)
+    run = await _run_of(session, entry, pull_id)
+    if run is None:
+        google = provider_settings.SCREENING_PROVIDER
+        if await provider_settings.api_key(session, owner_id=owner_id, provider=google) is None:
+            return await _undecided(session, entry, pull_id, NO_KEY)
+        run = await _queue(session, task_queue, task, entry, pull_id, board)
+    await session.commit()  # nothing is held while waiting
+    unanswered = await _wait_for(session, task_queue, run)
+    entry = await _entry(session, owner_id, pull_id, board)
+    settled = await _settled(session, entry, pull_id, board)
+    return settled or await _undecided(session, entry, pull_id, unanswered)
+
+
+async def _entry(
+    session: AsyncSession, owner_id: uuid.UUID, pull_id: str, board: Board
+) -> WatchlistEntry:
+    return await pulls.entry_of_snapshot(
+        session, owner_id=owner_id, ats=board.ats, ats_board=board.ats_board, pull_id=pull_id
+    )
+
+
+async def _settled(
+    session: AsyncSession, entry: WatchlistEntry, pull_id: str, board: Board
+) -> Verdict | None:
+    """What the board comes to with no check to make; None while it is still to be checked."""
+    if gate.rejected_on(entry, pull_id):
+        return await _rejected(session, entry, board)
+    return None if gate.applies(entry) else "take_in"
+
+
+async def _rejected(session: AsyncSession, entry: WatchlistEntry, board: Board) -> Verdict:
+    await pulls.record_rejected(session, entry, board_name=board.name, now=_now())
+    await session.commit()
+    return "rejected"
+
+
+async def _undecided(
+    session: AsyncSession, entry: WatchlistEntry, pull_id: str, reason: str
+) -> Verdict:
+    pulls.record_unchecked(entry, pull_id=pull_id, reason=reason, now=_now())
+    await session.commit()
+    return "undecided"
+
+
+async def _run_of(
+    session: AsyncSession, entry: WatchlistEntry, pull_id: str
+) -> BoardCheckRun | None:
+    """The check queued for this pull already, whose snapshot was sent again before what it
+    came to was recorded."""
+    return await session.scalar(
+        select(BoardCheckRun)
+        .where(BoardCheckRun.watchlist_entry_id == entry.id, BoardCheckRun.pull_id == pull_id)
+        .order_by(BoardCheckRun.id.desc())
+        .limit(1)
+    )
+
+
+async def _queue(
+    session: AsyncSession,
+    task_queue: procrastinate.App,
+    task: llm_runs.AnyTask,
+    entry: WatchlistEntry,
+    pull_id: str,
+    board: Board,
+) -> BoardCheckRun:
+    """Queue a check of the board, in place of any an earlier pull left behind; committed."""
+    # The worker may be at one, and wait for the entry, locked here: that one is left to it
+    await _let_go(session, BoardCheckRun.watchlist_entry_id == entry.id, skip_locked=True)
+    settings = await screening_settings.read(session, owner_id=entry.owner_id)
+    run = BoardCheckRun(
+        owner_id=entry.owner_id,
+        watchlist_entry_id=entry.id,
+        status="queued",
+        automatic=True,
+        requested=ModelChoice(
+            provider=provider_settings.SCREENING_PROVIDER, model=settings.model, effort=None
+        ),
+        pull_id=pull_id,
+        summary=questions.summary(
+            board.ats, board.ats_board, board.name or entry.company_name, board.postings
+        ),
+        aggregator_threshold=settings.discovery.aggregator,
+        it_services_threshold=settings.discovery.it_services,
+        in_first_run=entry.in_first_run,
+        wanted_until=_now() + ANSWER_WITHIN,
+    )
+    session.add(run)
+    await session.flush()
+    await llm_runs.commit_and_enqueue_chosen(session, task_queue, task, run)
+    return run
+
+
+async def _wait_for(
+    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
+) -> str:
+    """Wait until the run ends, or can bring no answer in time, and let go of it. Returns why
+    it came to no decision, if it did not."""
+    asked = False
+    while True:
+        await session.refresh(run)
+        reason = NO_ANSWER
+        if not llm_runs.under_way(run):
+            reason = run.failure_reason or NO_ANSWER
+            break
+        if run.status == "waiting" and run.wait_id is not None:
+            wait = await session.get(Wait, run.wait_id, populate_existing=True)
+            if wait is not None and not waits.due_by(wait, _now()):
+                reason = _why(wait)
+                break
+            if wait is not None and not asked:
+                # Its try may be this very run, when nothing else is left to try: a board
+                # check only waits this long, so a later look would find none
+                await waits.try_soon(task_queue)
+                asked = True
+        if _now() >= run.wanted_until:
+            break
+        await session.commit()
+        await asyncio.sleep(LOOK_EVERY_SECONDS)
+    await _let_go(session, BoardCheckRun.id == run.id)
+    await session.commit()
+    return reason
+
+
+def _why(wait: Wait) -> str:
+    match wait.reason:
+        case "account":
+            return f"Google refuses calls because of your account: {wait.detail}"
+        case "no_price":
+            return f"{wait.model} has no price yet: add one in Settings"
+        case "monthly_cap":
+            return "Google reached its Monthly Cap"
+        case "first_run_budget":
+            return "First Runs used up the First Run Budget"
+
+
+async def _let_go(
+    session: AsyncSession, which: ColumnElement[bool], *, skip_locked: bool = False
+) -> None:
+    """End the runs, if they have not ended, and drop what they hold of their boards."""
+    runs = await session.scalars(
+        select(BoardCheckRun)
+        .where(which, BoardCheckRun.summary.is_not(None))
+        .with_for_update(skip_locked=skip_locked)
+        .execution_options(populate_existing=True)
+    )
+    for run in runs:
+        llm_runs.withdraw(run)
+        run.summary = None
+
+
+async def still_wanted(session: AsyncSession, run: BoardCheckRun) -> bool:
+    """Whether the run's pull still waits for it, and its board is still to be checked: not once
+    the user pasted or removed the company, say."""
+    entry = await session.get_one(WatchlistEntry, run.watchlist_entry_id, populate_existing=True)
+    if _now() < run.wanted_until and gate.applies(entry):
+        return True
+    run.summary = None
+    return False
+
+
+async def record(session: AsyncSession, run: BoardCheckRun, answers: Answers) -> None:
+    """Decide on the board by the answers and the thresholds the check began with, unless it is
+    no longer to be checked."""
+    entry = await session.get_one(
+        WatchlistEntry, run.watchlist_entry_id, with_for_update=True, populate_existing=True
+    )
+    assert run.requested is not None  # queued with its choice
+    scores = BoardScores(
+        model=run.requested.model,
+        aggregator_score=questions.score(answers, questions.AGGREGATOR),
+        aggregator_threshold=run.aggregator_threshold,
+        it_services_score=questions.score(answers, questions.IT_SERVICES),
+        it_services_threshold=run.it_services_threshold,
+    )
+    gate.decide(entry, BoardDecision.by_scores(scores, pull_id=run.pull_id, decided_at=_now()))
+    run.summary = None
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)

@@ -163,6 +163,58 @@ export type AtsFrequencyRead = {
     frequency: Frequency;
 };
 
+/**
+ * BoardDecisionRead
+ *
+ * What Discovery's rejection gate decided on the company's board, once, and by what: kept
+ * as it was made, whatever changed since.
+ */
+export type BoardDecisionRead = {
+    /**
+     * Outcome
+     */
+    outcome: 'accepted' | 'rejected';
+    /**
+     * Decided At
+     */
+    decided_at: string;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    rule: Rule | null;
+    scores: BoardScores | null;
+};
+
+/**
+ * BoardScores
+ *
+ * What the screening model gave a board, from 0 to 1, and the thresholds that decided on
+ * it, which Settings held as its check began. A score that reaches its threshold rejects.
+ */
+export type BoardScores = {
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Aggregator Score
+     */
+    aggregator_score: number;
+    /**
+     * Aggregator Threshold
+     */
+    aggregator_threshold: number;
+    /**
+     * It Services Score
+     */
+    it_services_score: number;
+    /**
+     * It Services Threshold
+     */
+    it_services_threshold: number;
+};
+
 export type CallStep = Step | 'screening' | 'board_check';
 
 /**
@@ -1887,6 +1939,8 @@ export type PullOutcome = {
     error: string;
 };
 
+export type Rule = 'test_board' | 'agency_wording';
+
 /**
  * SalaryRange
  */
@@ -2416,9 +2470,14 @@ export type ShowSnapshotsSave = {
 /**
  * SnapshotIngested
  *
- * What a snapshot came to: all zeros for a retry of one already stored.
+ * What a snapshot came to: all zeros for a retry of one already stored, and for the board
+ * of a company Discovery rejected, or could not check yet.
  */
 export type SnapshotIngested = {
+    /**
+     * Board
+     */
+    board: 'ingested' | 'rejected' | 'undecided';
     /**
      * New
      */
@@ -2804,6 +2863,7 @@ export type WatchlistEntryRead = {
      * Status
      */
     status: 'active' | 'rejected_by_discovery' | 'broken';
+    board_decision: BoardDecisionRead | null;
     /**
      * Last Pull At
      */
@@ -2811,7 +2871,7 @@ export type WatchlistEntryRead = {
     /**
      * Last Pull Status
      */
-    last_pull_status: 'ok' | 'failed' | 'rate_limited' | null;
+    last_pull_status: 'ok' | 'failed' | 'rate_limited' | 'unchecked' | null;
     /**
      * Last Pull Error
      */
@@ -4987,6 +5047,36 @@ export type RenameWatchlistEntryResponses = {
 };
 
 export type RenameWatchlistEntryResponse = RenameWatchlistEntryResponses[keyof RenameWatchlistEntryResponses];
+
+export type AddRejectedCompanyAnywayData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: never;
+    url: '/api/watchlist/{entry_id}/add-anyway';
+};
+
+export type AddRejectedCompanyAnywayErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddRejectedCompanyAnywayError = AddRejectedCompanyAnywayErrors[keyof AddRejectedCompanyAnywayErrors];
+
+export type AddRejectedCompanyAnywayResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatchlistEntryRead;
+};
+
+export type AddRejectedCompanyAnywayResponse = AddRejectedCompanyAnywayResponses[keyof AddRejectedCompanyAnywayResponses];
 
 export type ListSearchesData = {
     body?: never;

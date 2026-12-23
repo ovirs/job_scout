@@ -52,9 +52,13 @@ class LlmCall(Base):
     # Not a foreign key: recording a call never waits for a lock someone holds on the
     # posting, as the user starting an Application does while the LLM answers
     job_posting_id: Mapped[int | None] = mapped_column(index=True)
+    # The Watchlist entry whose board it checked, for a board check alone; not a foreign key,
+    # for the same reason
+    watchlist_entry_id: Mapped[int | None]
     # Whether the app started its work by itself (see Automatic work in the glossary)
     automatic: Mapped[bool]
-    # Whether it was automatic work on a posting of a First Run company's first pull
+    # Whether it was automatic work on a First Run company's first pull: its board check, or
+    # work on one of the postings it brought in
     first_run: Mapped[bool]
 
     # As the Provider reported them; `input_tokens` without what was read from the cache

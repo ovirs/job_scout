@@ -117,10 +117,17 @@ async def submit_board_snapshot(
     the board is not an active Watchlist entry. A snapshot without descriptions is refused
     (422) for now. A retry, known by its `pull_id`, changes nothing. The postings new or
     changed are screened in the background, once there is a Google key and Screening Rules
-    to screen against."""
+    to screen against.
+
+    The board of a company Discovery found is checked on its first pull, before anything of it
+    is stored, which may take up to two minutes. `board` says what it came to: `ingested`;
+    `rejected`, the company being an Aggregator's, an IT Services Firm's or an ATS's test
+    board, never to be pulled again unless the user adds it anyway; or `undecided`, when the
+    check could not be made, for its next pull to try again. A company is decided once."""
     try:
         ingested = await etl_api.ingest_snapshot(
             session,
+            task_queue,
             owner_id=owner,
             ats=snapshot.ats,
             ats_board=snapshot.ats_board,
@@ -132,7 +139,8 @@ async def submit_board_snapshot(
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
     await session.commit()
-    await queue.screen_soon(task_queue)
+    if ingested.board == "ingested":
+        await queue.screen_soon(task_queue)
     return SnapshotIngested.of(ingested)
 
 

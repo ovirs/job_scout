@@ -2,6 +2,7 @@
 failure."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar, Literal
 
@@ -19,6 +20,15 @@ RunStatus = Literal["queued", "running", "waiting", "done", "failed", "skipped"]
 # Why a run failed: its LLM call failed; the feature refused it, for an input the user has
 # to write first or a target that no longer takes its result; or it was stuck and replaced
 RunFailureKind = FailureKind | Literal["missing_input", "locked", "stuck"]
+
+
+@dataclass(frozen=True)
+class CheckedBoard:
+    """The board a run checks: its Watchlist entry, and whether Discovery found that in a First
+    Run, to which the check then belongs."""
+
+    watchlist_entry_id: int
+    in_first_run: bool
 
 
 class LlmRun:
@@ -59,6 +69,12 @@ class LlmRun:
     # Once failed
     failure_kind: Mapped[RunFailureKind | None] = mapped_column(String)
     failure_reason: Mapped[str | None]
+
+    @property
+    def board(self) -> CheckedBoard | None:
+        """The board it checks, for a run about a board rather than a posting. A pull waits for
+        its answer, so it starts before every other automatic run."""
+        return None
 
     @property
     def requested(self) -> ModelChoice | None:

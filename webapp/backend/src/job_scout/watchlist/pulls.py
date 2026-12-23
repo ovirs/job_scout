@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.job_postings import domain as job_postings
 from job_scout.watchlist import domain as watchlist
+from job_scout.watchlist import gate
 from job_scout.watchlist.models import WatchlistEntry
 
 # This many failed pulls in a row, and a board is broken
@@ -42,6 +43,17 @@ async def active_entry(
     are recorded one at a time. Raises `NotWatched`."""
     entry = await _entry(session, owner_id, ats, ats_board)
     if entry is None or entry.status != "active":
+        raise NotWatched(ats, ats_board)
+    return entry
+
+
+async def entry_of_snapshot(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
+) -> WatchlistEntry:
+    """The entry the pull's snapshot is of, locked as by `active_entry`; also when Discovery
+    rejected the company on this very pull, whose answer was lost. Raises `NotWatched`."""
+    entry = await _entry(session, owner_id, ats, ats_board)
+    if entry is None or not (entry.status == "active" or gate.rejected_on(entry, pull_id)):
         raise NotWatched(ats, ats_board)
     return entry
 
@@ -90,8 +102,40 @@ async def record_success(
     entry.last_pull_error = None
     entry.verified = True
     entry.consecutive_failures = 0
+    await _name_from_board(session, entry, board_name)
+
+
+async def _name_from_board(
+    session: AsyncSession, entry: WatchlistEntry, board_name: str | None
+) -> None:
     if board_name and not entry.user_renamed and board_name != entry.company_name:
         await watchlist.name_company(session, entry, board_name)
+
+
+async def record_rejected(
+    session: AsyncSession, entry: WatchlistEntry, *, board_name: str | None, now: datetime
+) -> None:
+    """The pull read the board, on which Discovery rejected the company, so nothing of it is
+    stored but the board's own name for the company, unless the user renamed it. A retry
+    changes nothing. The caller commits."""
+    decision = gate.decision(entry)
+    if decision is None or (entry.last_pull_at and entry.last_pull_at >= decision.decided_at):
+        return
+    entry.last_pull_at = now
+    entry.last_pull_status = "ok"
+    entry.last_pull_error = None
+    entry.consecutive_failures = 0
+    await _name_from_board(session, entry, board_name)
+
+
+def record_unchecked(entry: WatchlistEntry, *, pull_id: str, reason: str, now: datetime) -> None:
+    """The pull read the board, whose check could not be made, and why: nothing of it is
+    stored, and the next pull tries again. Not a failure of the board's. The caller commits."""
+    entry.last_pull_at = now
+    entry.last_pull_status = "unchecked"
+    entry.last_unchecked_pull_id = pull_id
+    entry.last_pull_error = reason
+    entry.consecutive_failures = 0
 
 
 def closes_missing(

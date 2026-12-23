@@ -8,6 +8,7 @@ import procrastinate
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import db, queue
+from job_scout.board_checks.tasks import BOARD_CHECK
 from job_scout.clippings.tasks import EXTRACTION
 from job_scout.config import Settings
 from job_scout.cover_letters.tasks import GENERATION
@@ -25,6 +26,7 @@ LLM_TASKS: list[llm_runs.AnyTask] = [
     GENERATION,
     SEARCH_WORDS,
     SCREENING,
+    BOARD_CHECK,
     PIPELINE_EXTRACTION,
 ]
 
