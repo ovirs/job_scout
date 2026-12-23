@@ -79,6 +79,7 @@ async def file_results(
     elif run.results is not None:
         return Filed(companies_added=0, companies_over_limit=0, leads=0, dropped=0)
     supported = await ats_registry.supported(session) or frozenset()
+    run.ats_supported = ats_registry.on_search_host(run.host).name in supported
     filed = await _file(session, run, results, supported)
     run.results = len(results)
     run.companies_added = filed.companies_added

@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import ForeignKey, String, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -51,12 +51,14 @@ class SearchRun(Base):
     companies_over_limit: Mapped[int] = mapped_column(default=0)  # left out by the day's limit
     status: Mapped[RunStatus] = mapped_column(String)
     error: Mapped[str | None]  # why it failed, when it did
+    # Whether its ATS was supported when its results were filed: only then could it add
+    # companies, and so count toward ending the ATS's First Run
+    ats_supported: Mapped[bool] = mapped_column(default=True, server_default=true())
 
 
 class FirstRun(Base):
-    """An ATS's First Run. It begins with the first Search Run on the ATS whose results are
-    filed while it is supported, and goes on until a day ends it, so an ATS without a row
-    has one still to come."""
+    """An ATS's First Run. It goes on until a day ends it, so an ATS without a row has one
+    still to come or going on."""
 
     __tablename__ = "first_runs"
     __table_args__ = (UniqueConstraint("owner_id", "ats"),)
@@ -64,8 +66,6 @@ class FirstRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     ats: Mapped[str]
-    # When the earliest run it covers ran: only runs since count toward ending it
-    began_at: Mapped[datetime]
     # The UTC day that ended it, the last one it covers; None while it goes on
     ended_on: Mapped[date | None]
     # The last UTC day of it that the limit left one of the ATS's companies out, whichever

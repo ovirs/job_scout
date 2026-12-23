@@ -1,6 +1,6 @@
 """Data migrations keep what the user sees of the data already stored."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -221,37 +221,38 @@ async def test_each_titles_search_switch_becomes_its_frequency(
     assert ("search",) not in columns
 
 
-async def test_a_first_run_begun_before_its_start_was_kept_began_with_its_atss_earliest_run(
+async def test_search_runs_recorded_before_count_toward_ending_a_first_run(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
-    await report_adapters(client, "greenhouse", "lever")
+    await report_adapters(client, "lever")
     await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
     (group,) = (await client.get("/api/searches")).json()
     (search,) = group["searches"]
-    for host in ("boards.greenhouse.io", "jobs.lever.co", "job-boards.greenhouse.io"):
-        response = await client.post(
-            "/api/etl/searches/results",
-            json={**search_run(search["id"], host=host), "results": []},
-            headers=ETL,
-        )
-        assert response.status_code == 200, response.text
+    migrations.downgrade(settings.database_url, "0031")
+    # Recorded before it was known whether a run's ATS was supported: all were
     with psycopg.connect(settings.database_url) as conn:
-        conn.execute("UPDATE search_runs SET ran_at = ran_at - make_interval(days => id)")
-        expected: dict[str, datetime] = dict(
-            conn.execute(
-                "SELECT CASE WHEN host = 'jobs.lever.co' THEN 'lever' ELSE 'greenhouse' END,"
-                " min(ran_at) FROM search_runs GROUP BY 1"
-            ).fetchall()
+        conn.execute(
+            "INSERT INTO search_runs (owner_id, run_id, search_id, host, search_provider, kind,"
+            " requests, results, companies_added, companies_over_limit, status)"
+            " SELECT owner_id, 'before', id, 'jobs.lever.co', 'serper', 'full', 1, 0, 0, 0, 'ok'"
+            " FROM searches"
         )
 
-    migrations.downgrade(settings.database_url, "0031")
     migrations.upgrade(settings.database_url)
 
     with psycopg.connect(settings.database_url) as conn:
-        began: dict[str, datetime] = dict(
-            conn.execute("SELECT ats, began_at FROM first_runs").fetchall()
-        )
-    assert began == expected
+        assert conn.execute("SELECT ats_supported FROM search_runs").fetchall() == [(True,)]
+    # So the next success ends the First Run, as it would have before
+    response = await client.post(
+        "/api/etl/searches/results",
+        json={**search_run(search["id"], host="jobs.lever.co"), "results": []},
+        headers=ETL,
+    )
+    assert response.status_code == 200, response.text
+    with psycopg.connect(settings.database_url) as conn:
+        assert conn.execute("SELECT ats, ended_on IS NOT NULL FROM first_runs").fetchall() == [
+            ("lever", True)
+        ]
 
 
 def clippings_and_tasks(settings: Settings) -> list[tuple[Any, ...]]:

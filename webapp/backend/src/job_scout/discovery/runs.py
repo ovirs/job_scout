@@ -12,7 +12,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,61 +138,43 @@ async def first_runs_over(session: AsyncSession, *, owner_id: uuid.UUID, day: da
 async def update_first_runs(
     session: AsyncSession, run: SearchRun, *, left_out: Collection[str], supported: Collection[str]
 ) -> None:
-    """Take a run whose results were just filed into account, on its UTC day. A run on a
-    supported ATS begins its First Run, if none began; on one that is not, what it finds are
-    Leads, so it begins nothing. The limit leaving out companies on the ATSs `left_out` keeps
-    those ATSs' First Runs going past that day. The First Run of the ATS searched ends that
-    day if nothing is left to find there: since it began, every active Search ran on each of
-    the ATS's hosts without failing, through any Search Provider and on any day, and no
-    company was left out that day. A failed run says nothing of that, having found only a part.
-    A later run of the same day may undo an end; no later day does. The caller holds
-    Discovery's lock, and commits."""
+    """Take a run whose results were just filed into account, on its UTC day. The limit leaving
+    out companies on the ATSs `left_out` keeps those ATSs' First Runs going past that day. The
+    First Run of the ATS searched ends that day if nothing is left to find there: every active
+    Search ran on each of its hosts without failing while the ATS was supported, through any
+    Search Provider and on any day, and no company was left out that day. A run while the ATS
+    is not supported found Leads, not companies, so it counts toward nothing; a failed one says
+    nothing either, having found only a part. A later run of the same day may undo an end; no
+    later day does. The caller holds Discovery's lock, and commits."""
     owner_id, day = run.owner_id, utc_day(run)
     not_ended_before = FirstRun.ended_on.is_(None) | (FirstRun.ended_on == day)
-    # An earlier run's results may be filed after a later one's
-    began_at = func.least(FirstRun.began_at, run.ran_at)
     for ats_name in left_out:
         await session.execute(
             insert(FirstRun)
-            .values(owner_id=owner_id, ats=ats_name, began_at=run.ran_at, left_out_on=day)
+            .values(owner_id=owner_id, ats=ats_name, left_out_on=day)
             .on_conflict_do_update(
                 index_elements=[FirstRun.owner_id, FirstRun.ats],
                 # The latest day, though an earlier one's results may be filed after it
-                set_={
-                    "ended_on": None,
-                    "began_at": began_at,
-                    "left_out_on": func.greatest(FirstRun.left_out_on, day),
-                },
+                set_={"ended_on": None, "left_out_on": func.greatest(FirstRun.left_out_on, day)},
                 where=not_ended_before,
             )
         )
     ats = ats_registry.on_search_host(run.host)
-    if ats.name not in supported:  # what it found are Leads: its companies are all to come
+    if run.status == "failed" or ats.name not in supported:
         return
+    left_out_on = await session.scalar(
+        select(FirstRun.left_out_on).where(FirstRun.owner_id == owner_id, FirstRun.ats == ats.name)
+    )
+    ended = left_out_on != day and await _every_search_ran(session, owner_id, ats.search_hosts)
+    ended_on = day if ended else None
     await session.execute(
         insert(FirstRun)
-        .values(owner_id=owner_id, ats=ats.name, began_at=run.ran_at)
+        .values(owner_id=owner_id, ats=ats.name, ended_on=ended_on)
         .on_conflict_do_update(
             index_elements=[FirstRun.owner_id, FirstRun.ats],
-            set_={"began_at": began_at},
+            set_={"ended_on": ended_on},
             where=not_ended_before,
         )
-    )
-    if run.status == "failed":
-        return
-    first_run = await session.scalar(
-        select(FirstRun)
-        .where(FirstRun.owner_id == owner_id, FirstRun.ats == ats.name)
-        .execution_options(populate_existing=True)
-    )
-    assert first_run is not None  # made just now, if it was not there
-    ended = first_run.left_out_on != day and await _every_search_ran(
-        session, owner_id, ats.search_hosts, since=first_run.began_at
-    )
-    await session.execute(
-        update(FirstRun)
-        .where(FirstRun.id == first_run.id, not_ended_before)
-        .values(ended_on=day if ended else None)
     )
 
 
@@ -202,16 +184,16 @@ def utc_day(run: SearchRun) -> date:
 
 
 async def _every_search_ran(
-    session: AsyncSession, owner_id: uuid.UUID, hosts: Sequence[str], *, since: datetime
+    session: AsyncSession, owner_id: uuid.UUID, hosts: Sequence[str]
 ) -> bool:
-    """Whether every active Search had a run on each of the hosts since then that did not
-    fail, on whatever day."""
+    """Whether every active Search had a run on each of the hosts that did not fail, while
+    their ATS was supported, on whatever day."""
     rows = await session.execute(
         select(SearchRun.search_id, SearchRun.host).where(
             SearchRun.owner_id == owner_id,
             SearchRun.host.in_(hosts),
-            SearchRun.ran_at >= since,
             SearchRun.status == "ok",
+            SearchRun.ats_supported,
         )
     )
     ran = {(search_id, host) for search_id, host in rows}

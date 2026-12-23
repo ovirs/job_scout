@@ -329,7 +329,21 @@ function TitleFrequency({ saved }: { saved: TargetTitleRead | undefined }) {
   const queryClient = useQueryClient()
   const save = useMutation({
     ...saveTargetTitleFrequencyMutation(),
-    onSuccess: (rules) => queryClient.setQueryData(getCurrentScreeningRulesQueryKey(), rules),
+    // Only this title's frequency changes: the answer may come after a newer version was
+    // saved, which must not be replaced by the version it read. Then read the rules again.
+    onSuccess: (_, { path, body }) => {
+      queryClient.setQueryData<ScreeningRulesRead | null>(
+        getCurrentScreeningRulesQueryKey(),
+        (latest) =>
+          latest && {
+            ...latest,
+            target_titles: latest.target_titles.map((entry) =>
+              entry.id === path.target_title_id ? { ...entry, frequency: body.frequency } : entry,
+            ),
+          },
+      )
+      void queryClient.invalidateQueries({ queryKey: getCurrentScreeningRulesQueryKey() })
+    },
   })
   if (saved === undefined) {
     return <p className="hint">Searched for daily once saved; you can change that then.</p>

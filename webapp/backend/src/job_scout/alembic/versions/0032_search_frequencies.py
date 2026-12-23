@@ -1,6 +1,6 @@
 """Search frequencies: how often Discovery searches for each Target Title (in place of its
-"search for this" switch), on each ATS and through each Search Provider; and when each First
-Run began
+"search for this" switch), on each ATS and through each Search Provider; and whether each
+Search Run's ATS was supported
 
 Revision ID: 0032
 Revises: 0031
@@ -16,19 +16,6 @@ revision: str = "0032"
 down_revision: str | None = "0031"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
-
-# Each known ATS's search hosts as the registry had them at this revision, for the First Runs
-# begun before it
-_SEARCH_HOSTS = {
-    "greenhouse": ("job-boards.greenhouse.io", "boards.greenhouse.io"),
-    "ashby": ("jobs.ashbyhq.com",),
-    "lever": ("jobs.lever.co",),
-    "workday": ("myworkdayjobs.com",),
-    "icims": ("icims.com",),
-    "workable": ("apply.workable.com",),
-    "rippling": ("ats.rippling.com",),
-    "smartrecruiters": ("jobs.smartrecruiters.com",),
-}
 
 
 def upgrade() -> None:
@@ -83,29 +70,15 @@ def upgrade() -> None:
         ["owner_id"],
         unique=False,
     )
-    # A First Run begun before this began with the earliest run recorded on its ATS's hosts:
-    # every run so far counts toward ending it, as each day's did
-    op.add_column("first_runs", sa.Column("began_at", sa.DateTime(timezone=True), nullable=True))
-    pairs = [(ats, host) for ats, each in _SEARCH_HOSTS.items() for host in each]
-    values = ", ".join(f"('{ats}', '{host}')" for ats, host in pairs)
-    op.execute(
-        f"""
-        UPDATE first_runs AS f SET began_at = COALESCE(
-            (
-                SELECT min(r.ran_at)
-                FROM search_runs AS r
-                JOIN (VALUES {values}) AS h (ats, host) ON h.host = r.host
-                WHERE r.owner_id = f.owner_id AND h.ats = f.ats
-            ),
-            now()
-        )
-        """
+    # Runs recorded so far were on supported ATSs only: Discovery searched no other
+    op.add_column(
+        "search_runs",
+        sa.Column("ats_supported", sa.Boolean(), server_default=sa.true(), nullable=False),
     )
-    op.alter_column("first_runs", "began_at", nullable=False)
 
 
 def downgrade() -> None:
-    op.drop_column("first_runs", "began_at")
+    op.drop_column("search_runs", "ats_supported")
     op.drop_index(
         op.f("ix_search_provider_frequencies_owner_id"), table_name="search_provider_frequencies"
     )

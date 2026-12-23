@@ -64,8 +64,7 @@ def a_day_passes(settings: Settings) -> None:
     for change in (
         "watchlist_entries SET discovered_at = discovered_at - interval '1 day'",
         "search_runs SET ran_at = ran_at - interval '1 day'",
-        "first_runs SET ended_on = ended_on - 1, left_out_on = left_out_on - 1,"
-        " began_at = began_at - interval '1 day'",
+        "first_runs SET ended_on = ended_on - 1, left_out_on = left_out_on - 1",
     ):
         run_sql(settings, f"UPDATE {change} WHERE owner_id = %(owner)s")
 
@@ -110,6 +109,7 @@ async def test_a_run_is_recorded_with_what_it_used_and_what_it_came_to(
         "companies_over_limit": 3,
         "status": "ok",
         "error": None,
+        "ats_supported": True,
     }
 
 
@@ -391,6 +391,26 @@ async def test_a_first_run_begins_with_the_first_run_on_its_ats_once_it_is_suppo
     await filed(client, first, lever(4), host=LEVER)
 
     assert first_run_boards(settings) == ["company-002", "company-003"]
+
+
+async def test_a_success_while_the_ats_lost_its_adapter_does_not_count_toward_its_first_run(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    first, second = await searches_for(api, "remote", "United States")
+    await filed(api, first, lever(1), host=LEVER)
+    a_day_passes(settings)
+    await report_adapters(api, "greenhouse")  # Lever's adapter gone for a day
+    await filed(api, second, lever(2), host=LEVER)  # Leads at most: no company is added
+    a_day_passes(settings)
+    await report_adapters(api, "greenhouse", "lever")
+
+    await filed(api, first, lever(3), host=LEVER)  # the second Search still to succeed
+    a_day_passes(settings)
+    await filed(api, second, lever(4), host=LEVER)  # which ends it
+    a_day_passes(settings)
+    await filed(api, first, lever(5), host=LEVER)
+
+    assert first_run_boards(settings) == ["company-001", "company-003", "company-004"]
 
 
 async def test_a_failed_run_does_not_end_the_first_run_with_what_it_had_found(
