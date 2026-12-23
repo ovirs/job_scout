@@ -249,6 +249,22 @@ async def test_a_board_is_pulled_by_its_job_board_name_as_watched(
     assert set(await postings(user)) == {"Data Engineer"}
 
 
+async def test_a_board_with_spaces_in_its_name_is_pulled_by_its_name_encoded(
+    etl: Etl, user: httpx2.AsyncClient, ashby: FakeAshby
+) -> None:
+    await watching(user, "https://jobs.ashbyhq.com/solo%20funds")
+    ashby.board("solo funds", job(1, board="solo%20funds"))
+
+    pulled = await pull(etl)
+
+    assert pulled == tasks.BoardPulls(boards=1, failed=0)
+    assert [str(r.url) for r in ashby.requests] == [
+        "https://api.ashbyhq.com/posting-api/job-board/solo%20funds?includeCompensation=true"
+    ]
+    assert set(await postings(user)) == {"Data Engineer"}
+    assert (await watchlist(user))["solo funds"]["last_pull_status"] == "ok"
+
+
 async def test_only_ashby_boards_are_pulled(
     etl: Etl, user: httpx2.AsyncClient, ashby: FakeAshby
 ) -> None:

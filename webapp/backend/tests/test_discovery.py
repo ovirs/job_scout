@@ -144,6 +144,30 @@ async def test_many_postings_of_one_board_add_it_once(api: httpx.AsyncClient) ->
     assert await boards(api) == ["acme"]
 
 
+async def test_an_ashby_board_with_spaces_in_its_name_is_added_once_by_its_name(
+    api: httpx.AsyncClient,
+) -> None:
+    search_id = await a_search(api)
+
+    summary = await filed(
+        api,
+        search_id,
+        result("https://jobs.ashbyhq.com/solo%20funds/8ead1e0b-998c-4b81-9713-5442f9e3c8cc"),
+        result(
+            "https://jobs.ashbyhq.com/solo%20funds/0d0efac3-eac8-4a2d-ac25-f0858fccd7ef/application"
+        ),
+        result("https://jobs.ashbyhq.com/solo funds"),
+    )
+
+    assert summary == {"companies_added": 1, "companies_over_limit": 0, "leads": 0, "dropped": 0}
+    (entry,) = await watchlist(api)
+    assert (entry["ats"], entry["ats_board"], entry["company_name"]) == (
+        "ashby",
+        "solo funds",
+        "Solo Funds",
+    )
+
+
 async def test_submitting_the_same_results_again_changes_nothing(
     api: httpx.AsyncClient,
 ) -> None:
@@ -434,6 +458,24 @@ async def test_one_posting_written_two_ways_is_one_lead(
     (lead,) = await leads(client)
     assert (lead["search_id"], lead["url"], lead["title"]) == (first, first_url, "Data Engineer")
     assert (await screen(client))[0]["searches"][1]["leads_found"] == 0
+
+
+async def test_a_posting_on_an_ashby_board_with_spaces_in_its_name_is_read(
+    client: httpx.AsyncClient,
+) -> None:
+    await report_adapters(client, "greenhouse")  # not Ashby, so its postings are Leads
+    search_id = await a_search(client)
+    url = "https://jobs.ashbyhq.com/grindr%20llc/0D0EFAC3-EAC8-4A2D-AC25-F0858FCCD7EF/application"
+
+    await filed(client, search_id, result(url))
+
+    (lead,) = await leads(client)
+    assert (lead["ats"], lead["company_name"], lead["posting_id"], lead["url"]) == (
+        "ashby",
+        "Grindr Llc",
+        "0d0efac3-eac8-4a2d-ac25-f0858fccd7ef",
+        url,
+    )
 
 
 async def test_postings_of_one_company_are_one_lead_each(api: httpx.AsyncClient) -> None:

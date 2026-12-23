@@ -15,9 +15,9 @@ class BoardUrl:
     """One shape of URL that names a board: `pattern` is matched in full against the URL
     reduced to `host/path` (lowercased host, no `www.`, no trailing slash), with the query
     string appended as `?query` when there is one. `board` is formatted from its named
-    groups into the board's identity on its ATS, `ats_board`; `company` into the slug its
-    company name is tidied from. A shape that names one posting has a `posting` group: the
-    posting's id on its board."""
+    groups into the board's identity on its ATS, `ats_board`, with the `board` group
+    percent-decoded; `company` into the slug its company name is tidied from. A shape that
+    names one posting has a `posting` group: the posting's id on its board."""
 
     pattern: re.Pattern[str]
     board: str
@@ -41,6 +41,10 @@ def _url(pattern: str, board: str = "{board}", company: str = "{board}") -> Boar
 
 # A board's slug, as one path segment
 _SLUG = r"(?P<board>[A-Za-z0-9][A-Za-z0-9_.-]*)"
+# An Ashby job board name, which may have a space between its words (`solo funds`), written
+# `%20` or as it is: no other character is ever escaped in one, so an encoded separator
+# (`%2F`, `%3F`) never becomes part of a board. The domain stores it decoded
+_SPACED_SLUG = r"(?P<board>[A-Za-z0-9][A-Za-z0-9_.-]*(?:(?:%20| )[A-Za-z0-9_.-]+)*)"
 # Anything after the board's own path (a posting, an application form, a filter), or after
 # a posting's (its application form, a tracking query)
 _REST = r"(?:/[^?]*)?(?:\?.*)?"
@@ -99,8 +103,8 @@ KNOWN_ATS: tuple[KnownAts, ...] = (
         label="Ashby",
         search_hosts=("jobs.ashbyhq.com",),
         board_urls=(
-            _url(r"jobs\.ashbyhq\.com/" + _SLUG + r"/(?P<posting>" + _UUID + r")" + _REST),
-            _url(r"jobs\.ashbyhq\.com/" + _SLUG + _REST),
+            _url(r"jobs\.ashbyhq\.com/" + _SPACED_SLUG + r"/(?P<posting>" + _UUID + r")" + _REST),
+            _url(r"jobs\.ashbyhq\.com/" + _SPACED_SLUG + _REST),
         ),
     ),
     KnownAts(

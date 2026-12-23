@@ -101,6 +101,34 @@ async def test_a_pasted_posting_url_watches_its_board(api: httpx.AsyncClient) ->
             "acme-ai",
             "Acme Ai",
         ),
+        # An Ashby board with spaces in its name, written `%20` or as they are: stored
+        # decoded, with its postings and their application forms
+        (
+            "https://jobs.ashbyhq.com/solo%20funds",
+            "ashby",
+            "solo funds",
+            "Solo Funds",
+        ),
+        (
+            "https://jobs.ashbyhq.com/solo%20funds/8ead1e0b-998c-4b81-9713-5442f9e3c8cc",
+            "ashby",
+            "solo funds",
+            "Solo Funds",
+        ),
+        (
+            "https://jobs.ashbyhq.com/solo%20funds/8ead1e0b-998c-4b81-9713-5442f9e3c8cc"
+            "/application",
+            "ashby",
+            "solo funds",
+            "Solo Funds",
+        ),
+        ("https://jobs.ashbyhq.com/solo funds", "ashby", "solo funds", "Solo Funds"),
+        (
+            "https://jobs.ashbyhq.com/superhuman%20platform%20inc",
+            "ashby",
+            "superhuman platform inc",
+            "Superhuman Platform Inc",
+        ),
         ("https://jobs.lever.co/acme/", "lever", "acme", "Acme"),
         (
             "https://acme.wd5.myworkdayjobs.com/en-US/External_Careers",
@@ -216,6 +244,9 @@ async def test_after_an_empty_adapter_report_no_ats_is_supported(
         "https://ats.rippling.com/en-US",
         "https://apply.workable.com/j",
         "https://jobs.smartrecruiters.com/oneclick-ui",
+        # An encoded separator is never part of a board's name
+        "https://jobs.ashbyhq.com/acme%2Fjobs",
+        "https://jobs.ashbyhq.com/acme%3Fx",
     ],
 )
 async def test_an_unrecognised_url_gets_its_own_refusal(api: httpx.AsyncClient, url: str) -> None:
