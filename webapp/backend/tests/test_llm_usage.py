@@ -5,6 +5,7 @@ API sums this month's tokens per Provider, model and step for Settings."""
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -93,6 +94,8 @@ async def test_a_clipping_extraction_is_recorded_with_its_model_choice_and_token
         "job_posting_id": None,  # a Clipping is not a Job Posting
         "automatic": False,
         "first_run": False,
+        "requested_model": "claude-opus-5-5",
+        "cost": Decimal("0.0174"),
         **TOKENS,
     }
 
@@ -288,10 +291,10 @@ async def test_this_months_tokens_are_summed_per_provider_model_and_step(
     )
     run_sql(
         settings,
-        "INSERT INTO llm_calls (owner_id, provider, model, step, called_at, outcome, automatic,"
-        " first_run, input_tokens, cache_read_tokens, output_tokens)"
-        " VALUES (%(other)s, 'anthropic', 'claude-opus-5-5', 'extraction', now(), 'ok', false,"
-        " false, 1, 1, 1)",
+        "INSERT INTO llm_calls (owner_id, provider, model, requested_model, step, called_at,"
+        " outcome, automatic, first_run, input_tokens, cache_read_tokens, output_tokens)"
+        " VALUES (%(other)s, 'anthropic', 'claude-opus-5-5', 'claude-opus-5-5', 'extraction',"
+        " now(), 'ok', false, false, 1, 1, 1)",
         other=uuid.uuid4(),
     )
 
@@ -310,6 +313,8 @@ async def test_this_months_tokens_are_summed_per_provider_model_and_step(
             "cache_read_tokens": 2 * A_CALLS_USAGE.cache_read_tokens,
             "cache_write_tokens": 2 * (A_CALLS_USAGE.cache_write_tokens or 0),
             "output_tokens": 2 * A_CALLS_USAGE.output_tokens,
+            "cost": 0.0348,
+            "unknown_cost_calls": 0,
         },
         {
             "provider": "anthropic",
@@ -320,6 +325,8 @@ async def test_this_months_tokens_are_summed_per_provider_model_and_step(
             "cache_read_tokens": 0,
             "cache_write_tokens": None,  # the Provider reported none
             "output_tokens": 3,
+            "cost": 0.000088,
+            "unknown_cost_calls": 0,
         },
     ]
 

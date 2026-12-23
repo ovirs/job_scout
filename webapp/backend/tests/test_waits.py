@@ -52,7 +52,7 @@ NO_CREDIT = Failure(
 RATE_LIMITED = Failure("rate_limited", "Anthropic put the call off for its rate limit")
 
 GPT = ListedModel(
-    provider="openai", id="gpt-5", display_name="GPT-5", snapshot=False, efforts=("low",)
+    provider="openai", id="gpt-5.1", display_name="GPT-5.1", snapshot=False, efforts=("low",)
 )
 
 
@@ -232,7 +232,7 @@ async def test_automatic_work_on_another_provider_goes_on(
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
     async with runtime.sessions() as session:
         run = await automatic_evaluation(session, ids["on_openai"])
-        run.requested = ModelChoice(provider="openai", model="gpt-5", effort=None)
+        run.requested = ModelChoice(provider="openai", model="gpt-5.1", effort=None)
         session.add(run)
         await llm_runs.commit_and_enqueue(
             session, runtime.task_queue, FakeModelLister(), EVALUATION, run
@@ -1042,8 +1042,14 @@ async def test_a_wait_of_another_reason_holds_automatic_work_but_cannot_be_tried
     assert (await api.post(f"/api/waits/{wait_id}/try-again")).status_code == 409
 
 
-def a_wait(reason: Any, provider: Any) -> Wait:
-    return Wait(owner_id=LOCAL_USER_ID, reason=reason, provider=provider, since=datetime.now(UTC))
+def a_wait(reason: Any, provider: Any, model: str | None = None) -> Wait:
+    return Wait(
+        owner_id=LOCAL_USER_ID,
+        reason=reason,
+        provider=provider,
+        model=model,
+        since=datetime.now(UTC),
+    )
 
 
 @pytest.mark.parametrize(
@@ -1057,7 +1063,13 @@ def a_wait(reason: Any, provider: Any) -> Wait:
         (a_wait("monthly_cap", "anthropic"), "anthropic", True, False),
         (a_wait("first_run_budget", None), "openai", True, True),
         (a_wait("first_run_budget", None), "openai", False, False),
+        # A missing price covers its model alone
+        (a_wait("no_price", "anthropic", "claude-opus-5-5"), "anthropic", False, True),
+        (a_wait("no_price", "anthropic", "claude-opus-5-5"), "anthropic", True, True),
+        (a_wait("no_price", "anthropic", "claude-sonnet-5-5"), "anthropic", False, False),
+        (a_wait("no_price", "openai", "claude-opus-5-5"), "anthropic", False, False),
     ],
 )
 def test_what_each_reason_holds(wait: Wait, provider: Any, first_run: bool, covered: bool) -> None:
-    assert waits.covers(wait, provider=provider, first_run=first_run) == covered
+    held = waits.covers(wait, provider=provider, model="claude-opus-5-5", first_run=first_run)
+    assert held == covered

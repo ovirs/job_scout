@@ -4,6 +4,7 @@ real Postgres, with the fake Decisions API answering."""
 
 import json
 from collections.abc import Awaitable, Callable, Iterator
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -541,8 +542,35 @@ async def test_each_decisions_request_is_recorded_with_its_tokens_as_automatic_w
             "cache_read_tokens": 0,
             "cache_write_tokens": None,
             "output_tokens": 0,
+            "cost": 0.00008,  # 10 cents per million tokens in, and nothing for the answers
+            "unknown_cost_calls": 0,
         }
     ]
+
+
+async def test_each_of_the_two_requests_costs_its_models_price_when_it_was_sent(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    async def the_price_changes(request: DecisionRequest) -> None:
+        if not request.follow_up:
+            saved = await api.put(
+                "/api/settings/model-prices/google/gemini-decision-2",
+                json={"input": 1, "cache_read": 1, "cache_write": 1, "output": 0},
+            )
+            assert saved.status_code == 204
+
+    fake_decisions.while_answering(the_price_changes)
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+    await ingested(api, pulled("p1", title=STAFF))
+    await run_queued_tasks()
+
+    # 400 tokens each: at the shipped 10 cents per million, then at the dollar saved meanwhile
+    first, second = decisions_calls(settings)
+    assert (first["cost"], second["cost"]) == (Decimal("0.00004"), Decimal("0.0004"))
+    assert first["called_at"] < second["called_at"]
 
 
 async def test_a_focus_request_that_fails_records_the_first_request_all_the_same(

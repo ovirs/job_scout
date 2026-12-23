@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import Index, String
+from sqlalchemy import Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -20,15 +21,29 @@ type CallOutcome = Literal["ok"] | FailureKind
 class LlmCall(Base):
     """One call to a Provider that answered, with the tokens it reported: retries, refusals
     and malformed answers included, since they are used all the same. A call that got no
-    response reports no usage, so it is left out. Never changed once recorded."""
+    response reports no usage, so it is left out. Never changed once recorded, except that an
+    unknown cost is filled in once, when its model first gets a price."""
 
     __tablename__ = "llm_calls"
-    __table_args__ = (Index("ix_llm_calls_owner_id_called_at", "owner_id", "called_at"),)
+    __table_args__ = (
+        Index("ix_llm_calls_owner_id_called_at", "owner_id", "called_at"),
+        # The calls still to be given a cost, which are looked for every minute
+        Index(
+            "ix_llm_calls_unknown_cost",
+            "owner_id",
+            "provider",
+            "requested_model",
+            postgresql_where=text("cost IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID]
     provider: Mapped[Provider] = mapped_column(String)
     model: Mapped[str]  # the id the Provider reported back
+    # The id it was asked for, which its price goes by; for a call from before prices were
+    # kept, the one reported back
+    requested_model: Mapped[str]
     effort: Mapped[str | None]  # in the Provider's own names; null for its default, or none
     step: Mapped[CallStep] = mapped_column(String)
     called_at: Mapped[datetime]  # when it was sent
@@ -47,3 +62,7 @@ class LlmCall(Base):
     cache_read_tokens: Mapped[int]
     cache_write_tokens: Mapped[int | None]  # null when the Provider does not count them
     output_tokens: Mapped[int]
+
+    # What it cost in dollars, at its model's price when it was made; null while unknown, its
+    # model having had no price yet, which is not the same as 0
+    cost: Mapped[Decimal | None]

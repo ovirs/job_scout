@@ -1,11 +1,14 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from job_scout.llm.interface import ListedModel, ModelChoice, Provider, Step
+from job_scout.model_prices.shipped import CHECKED_ON, SOURCES, Price
 from job_scout.settings import domain as settings
 from job_scout.settings.models import ProviderKey
+from job_scout.settings.prices import ListedPrice
 
 
 class ProviderKeySave(BaseModel):
@@ -161,12 +164,14 @@ class DefaultsSave(BaseModel):
 
 class DefaultRead(BaseModel):
     """A step's default model choice, why a run cannot take it now, if it cannot, and the
-    choice recommended for the step."""
+    choice recommended for the step. `unpriced` when the model has no price and the step runs
+    automatically too: its automatic work waits until the model has one."""
 
     step: Step
     name: str
     choice: ModelChoiceBody | None  # null until one is chosen
     problem: str | None
+    unpriced: bool
     # null when the step has no recommendation, or the owner is not offered it
     recommended: ModelChoiceBody | None
 
@@ -177,7 +182,87 @@ class DefaultRead(BaseModel):
             name=settings.STEP_NAMES[default.step],
             choice=None if default.choice is None else ModelChoiceBody.of(default.choice),
             problem=default.problem,
+            unpriced=default.unpriced,
             recommended=None
             if default.recommended is None
             else ModelChoiceBody.of(default.recommended),
+        )
+
+
+# Dollars per million tokens. Far above any model's price, and finer than any is given in
+Dollars = Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=6)]
+
+
+class ModelPriceSave(BaseModel):
+    """What a model charges, in dollars per million tokens. All four are needed, so that no
+    call's cost leaves any of its tokens out."""
+
+    input: Dollars
+    cache_read: Dollars
+    cache_write: Dollars
+    output: Dollars
+
+    def price(self) -> Price:
+        return Price(self.input, self.cache_read, self.cache_write, self.output)
+
+
+class PriceRead(BaseModel, from_attributes=True):
+    """What a model charges, in dollars per million tokens: `input` for those neither read
+    from its cache nor written to it."""
+
+    input: float
+    cache_read: float
+    cache_write: float
+    output: float
+
+
+class PriceChangeRead(BaseModel, from_attributes=True):
+    """A change of price a Provider has announced."""
+
+    starts_at: datetime
+    price: PriceRead
+
+
+class ModelPriceRead(BaseModel):
+    """A model and what it charges now; a null price is unknown, not free."""
+
+    provider: Provider
+    model: str
+    price: PriceRead | None
+    # Whether the price is the owner's own, rather than shipped with the app
+    own: bool
+    # The price it would have without the owner's own; null when it has no other
+    reset_to: PriceRead | None
+    next: PriceChangeRead | None
+
+    @classmethod
+    def of(cls, listed: ListedPrice) -> "ModelPriceRead":
+        return cls.model_validate(listed, from_attributes=True)
+
+
+class PriceSourceRead(BaseModel):
+    """A Provider's price page."""
+
+    provider: Provider
+    name: str
+    url: str
+
+
+class ModelPricesRead(BaseModel):
+    """Every model's price, and when the shipped ones were last checked, against which
+    pages."""
+
+    checked_on: date
+    sources: list[PriceSourceRead]
+    prices: list[ModelPriceRead]
+
+    @classmethod
+    def of(cls, listed: list[ListedPrice]) -> "ModelPricesRead":
+        return cls(
+            checked_on=CHECKED_ON,
+            sources=[
+                PriceSourceRead(provider=provider, name=settings.PROVIDER_NAMES[provider], url=url)
+                for provider, url in SOURCES.items()
+            ],
+            prices=[ModelPriceRead.of(each) for each in listed],
         )

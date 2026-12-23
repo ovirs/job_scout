@@ -7,9 +7,11 @@ from collections.abc import Awaitable, Callable
 import httpx
 import pytest
 from playwright.async_api import Page, expect
+from test_model_prices import UNPRICED, queue_automatic_on, save_price
+from test_run_order import NEWEST, board
 from test_waits import NO_CREDIT, api, refused  # noqa: F401  # fixtures
 
-from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm
+from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.runtime import Runtime
 
 pytestmark = pytest.mark.browser
@@ -50,3 +52,32 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
         timeout=RECOVERY_SHOWN_MS
     )
     await expect(page.get_by_role("button", name="Run the Evaluation again")).to_be_visible()
+
+
+async def test_the_banner_names_the_model_whose_price_is_missing(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811  # the fixture imported
+    runtime: Runtime,
+    fake_lister: FakeModelLister,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    fake_lister.listings["openai"] = [UNPRICED]
+    await api.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
+    ids = await board(api, posting=NEWEST)
+    await queue_automatic_on(runtime, UNPRICED, ids["posting"])
+    await run_queued_tasks()
+
+    await page.clock.install()
+    await page.goto("/")
+
+    banner = page.get_by_role("status", name="Automatic work on gpt-5 waits")
+    await expect(banner).to_contain_text("gpt-5 has no price")
+    await expect(banner).to_contain_text("1 posting waits.")
+    await expect(banner).to_contain_text("add its price under Model prices in Settings")
+    await expect(banner.get_by_role("button")).to_have_count(0)
+
+    await save_price(api)
+    await run_queued_tasks()
+
+    await page.clock.fast_forward(10_000)
+    await expect(banner).to_be_hidden(timeout=RECOVERY_SHOWN_MS)

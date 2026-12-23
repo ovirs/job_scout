@@ -40,13 +40,15 @@ def model_choice_read(run: LlmRun) -> ModelChoiceBody | None:
 class WaitRead(BaseModel):
     """One reason automatic work waits, and how many postings it holds.
 
-    `provider` is null for the First Run Budget, which covers every Provider; `detail` is
-    what the Provider said, for an account refusal; `next_try_at` is when one call is tried
-    again, for an account refusal only."""
+    `provider` is null for the First Run Budget, which covers every Provider; `model` is the
+    model with no price, null for the other reasons; `detail` is what the Provider said, for an
+    account refusal; `next_try_at` is when one call is tried again, for an account refusal
+    only."""
 
     id: int
     reason: WaitReason
     provider: Provider | None
+    model: str | None
     detail: str | None
     since: datetime
     next_try_at: datetime | None
@@ -58,6 +60,7 @@ class WaitRead(BaseModel):
             id=wait.id,
             reason=wait.reason,
             provider=wait.provider,
+            model=wait.model,
             detail=wait.detail,
             since=wait.since,
             next_try_at=wait.next_try_at,

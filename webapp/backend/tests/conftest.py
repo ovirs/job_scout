@@ -581,12 +581,17 @@ def run_queued_tasks(
 @pytest.fixture
 def queued_tasks(shared_runtime: Runtime) -> Callable[[], Awaitable[list[str]]]:
     """The names of the tasks waiting in the queue, but for the looks for tries due, for
-    postings to screen and for those due their extraction or Evaluation, which the worker
-    queues every minute."""
+    postings to screen, for those due their extraction or Evaluation and for models that got
+    a price, which the worker queues every minute."""
 
     async def list_queued() -> list[str]:
         jobs = await shared_runtime.task_queue.job_manager.list_jobs_async(status="todo")
-        looks = (waits.TRY_TASK, queue.SCREENING_TASK, queue.PIPELINE_WORK_TASK)
+        looks = (
+            waits.TRY_TASK,
+            queue.SCREENING_TASK,
+            queue.PIPELINE_WORK_TASK,
+            queue.PRICED_WORK_TASK,
+        )
         return [job.task_name for job in jobs if job.task_name not in looks]
 
     return list_queued

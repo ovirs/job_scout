@@ -37,7 +37,7 @@ async def test_without_a_google_key_the_banner_and_settings_say_postings_wait_un
     await expect(banner).to_contain_text("2 postings wait.")
     screening = page.get_by_role("definition").filter(has_text="never screened yet")
     await expect(screening).to_contain_text("2 (2 never screened yet)")
-    await expect(page.get_by_text("gemini-decision-2")).to_be_visible()
+    await expect(page.get_by_label("Screening", exact=True)).to_contain_text("gemini-decision-2")
     google = page.get_by_role("listitem", name="Google")
     await expect(google).to_contain_text(
         "never your Career Profile, Preferences, Deal Breakers or Writing Guide"

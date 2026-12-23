@@ -592,7 +592,8 @@ export type DealBreakerVerdictRead = {
  * DefaultRead
  *
  * A step's default model choice, why a run cannot take it now, if it cannot, and the
- * choice recommended for the step.
+ * choice recommended for the step. `unpriced` when the model has no price and the step runs
+ * automatically too: its automatic work waits until the model has one.
  */
 export type DefaultRead = {
     step: Step;
@@ -605,6 +606,10 @@ export type DefaultRead = {
      * Problem
      */
     problem: string | null;
+    /**
+     * Unpriced
+     */
+    unpriced: boolean;
     recommended: ModelChoiceBody | null;
 };
 
@@ -1279,7 +1284,8 @@ export type LlmRunStart = {
 /**
  * LlmUsageRead
  *
- * This calendar month's tokens in UTC, from its start, per Provider, model and step.
+ * This calendar month's tokens in UTC, from its start, and their cost, per Provider,
+ * model and step.
  */
 export type LlmUsageRead = {
     /**
@@ -1308,6 +1314,72 @@ export type ModelChoiceBody = {
      * Effort
      */
     effort?: string | null;
+};
+
+/**
+ * ModelPriceRead
+ *
+ * A model and what it charges now; a null price is unknown, not free.
+ */
+export type ModelPriceRead = {
+    provider: Provider;
+    /**
+     * Model
+     */
+    model: string;
+    price: PriceRead | null;
+    /**
+     * Own
+     */
+    own: boolean;
+    reset_to: PriceRead | null;
+    next: PriceChangeRead | null;
+};
+
+/**
+ * ModelPriceSave
+ *
+ * What a model charges, in dollars per million tokens. All four are needed, so that no
+ * call's cost leaves any of its tokens out.
+ */
+export type ModelPriceSave = {
+    /**
+     * Input
+     */
+    input: number | string;
+    /**
+     * Cache Read
+     */
+    cache_read: number | string;
+    /**
+     * Cache Write
+     */
+    cache_write: number | string;
+    /**
+     * Output
+     */
+    output: number | string;
+};
+
+/**
+ * ModelPricesRead
+ *
+ * Every model's price, and when the shipped ones were last checked, against which
+ * pages.
+ */
+export type ModelPricesRead = {
+    /**
+     * Checked On
+     */
+    checked_on: string;
+    /**
+     * Sources
+     */
+    sources: Array<PriceSourceRead>;
+    /**
+     * Prices
+     */
+    prices: Array<ModelPriceRead>;
 };
 
 /**
@@ -1475,6 +1547,61 @@ export type PostingCopyRead = {
      * Copied At
      */
     copied_at: string;
+};
+
+/**
+ * PriceChangeRead
+ *
+ * A change of price a Provider has announced.
+ */
+export type PriceChangeRead = {
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    price: PriceRead;
+};
+
+/**
+ * PriceRead
+ *
+ * What a model charges, in dollars per million tokens: `input` for those neither read
+ * from its cache nor written to it.
+ */
+export type PriceRead = {
+    /**
+     * Input
+     */
+    input: number;
+    /**
+     * Cache Read
+     */
+    cache_read: number;
+    /**
+     * Cache Write
+     */
+    cache_write: number;
+    /**
+     * Output
+     */
+    output: number;
+};
+
+/**
+ * PriceSourceRead
+ *
+ * A Provider's price page.
+ */
+export type PriceSourceRead = {
+    provider: Provider;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Url
+     */
+    url: string;
 };
 
 export type Provider = 'anthropic' | 'openai' | 'google';
@@ -2138,7 +2265,9 @@ export type Technology = {
  * TokensUsedRead
  *
  * The tokens one Provider's model used for one step this month, and in how many calls.
- * `cache_write_tokens` is null when the Provider counts none, as Gemini does not.
+ * `cache_write_tokens` is null when the Provider counts none, as Gemini does not. `cost`, in
+ * dollars, is that of the calls whose cost is known, null when none is: an unknown cost, of a
+ * call of a model with no price, is not 0.
  */
 export type TokensUsedRead = {
     provider: Provider;
@@ -2167,6 +2296,14 @@ export type TokensUsedRead = {
      * Output Tokens
      */
     output_tokens: number;
+    /**
+     * Cost
+     */
+    cost: number | null;
+    /**
+     * Unknown Cost Calls
+     */
+    unknown_cost_calls: number;
 };
 
 /**
@@ -2252,9 +2389,10 @@ export type ViolatedDealBreakerRead = {
  *
  * One reason automatic work waits, and how many postings it holds.
  *
- * `provider` is null for the First Run Budget, which covers every Provider; `detail` is
- * what the Provider said, for an account refusal; `next_try_at` is when one call is tried
- * again, for an account refusal only.
+ * `provider` is null for the First Run Budget, which covers every Provider; `model` is the
+ * model with no price, null for the other reasons; `detail` is what the Provider said, for an
+ * account refusal; `next_try_at` is when one call is tried again, for an account refusal
+ * only.
  */
 export type WaitRead = {
     /**
@@ -2264,8 +2402,12 @@ export type WaitRead = {
     /**
      * Reason
      */
-    reason: 'account' | 'monthly_cap' | 'first_run_budget';
+    reason: 'account' | 'monthly_cap' | 'first_run_budget' | 'no_price';
     provider: Provider | null;
+    /**
+     * Model
+     */
+    model: string | null;
     /**
      * Detail
      */
@@ -3980,6 +4122,90 @@ export type SaveDefaultsResponses = {
 };
 
 export type SaveDefaultsResponse = SaveDefaultsResponses[keyof SaveDefaultsResponses];
+
+export type ListModelPricesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/model-prices';
+};
+
+export type ListModelPricesResponses = {
+    /**
+     * Successful Response
+     */
+    200: ModelPricesRead;
+};
+
+export type ListModelPricesResponse = ListModelPricesResponses[keyof ListModelPricesResponses];
+
+export type ResetModelPriceData = {
+    body?: never;
+    path: {
+        /**
+         * Provider
+         */
+        provider: 'anthropic' | 'openai' | 'google';
+        /**
+         * Model Id
+         */
+        model_id: string;
+    };
+    query?: never;
+    url: '/api/settings/model-prices/{provider}/{model_id}';
+};
+
+export type ResetModelPriceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ResetModelPriceError = ResetModelPriceErrors[keyof ResetModelPriceErrors];
+
+export type ResetModelPriceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ResetModelPriceResponse = ResetModelPriceResponses[keyof ResetModelPriceResponses];
+
+export type SaveModelPriceData = {
+    body: ModelPriceSave;
+    path: {
+        /**
+         * Provider
+         */
+        provider: 'anthropic' | 'openai' | 'google';
+        /**
+         * Model Id
+         */
+        model_id: string;
+    };
+    query?: never;
+    url: '/api/settings/model-prices/{provider}/{model_id}';
+};
+
+export type SaveModelPriceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveModelPriceError = SaveModelPriceErrors[keyof SaveModelPriceErrors];
+
+export type SaveModelPriceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SaveModelPriceResponse = SaveModelPriceResponses[keyof SaveModelPriceResponses];
 
 export type GetLlmUsageData = {
     body?: never;

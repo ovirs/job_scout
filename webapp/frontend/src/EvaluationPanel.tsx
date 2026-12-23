@@ -175,8 +175,8 @@ function LatestRun({ postingId, latest }: { postingId: number; latest: Evaluatio
       )}
       {latest?.status === 'waiting' && (
         <p>
-          <strong>Waiting.</strong> Automatic work on this posting waits until its Provider takes
-          calls again. Evaluate it now to try it yourself.
+          <strong>Waiting.</strong> Automatic work on this posting waits; the notice at the top of
+          the page says why, and what resumes it. Evaluate it now to try it yourself.
         </p>
       )}
       {latest?.status === 'failed' && (

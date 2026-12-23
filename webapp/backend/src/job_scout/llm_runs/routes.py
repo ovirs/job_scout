@@ -27,7 +27,8 @@ LlmTasks = Annotated[Sequence[llm_runs.AnyTask], Depends(get_llm_tasks)]
 async def list_waits(session: Session, tasks: LlmTasks, owner: Owner) -> list[WaitRead]:
     """Why automatic work waits, the oldest reason first, each with how many postings it
     holds: work the user starts goes ahead all the same. Empty while nothing waits, and
-    without a Provider's refusal whose try found nothing to call."""
+    without a Provider's refusal whose try found nothing to call, or a model with no price that
+    nothing waits to call."""
     shown = await llm_runs.shown(session, tasks, owner_id=owner, now=datetime.now(UTC))
     return [WaitRead.of(wait, count) for wait, count in shown]
 
@@ -38,7 +39,8 @@ async def try_wait_again(
 ) -> WaitRead:
     """Try one call of a Provider that refused calls because of the account at once, rather
     than at its next try. Once a call goes through, every posting waiting resumes, in order.
-    Refused for a wait of another reason, which only a new month or a higher limit lifts."""
+    Refused for a wait of another reason, which only a new month, a higher limit or a price
+    lifts."""
     wait = await waits.owned(session, owner_id=owner, wait_id=wait_id)
     if wait is None:
         raise HTTPException(status_code=404, detail="Nothing waits for that any more")

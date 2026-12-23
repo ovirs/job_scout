@@ -15,6 +15,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from job_scout.llm.decisions import Decisions
@@ -84,22 +85,32 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class AnsweredCall:
+    """A call the Provider answered: when it was sent, and the tokens it used."""
+
+    called_at: datetime
+    usage: Usage
+
+
+@dataclass(frozen=True)
 class Outcome[T]:
     """What one LLM call produced, and with what Provider, model and prompt version; the
     model is the id the Provider reports back. `usage` is the tokens the call used, when the
     Provider answered: a refused or malformed answer has some; a call that failed before any
     answer, or was never sent, has none.
 
-    `earlier_calls` are the tokens of the calls made before this one for the same result,
-    each answered, in order: a Screening's first Decisions request, when it went on to a
-    second. Each is recorded as a call of its own."""
+    `earlier_calls` are the calls made before this one for the same result, each answered, in
+    order: a Screening's first Decisions request, when it went on to a second. Each is
+    recorded as a call of its own; `called_at` is then when this one was sent, None for a call
+    sent as its attempt began."""
 
     result: T | Failure
     provider: Provider
     model: str
     prompt_version: str
     usage: Usage | None = None
-    earlier_calls: tuple[Usage, ...] = ()
+    earlier_calls: tuple[AnsweredCall, ...] = ()
+    called_at: datetime | None = None
 
     def with_result[U](self, result: U | Failure) -> Outcome[U]:
         """The same call, with its result replaced: by a check in code, say."""
@@ -110,6 +121,7 @@ class Outcome[T]:
             prompt_version=self.prompt_version,
             usage=self.usage,
             earlier_calls=self.earlier_calls,
+            called_at=self.called_at,
         )
 
 
