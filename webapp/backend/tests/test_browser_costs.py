@@ -61,3 +61,28 @@ async def test_this_months_costs_are_shown_and_those_of_a_past_month_once_picked
     await expect(page.get_by_role("combobox", name="Month")).to_have_value(
         last_month.date().isoformat()
     )
+
+
+async def test_a_month_that_did_not_load_is_tried_again(
+    page: Page, api_url: str, settings: Settings
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+    this_month = start(month_of(datetime.now(UTC)))
+    last_month = start(month_of(this_month - timedelta(days=1)))
+    called(settings, last_month, 3.5)
+    await page.goto("/#/costs")
+    month = page.get_by_role("combobox", name="Month")
+    await expect(month).to_have_value(this_month.date().isoformat())
+
+    await page.route("**/api/costs?month=*", lambda route: route.fulfill(status=500))
+    await month.select_option(f"{last_month:%B %Y}")
+    # Only once the page's own three retries, over 7 seconds, have failed too
+    await expect(page.get_by_text("Could not load the costs.")).to_be_visible(timeout=20_000)
+    await page.unroute("**/api/costs?month=*")
+    await page.get_by_role("button", name="Try again").click()
+
+    await expect(month).to_have_value(last_month.date().isoformat())
+    providers = page.get_by_role("table", name="Cost per LLM Provider")
+    await expect(providers).to_contain_text("$3.50")

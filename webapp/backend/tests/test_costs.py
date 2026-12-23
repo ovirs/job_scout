@@ -3,12 +3,14 @@ automatic and user-started work, and per day for Evaluations; what each ATS's Fi
 and the requests each Search Provider used, against its Monthly Cap. This month, or a past
 one."""
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 from board_helpers import board_postings, ingested, pulled
 from test_etl_api import report_adapters
@@ -217,6 +219,41 @@ async def test_a_first_run_is_shown_per_ats_in_the_month_and_in_all(
             "in_all": spent(3, 3, unknown=1),
         },
     ]
+
+
+async def test_a_call_recorded_while_the_costs_are_read_is_in_all_of_them_or_in_none(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "lever")
+    await watched(client, "https://jobs.lever.co/acme")
+    await ingested(client, pulled("found"))
+    posting_id = (await board_postings(client))["found"]["id"]
+
+    # The read waits for Discovery's lock between its queries, while the worker records a call
+    with psycopg.connect(settings.database_url) as held:
+        held.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"discovery:{LOCAL_USER_ID}",),
+        )
+        read = asyncio.create_task(costs(client))
+        for _ in range(500):
+            waiting = held.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            ).fetchone()
+            if waiting == (1,):
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("the read never waited for Discovery's lock")
+        now = datetime.now(UTC)
+        called(settings, now, 1, automatic=True, first_run=True, job_posting_id=posting_id)
+        held.commit()
+        found = await read
+
+    assert (found["total"], found["first_runs"]) == (NOTHING, [])
+    after = await costs(client)
+    assert after["total"] == after["first_runs"][0]["month"] == spent(1, 1)
 
 
 # The Search Providers

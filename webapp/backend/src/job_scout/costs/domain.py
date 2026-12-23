@@ -3,7 +3,8 @@
 LLM calls are summed at the cost saved with each, unknown costs counted apart (see
 `llm_usage`), and a Search Provider's requests as its Monthly Cap counts them (see
 `discovery.caps`). A First Run may go on from one month into the next, so what it cost is also
-given in all.
+given in all. Everything is read from one snapshot of the database, so that the figures agree
+though a call is recorded, or gets its cost, meanwhile.
 """
 
 import uuid
@@ -63,11 +64,12 @@ class Costs:
 
 async def costs(session: AsyncSession, *, owner_id: uuid.UUID, month: date | None = None) -> Costs:
     """What the owner's use of the app cost in the calendar month the date falls in, this
-    month without one. Raises `NotBegun`."""
+    month without one. The session must not have read anything yet. Raises `NotBegun`."""
     this_month = month_of(datetime.now(UTC))
     month = this_month if month is None else month.replace(day=1)
     if month > this_month:
         raise NotBegun
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     total = Spent()
     providers: defaultdict[Provider, Spent] = defaultdict(Spent)
     steps: defaultdict[CallStep, dict[bool, Spent]] = defaultdict(
@@ -103,7 +105,7 @@ async def _months(session: AsyncSession, *, owner_id: uuid.UUID, until: date) ->
         await llm_usage.first_call_at(session, owner_id=owner_id),
         await caps.first_used_at(session, owner_id=owner_id),
     )
-    month = min((month_of(first) for first in firsts if first is not None), default=until)
+    month = min([until, *(month_of(first) for first in firsts if first is not None)])
     months = [month]
     while months[-1] < until:
         months.append(next_month(months[-1]))

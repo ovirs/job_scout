@@ -42,7 +42,14 @@ export function CostsPage() {
         </label>
       )}
       {(costs.isPending || costs.isPlaceholderData) && <Loading />}
-      {costs.isError && <p role="alert">Could not load the costs. Reload to try again.</p>}
+      {costs.isError && (
+        <>
+          <p role="alert">Could not load the costs.</p>
+          <button type="button" disabled={costs.isFetching} onClick={() => void costs.refetch()}>
+            Try again
+          </button>
+        </>
+      )}
       {costs.data && !costs.isPlaceholderData && <MonthCosts costs={costs.data} />}
     </section>
   )
