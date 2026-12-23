@@ -92,7 +92,7 @@ async def test_the_page_shows_which_atss_are_searched(page: Page, api_url: str) 
         await set_up_defaults(client)
 
     await page.goto("/#/searches")
-    none = page.get_by_text("Discovery makes no searches: no ATS is supported yet.")
+    none = page.get_by_text("Discovery makes no searches: no ATS is searched.")
     await expect(none).to_be_visible()
     searched = page.get_by_text("ATSs searched:")
     await expect(searched).to_have_count(0)
@@ -101,5 +101,7 @@ async def test_the_page_shows_which_atss_are_searched(page: Page, api_url: str) 
         await report_adapters(client, "lever", "greenhouse")
     await page.reload()
 
-    await expect(searched).to_contain_text("ATSs searched: Greenhouse, Lever.")
+    await expect(searched).to_contain_text(
+        "ATSs searched: Greenhouse (every 3 days), Lever (every 3 days)."
+    )
     await expect(none).to_have_count(0)

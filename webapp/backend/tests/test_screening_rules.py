@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+import pytest
 from conftest import DEFAULT_CHOICE
 
 from job_scout.llm.fake import FakeLlm
@@ -66,8 +67,7 @@ async def current(client: httpx.AsyncClient) -> dict[str, Any] | None:
 def as_saved(rules: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The rules as they are saved again: each title and location with its id."""
     titles = [
-        {key: entry[key] for key in ("id", "title", "search", "focuses")}
-        for entry in rules["target_titles"]
+        {key: entry[key] for key in ("id", "title", "focuses")} for entry in rules["target_titles"]
     ]
     locations = [
         {key: entry[key] for key in ("id", "location", "search_words")}
@@ -94,7 +94,7 @@ async def test_every_save_creates_a_new_version_and_the_current_one_is_identifia
     client: httpx.AsyncClient,
 ) -> None:
     first = await saved(client, [title(STAFF, focuses=[BACKEND_FOCUS])])
-    second = await saved(client, [*as_saved(first)[0], title(DATA, search=False)])
+    second = await saved(client, [*as_saved(first)[0], title(DATA)])
 
     now = await current(client)
 
@@ -104,9 +104,9 @@ async def test_every_save_creates_a_new_version_and_the_current_one_is_identifia
     staff, data = second["target_titles"]
     assert staff == {**first["target_titles"][0]}
     assert staff["title"] == STAFF
-    assert staff["search"] is True  # "search for this" is on by default
+    assert staff["frequency"] == "daily"  # a new title is searched for daily
     assert staff["focuses"] == [BACKEND_FOCUS]
-    assert data == {"id": data["id"], "title": DATA, "search": False, "focuses": []}
+    assert data == {"id": data["id"], "title": DATA, "frequency": "daily", "focuses": []}
 
     earlier = await client.get(f"/api/screening-rules/versions/{first['id']}")
     assert earlier.status_code == 200
@@ -137,7 +137,6 @@ async def test_an_edited_target_title_keeps_its_id_and_a_removed_one_stays_in_ea
             {
                 **staff,
                 "title": STAFF,
-                "search": False,
                 "focuses": [BACKEND_FOCUS, {"centres_on": "data platforms"}],
             }
         ],
@@ -147,7 +146,7 @@ async def test_an_edited_target_title_keeps_its_id_and_a_removed_one_stays_in_ea
         {
             "id": staff["id"],
             "title": STAFF,
-            "search": False,
+            "frequency": "daily",
             "focuses": [BACKEND_FOCUS, {"centres_on": "data platforms", "is_not": None}],
         }
     ]
@@ -158,6 +157,63 @@ async def test_an_edited_target_title_keeps_its_id_and_a_removed_one_stays_in_ea
     revived = await save(client, [*as_saved(after)[0], data])
     assert revived.status_code == 422
     assert await current(client) == after
+
+
+async def set_frequency(
+    client: httpx.AsyncClient, target_title_id: int, frequency: str
+) -> httpx.Response:
+    return await client.put(
+        f"/api/screening-rules/target-titles/{target_title_id}/frequency",
+        json={"frequency": frequency},
+    )
+
+
+async def test_how_often_a_title_is_searched_for_changes_without_a_new_version(
+    client: httpx.AsyncClient,
+) -> None:
+    first = await saved(client, [title(STAFF), title(DATA)], [location(REMOTE_US)])
+    staff, data = first["target_titles"]
+
+    response = await set_frequency(client, data["id"], "weekly")
+
+    assert response.status_code == 200, response.text
+    now = await current(client)
+    assert response.json() == now
+    assert now is not None
+    assert (now["id"], now["number"], now["created_at"]) == (
+        first["id"],
+        first["number"],
+        first["created_at"],
+    )
+    assert [entry["frequency"] for entry in now["target_titles"]] == ["daily", "weekly"]
+    # Kept with the title, not with a version: a later save keeps it
+    later = await saved(client, *as_saved(now))
+    assert [entry["frequency"] for entry in later["target_titles"]] == ["daily", "weekly"]
+
+
+@pytest.mark.parametrize("frequency", ["off", "weekly", "every_3_days", "daily"])
+async def test_each_frequency_can_be_set(client: httpx.AsyncClient, frequency: str) -> None:
+    (staff,) = (await saved(client, [title(STAFF)]))["target_titles"]
+
+    response = await set_frequency(client, staff["id"], frequency)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["target_titles"][0]["frequency"] == frequency
+
+
+async def test_a_frequency_for_no_title_of_the_current_rules_or_of_no_kind_is_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    assert (await set_frequency(client, 1, "daily")).status_code == 404  # no rules yet
+    before = await saved(client, [title(STAFF), title(DATA)])
+    staff, data = before["target_titles"]
+    await saved(client, [staff])  # Data Engineer removed
+
+    assert (await set_frequency(client, data["id"], "daily")).status_code == 404
+    assert (await set_frequency(client, staff["id"], "hourly")).status_code == 422
+    rules = await current(client)
+    assert rules is not None
+    assert [entry["frequency"] for entry in rules["target_titles"]] == ["daily"]
 
 
 async def test_the_order_the_user_gives_is_kept(client: httpx.AsyncClient) -> None:

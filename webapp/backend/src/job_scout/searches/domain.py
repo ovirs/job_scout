@@ -1,10 +1,12 @@
-"""Searches: each searchable Target Title paired with each Acceptable Location's search
+"""Searches: each Target Title searched for, paired with each Acceptable Location's search
 word, which Discovery runs on every ATS it searches.
 
-The Screening Rules make them: every new version of the rules hands its pairings to `sync`,
-which adds a Search for each new one and soft-deletes those it no longer makes. Pairings are
+The Screening Rules make them: every new version of the rules, and every change to how often
+a Target Title is searched for, hands its pairings to `sync`, which adds a Search for each new
+one and soft-deletes those it no longer makes. A title that is off makes none. Pairings are
 matched ignoring case, as search engines do, so one differing only in case is the same
-Search, spelt the new way.
+Search, spelt the new way. A Search keeps its title's frequency, the most frequent of them
+when titles differing only in case make it.
 
 Its Search Runs are recorded by Discovery, which files what they find.
 """
@@ -16,6 +18,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout.frequencies import DAYS, Frequency
 from job_scout.searches.models import Search
 
 
@@ -28,19 +31,28 @@ def _key(target_title: str, location_word: str) -> tuple[str, str]:
 
 
 async def sync(
-    session: AsyncSession, *, owner_id: uuid.UUID, pairings: Iterable[tuple[str, str]]
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    pairings: Iterable[tuple[str, str, Frequency]],
 ) -> None:
-    """Make the owner's active Searches exactly the `(target_title, location_word)` pairings
-    given, in their order, less repeats; the caller commits. A removed Search whose pairing
-    is given again comes back. The caller holds the owner's Screening Rules lock, so syncs
-    run one at a time."""
+    """Make the owner's active Searches exactly the `(target_title, location_word,
+    frequency)` pairings given that are not off, in their order, less repeats; the caller
+    commits. A removed Search whose pairing is given again comes back. The caller holds the
+    owner's Screening Rules lock, so syncs run one at a time."""
     existing = {
         _key(search.target_title, search.location_word): search
         for search in await session.scalars(select(Search).where(Search.owner_id == owner_id))
     }
     wanted: dict[tuple[str, str], tuple[str, str]] = {}
-    for target_title, location_word in pairings:
-        wanted.setdefault(_key(target_title, location_word), (target_title, location_word))
+    frequencies: dict[tuple[str, str], Frequency] = {}
+    for target_title, location_word, frequency in pairings:
+        if frequency == "off":
+            continue
+        key = _key(target_title, location_word)
+        wanted.setdefault(key, (target_title, location_word))
+        if key not in frequencies or DAYS[frequency] < DAYS[frequencies[key]]:
+            frequencies[key] = frequency
 
     now = datetime.now(UTC)
     for key, dropped in existing.items():
@@ -55,12 +67,14 @@ async def sync(
                     target_title=target_title,
                     location_word=location_word,
                     position=position,
+                    frequency=frequencies[key],
                 )
             )
             continue
         kept.target_title = target_title  # spelt the new way
         kept.location_word = location_word
         kept.position = position
+        kept.frequency = frequencies[key]
         kept.deleted_at = None
 
 

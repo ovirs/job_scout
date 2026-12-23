@@ -37,7 +37,7 @@ async def test_screening_rules_are_saved_and_a_locations_search_words_written_th
 
     await page.get_by_role("button", name="Add Target Title").click()
     await page.get_by_label("Target Title", exact=True).fill("Staff Software Engineer")
-    await expect(page.get_by_label("Search for this")).to_be_checked()
+    await expect(page.get_by_text("Searched for daily once saved")).to_be_visible()
     await page.get_by_role("button", name="Add Focus").click()
     await page.get_by_label("The work centres on").fill("backend work on APIs and data services")
     await page.get_by_label("It is not").fill("infrastructure or machine learning")
@@ -60,6 +60,15 @@ async def test_screening_rules_are_saved_and_a_locations_search_words_written_th
     await expect(page.get_by_text("Version 3,")).to_be_visible()
     await expect(location).to_contain_text("Search words: remote · USA")
     await expect(page.get_by_label("It is not")).to_have_value("infrastructure or machine learning")
+
+    # How often it is searched for is saved at once, and is no new version
+    often = page.get_by_label("Search for this")
+    await expect(often).to_have_value("daily")
+    await often.select_option("weekly")
+    await expect(page.get_by_text("Saved", exact=True)).to_be_visible()
+    await page.reload()
+    await expect(page.get_by_label("Search for this")).to_have_value("weekly")
+    await expect(page.get_by_text("Version 3,")).to_be_visible()
 
 
 async def test_after_a_failed_generation_the_user_types_only_the_second_search_word(

@@ -1,6 +1,6 @@
 """Searches: made from the Screening Rules (each Target Title searched for, paired with each
-search word), handed to the ETL with the search hosts of the supported ATSs, and shown with
-the ATSs searched and how their last run went."""
+search word), run by the ETL on the search hosts of the ATSs searched, and shown with the ATSs
+searched and how their last run went."""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -8,7 +8,16 @@ from typing import Any
 
 import httpx
 from test_etl_api import ETL, report_adapters
-from test_screening_rules import NYC, REMOTE_US, STAFF, as_saved, location, saved, title
+from test_screening_rules import (
+    NYC,
+    REMOTE_US,
+    STAFF,
+    as_saved,
+    location,
+    saved,
+    set_frequency,
+    title,
+)
 
 from job_scout.llm.fake import FakeLlm
 from job_scout.screening_rules.search_words import LocationSearchWords
@@ -26,15 +35,17 @@ async def screen(client: httpx.AsyncClient) -> list[dict[str, Any]]:
 
 
 async def pairings(client: httpx.AsyncClient) -> list[tuple[str, str]]:
-    """The Searches the ETL is handed, as `(target_title, location_word)`, in order."""
-    response = await client.get("/api/etl/searches", headers=ETL)
-    assert response.status_code == 200
-    return [(s["target_title"], s["location_word"]) for s in response.json()["searches"]]
+    """The active Searches, as `(target_title, location_word)`, in order."""
+    return list(await ids(client))
 
 
 async def ids(client: httpx.AsyncClient) -> dict[tuple[str, str], int]:
-    response = await client.get("/api/etl/searches", headers=ETL)
-    return {(s["target_title"], s["location_word"]): s["id"] for s in response.json()["searches"]}
+    """The active Searches' ids, by `(target_title, location_word)`, in order."""
+    return {
+        (group["target_title"], search["location_word"]): search["id"]
+        for group in await screen(client)
+        for search in group["searches"]
+    }
 
 
 GREENHOUSE = "job-boards.greenhouse.io"
@@ -76,14 +87,16 @@ async def test_there_are_no_searches_until_screening_rules_make_some(
 async def test_saving_screening_rules_makes_one_search_per_searched_title_and_search_word(
     client: httpx.AsyncClient,
 ) -> None:
-    await saved(
+    rules = await saved(
         client,
-        [title(STAFF), title(DATA), title("Platform Engineer", search=False)],
+        [title(STAFF), title(DATA), title("Platform Engineer")],
         [
             location(REMOTE_US, search_words=["remote", "United States"]),
             location(NYC, search_words=["New York"]),
         ],
     )
+    *_, platform = rules["target_titles"]
+    await set_frequency(client, platform["id"], "off")
 
     assert await pairings(client) == [
         (STAFF, "remote"),
@@ -103,6 +116,7 @@ async def test_saving_screening_rules_makes_one_search_per_searched_title_and_se
     assert groups[0]["searches"][0] == {
         "id": groups[0]["searches"][0]["id"],
         "location_word": "remote",
+        "frequency": "daily",  # its Target Title's
         "last_run_at": None,  # never run
         "last_run_status": None,
         "last_run_error": None,
@@ -167,21 +181,25 @@ async def test_searches_whose_title_or_word_is_gone_are_dropped_and_new_ones_mad
     assert not set(after.values()) & set(before.values())
 
 
-async def test_turning_search_off_drops_a_titles_searches_and_on_again_brings_them_back(
+async def test_turning_a_title_off_drops_its_searches_and_on_again_brings_them_back(
     client: httpx.AsyncClient,
 ) -> None:
     first = await saved(
         client, [title(STAFF), title(DATA)], [location(REMOTE_US, search_words=["remote"])]
     )
     before = await ids(client)
-    (staff, data), locations = as_saved(first)
+    _, data = first["target_titles"]
 
-    off = await saved(client, [staff, {**data, "search": False}], locations)
+    await set_frequency(client, data["id"], "off")
     assert await pairings(client) == [(STAFF, "remote")]
 
-    (staff, data), locations = as_saved(off)
-    await saved(client, [staff, {**data, "search": True}], locations)
+    await set_frequency(client, data["id"], "weekly")
     assert await ids(client) == before  # the same Searches, so what they found still points at them
+    staff_group, data_group = await screen(client)
+    assert [s["frequency"] for s in staff_group["searches"] + data_group["searches"]] == [
+        "daily",
+        "weekly",
+    ]
 
 
 async def test_a_search_spelt_differently_in_case_stays_the_same_search(
@@ -196,27 +214,50 @@ async def test_a_search_spelt_differently_in_case_stays_the_same_search(
     assert await ids(client) == {(STAFF, "remote"): search_id}
 
 
-# The ETL's endpoints
+# The ATSs searched
+
+
+async def save_key(client: httpx.AsyncClient, search_provider: str = "serper") -> None:
+    response = await client.put(
+        f"/api/settings/search-providers/{search_provider}/key", json={"api_key": "a-key"}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def due(client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """The Search Runs the ETL is handed as due, in order (Endpoint 4)."""
+    response = await client.get("/api/etl/searches", headers=ETL)
+    assert response.status_code == 200
+    runs: list[dict[str, Any]] = response.json()["search_runs"]
+    return runs
 
 
 async def search_hosts(client: httpx.AsyncClient) -> list[str]:
-    response = await client.get("/api/etl/searches", headers=ETL)
-    assert response.status_code == 200
-    hosts: list[str] = response.json()["search_hosts"]
+    """The search hosts of the Search Runs due, in order: those of the ATSs searched, once
+    there is a Search and a Search Provider to run it on."""
+    hosts: list[str] = []
+    for run in await due(client):
+        if run["host"] not in hosts:
+            hosts.append(run["host"])
     return hosts
 
 
 async def searched_atss(client: httpx.AsyncClient) -> list[dict[str, str]]:
-    """The ATSs Discovery searches, as the Searches screen shows them."""
+    """The ATSs Discovery searches, as the Searches screen shows them, by name and label."""
     response = await client.get("/api/searches/atss")
     assert response.status_code == 200
-    atss: list[dict[str, str]] = response.json()
-    return atss
+    return [{"name": ats["name"], "label": ats["label"]} for ats in response.json()]
+
+
+async def a_search_to_run(client: httpx.AsyncClient) -> None:
+    await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
+    await save_key(client)
 
 
 async def test_no_ats_is_searched_until_the_etl_reports_an_adapter(
     client: httpx.AsyncClient,
 ) -> None:
+    await a_search_to_run(client)
     assert await search_hosts(client) == []
     assert await searched_atss(client) == []
 
@@ -226,7 +267,10 @@ async def test_no_ats_is_searched_until_the_etl_reports_an_adapter(
     assert await searched_atss(client) == []
 
 
-async def test_only_the_supported_atss_are_searched(client: httpx.AsyncClient) -> None:
+async def test_only_the_supported_atss_are_searched_until_the_user_turns_on_another(
+    client: httpx.AsyncClient,
+) -> None:
+    await a_search_to_run(client)
     await report_adapters(client, "lever", "greenhouse")
 
     assert await search_hosts(client) == [
@@ -243,6 +287,7 @@ async def test_only_the_supported_atss_are_searched(client: httpx.AsyncClient) -
 async def test_an_ats_is_searched_from_the_report_of_its_adapter_and_not_after_one_without_it(
     client: httpx.AsyncClient,
 ) -> None:
+    await a_search_to_run(client)
     greenhouse = ["job-boards.greenhouse.io", "boards.greenhouse.io"]
     await report_adapters(client, "greenhouse")
     assert await search_hosts(client) == greenhouse
@@ -291,8 +336,8 @@ async def test_a_failure_of_a_search_the_rules_dropped_is_still_accepted(
 ) -> None:
     first = await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
     (search_id,) = (await ids(client)).values()
-    (staff,), locations = as_saved(first)
-    await saved(client, [{**staff, "search": False}], locations)
+    (staff,) = first["target_titles"]
+    await set_frequency(client, staff["id"], "off")
 
     response = await report_failure(client, search_id, "Timed out")
 

@@ -1,6 +1,7 @@
-"""`discovery`, DAG 1's second task: the ETL runs every active Search on every search host of the
-supported ATSs through the search providers the user has given a key for, and submits each
-run's raw results to the webapp, which files them into the Watchlist and Leads."""
+"""`discovery`, DAG 1's second task: the ETL runs the Search Runs the webapp says are due, each
+Search on one search host through one search provider, asking again until none is, and
+submits each run's raw results to the webapp, which files them into the Watchlist and
+Leads."""
 
 import asyncio
 import itertools
@@ -19,6 +20,7 @@ from pydantic import SecretStr
 
 from job_scout_etl import tasks
 from job_scout_etl.config import EtlSettings
+from job_scout_etl.webapp_api import WebappApi
 
 ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
 
@@ -40,8 +42,12 @@ async def searches_for(user: httpx2.AsyncClient, *words: str) -> dict[str, int]:
         },
     )
     assert response.status_code == 201, response.text
-    etl_view = await user.get("/api/etl/searches", headers=ETL)
-    return {search["location_word"]: search["id"] for search in etl_view.json()["searches"]}
+    screen = await user.get("/api/searches")
+    return {
+        search["location_word"]: search["id"]
+        for group in screen.json()
+        for search in group["searches"]
+    }
 
 
 async def support(user: httpx2.AsyncClient, *ats: str) -> None:
@@ -254,6 +260,70 @@ async def test_each_search_runs_on_every_supported_atss_hosts_and_its_results_ar
     assert discovered == tasks.Discovered(searches=1, failed=0)
 
 
+def asked_what_is_due(etl: Etl) -> int:
+    """How often the ETL asked the webapp what is due (Endpoint 4)."""
+    return sum(
+        1
+        for request in etl.webapp.requests
+        if request.method == "GET" and request.url.path == "/api/etl/searches"
+    )
+
+
+async def test_only_what_is_due_is_run_and_the_webapp_is_asked_again_until_nothing_is(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    webapp_settings: Settings,
+) -> None:
+    await support(user, "lever")
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key", brave="brave-key")
+
+    assert await discover(etl) == tasks.Discovered(searches=1, failed=0)
+    assert asked_what_is_due(etl) == 2  # what it ran, then that nothing more is due
+    assert (queries(serper.asked), queries(brave.asked)) == (
+        [query("remote", "jobs.lever.co")],
+        [query("remote", "jobs.lever.co")],
+    )
+
+    # The same day, nothing is due again
+    serper.asked.clear()
+    brave.asked.clear()
+    assert await discover(etl) == tasks.Discovered(searches=0, failed=0)
+    assert serper.asked == brave.asked == []
+
+    # Three days on, Lever is due again through Serper; Brave only weekly
+    with psycopg.connect(webapp_settings.database_url) as conn:
+        conn.execute("UPDATE search_runs SET ran_at = ran_at - interval '3 days'")
+    await discover(etl)
+    assert (queries(serper.asked), brave.asked) == ([query("remote", "jobs.lever.co")], [])
+
+
+async def test_a_run_the_webapp_still_says_is_due_is_not_run_again_the_same_run(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def lost(*_: object) -> None:
+        """A report the webapp never records."""
+
+    await support(user, "lever")
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key")
+    monkeypatch.setattr(WebappApi, "submit_search_results", lost)
+
+    with caplog.at_level(logging.WARNING):
+        discovered = await discover(etl)
+
+    assert discovered == tasks.Discovered(searches=1, failed=0)
+    assert queries(serper.asked) == [query("remote", "jobs.lever.co")]
+    assert asked_what_is_due(etl) == 2
+    assert "1 Search Runs are still due after this run" in caplog.text
+
+
 @pytest.mark.parametrize("reported", [True, False], ids=["none-shipped", "never-reported"])
 async def test_with_no_supported_ats_nothing_is_searched_and_no_run_is_recorded(
     etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave, reported: bool
@@ -271,11 +341,17 @@ async def test_with_no_supported_ats_nothing_is_searched_and_no_run_is_recorded(
 
 
 async def test_an_ats_is_first_searched_on_the_run_that_first_reports_its_adapter(
-    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, monkeypatch: pytest.MonkeyPatch
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    monkeypatch: pytest.MonkeyPatch,
+    webapp_settings: Settings,
 ) -> None:
     async def daily_run(*adapters: str) -> list[str]:
-        """The queries of a daily run of an ETL that ships these adapters."""
+        """The queries of a daily run of an ETL that ships these adapters, a week after the
+        last."""
         monkeypatch.setattr(tasks, "ADAPTERS", adapters)
+        a_week_passes(webapp_settings)
         serper.asked.clear()
         await tasks.report_adapters(etl.settings, transport=etl.transport)
         await discover(etl)
@@ -324,6 +400,13 @@ def submitted(etl: Etl, *, empty: bool = False) -> list[dict[str, Any]]:
 def reported_failed(etl: Etl) -> list[dict[str, Any]]:
     """The Search Runs the ETL reported failed to the webapp, in order."""
     return posted(etl, "/api/etl/searches/failures")
+
+
+def a_week_passes(settings: Settings) -> None:
+    """Every Search Run recorded so far ran a week earlier: whatever the frequencies, each is
+    due again."""
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE search_runs SET ran_at = ran_at - interval '7 days'")
 
 
 def recorded(settings: Settings) -> list[tuple[Any, ...]]:
@@ -691,12 +774,17 @@ async def test_a_key_left_in_the_environment_is_ignored(
 
 
 async def test_a_key_replaced_or_removed_in_settings_applies_from_the_next_run(
-    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, brave: FakeBrave
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    webapp_settings: Settings,
 ) -> None:
     await support(user, "greenhouse")
     await searches_for(user, "remote")
     await save_keys(user, serper="serper-key", brave="brave-key")
     await discover(etl)
+    a_week_passes(webapp_settings)
     await save_keys(user, serper="another-serper-key")
     await user.delete("/api/settings/search-providers/brave/key")
     serper.keys.clear()

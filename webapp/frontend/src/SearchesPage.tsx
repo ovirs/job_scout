@@ -7,6 +7,7 @@ import {
 import type { SearchGroupRead, SearchRead } from './api/types.gen'
 import { age } from './age'
 import { Badge } from './Badge'
+import { FREQUENCY_NAMES } from './FrequencyPicker'
 import { Loading } from './Waiting'
 
 /** The Searches Discovery runs, made from the Screening Rules, with the ATSs it runs them on,
@@ -16,6 +17,10 @@ export function SearchesPage() {
   const searchProviders = useQuery(listSearchProvidersOptions())
   const atss = useQuery(listSearchedAtssOptions())
   const noKey = searchProviders.data?.every((each) => each.key === null) ?? false
+  const allOff =
+    !noKey &&
+    (searchProviders.data?.every((each) => each.key === null || each.frequency === 'off') ??
+      false)
 
   return (
     <section>
@@ -23,18 +28,24 @@ export function SearchesPage() {
       <p>
         Discovery runs one Search for each Target Title you search for, paired with each search
         word of your Acceptable Locations, on every ATS it searches. They are made from your{' '}
-        <a href="#/screening-rules">Screening Rules</a>: change those to change them.
+        <a href="#/screening-rules">Screening Rules</a>: change those to change them. Each runs
+        as often as the least frequent of its Target Title, the ATS and the Search Provider.
       </p>
       {atss.isSuccess && atss.data.length > 0 && (
         <p>
-          ATSs searched: {atss.data.map((ats) => ats.label).join(', ')}. An ATS is searched once a
-          Pipeline supports it.
+          ATSs searched:{' '}
+          {atss.data
+            .map((ats) => `${ats.label} (${FREQUENCY_NAMES[ats.frequency].toLowerCase()})`)
+            .join(', ')}
+          . A supported ATS is searched every 3 days unless you change it in{' '}
+          <a href="#/settings">Settings</a>, where you can also turn on others for Leads.
         </p>
       )}
       {atss.isSuccess && atss.data.length === 0 && (
         <p role="alert">
-          Discovery makes no searches: no ATS is supported yet. An ATS is searched once a Pipeline
-          supports it.
+          Discovery makes no searches: no ATS is searched. A supported ATS is searched once a
+          Pipeline supports it, and others once you turn them on in{' '}
+          <a href="#/settings">Settings</a>.
         </p>
       )}
       {atss.isError && <p role="alert">Could not load the ATSs searched.</p>}
@@ -44,13 +55,19 @@ export function SearchesPage() {
           <a href="#/settings">Settings</a>.
         </p>
       )}
+      {allOff && (
+        <p role="alert">
+          Discovery makes no searches: every Search Provider with a key is off. Turn one on in{' '}
+          <a href="#/settings">Settings</a>.
+        </p>
+      )}
       {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
       {groups.isPending && <Loading />}
       {groups.isError && <p role="alert">Could not load the Searches.</p>}
       {groups.isSuccess && groups.data.length === 0 && (
         <p>
-          No Searches yet. Add a Target Title with "Search for this" on, and an Acceptable
-          Location with search words, to your Screening Rules.
+          No Searches yet. Add a Target Title searched for (not off), and an Acceptable Location
+          with search words, to your Screening Rules.
         </p>
       )}
       {groups.isSuccess &&

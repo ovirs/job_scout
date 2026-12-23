@@ -1,9 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import domain as discovery
 from job_scout.discovery import runs
-from job_scout.discovery.schemas import DiscoveryOptionsBody, SearchedAtsRead, SearchGroupRead
+from job_scout.discovery.schemas import AtsFrequencyRead, DiscoveryOptionsBody, SearchGroupRead
+from job_scout.frequencies import FrequencySave
 from job_scout.routing import Owner, Session
 from job_scout.searches import domain as searches
 
@@ -22,10 +23,38 @@ async def list_searches(session: Session, owner: Owner) -> list[SearchGroupRead]
 
 
 @router.get("/searches/atss")
-async def list_searched_atss(session: Session) -> list[SearchedAtsRead]:
-    """The ATSs Discovery runs the Searches on: the supported ones, those the ETL's latest
-    report has an adapter for. Empty while there is none, when Discovery makes no searches."""
-    return [SearchedAtsRead.of(ats) for ats in await ats_registry.searched(session)]
+async def list_searched_atss(session: Session, owner: Owner) -> list[AtsFrequencyRead]:
+    """The ATSs Discovery runs the Searches on, with how often: those whose frequency is not
+    off. Empty while there is none, when Discovery makes no searches."""
+    searched = await ats_registry.searched(session, owner_id=owner)
+    return [AtsFrequencyRead.of(each) for each in searched]
+
+
+@router.get("/settings/atss")
+async def list_ats_frequencies(session: Session, owner: Owner) -> list[AtsFrequencyRead]:
+    """Every known ATS, whether it is supported (a Pipeline pulls its boards), and how often
+    Discovery searches it: every 3 days for a supported one and never for another, unless
+    the owner set another. What Discovery finds on an ATS that is not supported are Leads."""
+    every = await ats_registry.frequencies(session, owner_id=owner)
+    return [AtsFrequencyRead.of(each) for each in every]
+
+
+@router.put("/settings/atss/{ats}/frequency")
+async def save_ats_frequency(
+    ats: str, body: FrequencySave, session: Session, owner: Owner
+) -> AtsFrequencyRead:
+    """Set how often Discovery searches the ATS, on every one of its search hosts, from its
+    next run; supported or not. For each Search on each ATS, the least frequent of the Target
+    Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404
+    for an ATS the registry does not know."""
+    try:
+        saved = await ats_registry.save_frequency(
+            session, owner_id=owner, ats=ats, frequency=body.frequency
+        )
+    except ats_registry.UnknownAts:
+        raise HTTPException(status_code=404, detail="No such ATS") from None
+    await session.commit()
+    return AtsFrequencyRead.of(saved)
 
 
 @router.get("/settings/discovery")

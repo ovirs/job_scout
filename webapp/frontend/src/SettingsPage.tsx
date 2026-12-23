@@ -10,6 +10,8 @@ import {
   getSetupQueryKey,
   listWaitsQueryKey,
   hideModelMutation,
+  listAtsFrequenciesOptions,
+  listAtsFrequenciesQueryKey,
   listDefaultsOptions,
   listDefaultsQueryKey,
   listModelsOptions,
@@ -23,14 +25,17 @@ import {
   refreshModelsMutation,
   removeProviderKeyMutation,
   removeSearchProviderKeyMutation,
+  saveAtsFrequencyMutation,
   saveDefaultsMutation,
   saveDiscoveryOptionsMutation,
   saveProviderKeyMutation,
+  saveSearchProviderFrequencyMutation,
   saveSearchProviderKeyMutation,
   saveShowSnapshotsMutation,
   unhideModelMutation,
 } from './api/@tanstack/react-query.gen'
 import type {
+  AtsFrequencyRead,
   CallStep,
   DefaultRead,
   DefaultsSave,
@@ -45,6 +50,7 @@ import type {
   TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
+import { FrequencyPicker } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
@@ -428,9 +434,11 @@ function SearchProvidersSection() {
       <h3>Search Providers</h3>
       <p>
         The companies whose web search Discovery runs your Searches on, with your API key for
-        each. Discovery uses every one that has a key: start with Serper, and add Brave to find
-        some companies Serper misses. A key is checked with one search, which counts as use on your
-        plan, before it is saved, and is never shown in full again.
+        each. Discovery uses every one that has a key and is not off: start with Serper, and add
+        Brave to find some companies Serper misses. Serper is searched through daily and Brave
+        weekly unless you choose otherwise; off pauses one and keeps its key. A key is checked with
+        one search, which counts as use on your plan, before it is saved, and is never shown in
+        full again.
       </p>
       {searchProviders.isPending && <Loading />}
       {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
@@ -439,6 +447,12 @@ function SearchProvidersSection() {
           {!searchProviders.data.some((each) => each.key) && (
             <p className="missing">No key is set, so Discovery makes no searches.</p>
           )}
+          {searchProviders.data.some((each) => each.key) &&
+            !searchProviders.data.some((each) => each.key && each.frequency !== 'off') && (
+              <p className="missing">
+                Every Search Provider with a key is off, so Discovery makes no searches.
+              </p>
+            )}
           <ul className="rows" aria-label="Search Providers">
             {searchProviders.data.map((each) => (
               <SearchProviderItem key={each.search_provider} searchProvider={each} />
@@ -456,6 +470,7 @@ function SearchProviderItem({ searchProvider }: { searchProvider: SearchProvider
     queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
   const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: keyChanged })
   const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: keyChanged })
+  const often = useMutation({ ...saveSearchProviderFrequencyMutation(), onSuccess: keyChanged })
   const path = { search_provider: searchProvider.search_provider }
 
   return (
@@ -465,6 +480,18 @@ function SearchProviderItem({ searchProvider }: { searchProvider: SearchProvider
       saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
       removeKey={() => remove.mutateAsync({ path })}
       removing="Discovery stops searching with it. With no key left, it makes no searches."
+      note={
+        <FrequencyPicker
+          label={`Search through ${searchProvider.name}`}
+          value={searchProvider.frequency}
+          onChange={(frequency) => often.mutate({ path, body: { frequency } })}
+          saving={often.isPending}
+          saved={often.isSuccess}
+          failed={
+            often.isError ? (refusal(often.error) ?? 'Could not save how often. Try again.') : null
+          }
+        />
+      }
     />
   )
 }
@@ -483,7 +510,63 @@ function DiscoverySection() {
       {options.isPending && <Loading />}
       {options.isError && <p role="alert">Could not load the Discovery settings.</p>}
       {options.data && <CompanyLimitForm saved={options.data.limit_companies_per_run} />}
+      <AtsFrequencies />
     </>
+  )
+}
+
+/** How often Discovery searches each known ATS, saved as soon as it is changed. */
+function AtsFrequencies() {
+  const atss = useQuery(listAtsFrequenciesOptions())
+
+  return (
+    <section aria-label="ATSs searched">
+      <h4>ATSs searched</h4>
+      <p className="hint">
+        Each Search runs on each ATS as often as the least frequent of its Target Title (set in the
+        Screening Rules), the ATS and the Search Provider, and never when any of them is off. A
+        Search that never ran is run on the next daily run. An ATS a Pipeline supports is searched
+        every 3 days unless you choose otherwise, and the companies found there join your
+        Watchlist; any other is off until you turn it on, weekly say, and what is found there
+        becomes Leads.
+      </p>
+      {atss.isPending && <Loading />}
+      {atss.isError && <p role="alert">Could not load the ATSs.</p>}
+      {atss.data && (
+        <ul className="rows">
+          {atss.data.map((each) => (
+            <AtsFrequencyItem key={each.name} ats={each} />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function AtsFrequencyItem({ ats }: { ats: AtsFrequencyRead }) {
+  const queryClient = useQueryClient()
+  const save = useMutation({
+    ...saveAtsFrequencyMutation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: listAtsFrequenciesQueryKey() }),
+  })
+
+  return (
+    <li aria-label={ats.label}>
+      <strong>{ats.label}</strong>{' '}
+      <span className="badges">
+        {ats.supported ? <Badge tone="good">Supported</Badge> : <Badge>Leads only</Badge>}
+      </span>
+      <FrequencyPicker
+        label={`Search ${ats.label}`}
+        value={ats.frequency}
+        onChange={(frequency) => save.mutate({ path: { ats: ats.name }, body: { frequency } })}
+        saving={save.isPending}
+        saved={save.isSuccess}
+        failed={
+          save.isError ? (refusal(save.error) ?? 'Could not save how often. Try again.') : null
+        }
+      />
+    </li>
   )
 }
 

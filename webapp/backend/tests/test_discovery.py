@@ -8,7 +8,7 @@ import httpx
 import psycopg
 import pytest
 from test_etl_api import ETL, etl_watchlist, report_adapters
-from test_screening_rules import REMOTE_US, STAFF, as_saved, location, saved, title
+from test_screening_rules import REMOTE_US, STAFF, location, saved, set_frequency, title
 from test_searches import ids, report_failure, screen, search_run
 from test_watchlist import WAVE_1, watched, watchlist
 
@@ -543,8 +543,8 @@ async def test_results_of_a_search_the_rules_dropped_are_still_filed(
 ) -> None:
     first = await saved(api, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
     (search_id,) = (await ids(api)).values()
-    (staff,), locations = as_saved(first)
-    await saved(api, [{**staff, "search": False}], locations)
+    (staff,) = first["target_titles"]
+    await set_frequency(api, staff["id"], "off")
 
     summary = await filed(api, search_id, result("https://jobs.lever.co/initech"))
 

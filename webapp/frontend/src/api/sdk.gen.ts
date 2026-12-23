@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlSearchesData, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDiscoveryOptionsData, GetDiscoveryOptionsResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetLlmUsageData, GetLlmUsageResponses, GetScreeningData, GetScreeningResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListLeadsData, ListLeadsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchedAtssData, ListSearchedAtssResponses, ListSearchesData, ListSearchesResponses, ListSearchProvidersData, ListSearchProvidersResponses, ListWaitsData, ListWaitsResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RemoveSearchProviderKeyData, RemoveSearchProviderKeyErrors, RemoveSearchProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportPullOutcomeData, ReportPullOutcomeErrors, ReportPullOutcomeResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDiscoveryOptionsData, SaveDiscoveryOptionsErrors, SaveDiscoveryOptionsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveSearchProviderKeyData, SaveSearchProviderKeyErrors, SaveSearchProviderKeyResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitBoardSnapshotData, SubmitBoardSnapshotResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, SubmitSearchResultsData, SubmitSearchResultsErrors, SubmitSearchResultsResponses, TryWaitAgainData, TryWaitAgainErrors, TryWaitAgainResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
+import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EtlSearchesData, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDiscoveryOptionsData, GetDiscoveryOptionsResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetLlmUsageData, GetLlmUsageResponses, GetScreeningData, GetScreeningResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListAtsFrequenciesData, ListAtsFrequenciesResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListLeadsData, ListLeadsResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchedAtssData, ListSearchedAtssResponses, ListSearchesData, ListSearchesResponses, ListSearchProvidersData, ListSearchProvidersResponses, ListWaitsData, ListWaitsResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RemoveSearchProviderKeyData, RemoveSearchProviderKeyErrors, RemoveSearchProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportPullOutcomeData, ReportPullOutcomeErrors, ReportPullOutcomeResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveAtsFrequencyData, SaveAtsFrequencyErrors, SaveAtsFrequencyResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDiscoveryOptionsData, SaveDiscoveryOptionsErrors, SaveDiscoveryOptionsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyErrors, SaveSearchProviderFrequencyResponses, SaveSearchProviderKeyData, SaveSearchProviderKeyErrors, SaveSearchProviderKeyResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyErrors, SaveTargetTitleFrequencyResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitBoardSnapshotData, SubmitBoardSnapshotResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, SubmitSearchResultsData, SubmitSearchResultsErrors, SubmitSearchResultsResponses, TryWaitAgainData, TryWaitAgainErrors, TryWaitAgainResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -435,6 +435,24 @@ export const saveScreeningRules = <ThrowOnError extends boolean = false>(options
 });
 
 /**
+ * Save Target Title Frequency
+ *
+ * Set how often Discovery searches for a Target Title of the current Screening Rules,
+ * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
+ * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
+ * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
+ * wins, and off always wins. 404 for a title not in the current rules.
+ */
+export const saveTargetTitleFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveTargetTitleFrequencyData, ThrowOnError>): RequestResult<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError>({
+    url: '/api/screening-rules/target-titles/{target_title_id}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Get Screening Rules Version
  */
 export const getScreeningRulesVersion = <ThrowOnError extends boolean = false>(options: Options<GetScreeningRulesVersionData, ThrowOnError>): RequestResult<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError> => (options.client ?? client).get<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError>({ url: '/api/screening-rules/versions/{version_id}', ...options });
@@ -614,10 +632,27 @@ export const tryWaitAgain = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * List Search Providers
  *
- * Every Search Provider, and the owner's key for it, masked. Discovery runs on the ones
- * that have a key; with none, it makes no search.
+ * Every Search Provider, the owner's key for it, masked, and how often Discovery
+ * searches through it (Serper daily and Brave weekly unless the owner set another). Discovery
+ * runs on the ones that have a key and are not off; with none, it makes no search.
  */
 export const listSearchProviders = <ThrowOnError extends boolean = false>(options?: Options<ListSearchProvidersData, ThrowOnError>): RequestResult<ListSearchProvidersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSearchProvidersResponses, unknown, ThrowOnError>({ url: '/api/settings/search-providers', ...options });
+
+/**
+ * Save Search Provider Frequency
+ *
+ * Set how often Discovery searches through the Search Provider, from its next run: off
+ * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
+ * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins.
+ */
+export const saveSearchProviderFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveSearchProviderFrequencyData, ThrowOnError>): RequestResult<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError>({
+    url: '/api/settings/search-providers/{search_provider}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Remove Search Provider Key
@@ -699,10 +734,36 @@ export const listSearches = <ThrowOnError extends boolean = false>(options?: Opt
 /**
  * List Searched Atss
  *
- * The ATSs Discovery runs the Searches on: the supported ones, those the ETL's latest
- * report has an adapter for. Empty while there is none, when Discovery makes no searches.
+ * The ATSs Discovery runs the Searches on, with how often: those whose frequency is not
+ * off. Empty while there is none, when Discovery makes no searches.
  */
 export const listSearchedAtss = <ThrowOnError extends boolean = false>(options?: Options<ListSearchedAtssData, ThrowOnError>): RequestResult<ListSearchedAtssResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSearchedAtssResponses, unknown, ThrowOnError>({ url: '/api/searches/atss', ...options });
+
+/**
+ * List Ats Frequencies
+ *
+ * Every known ATS, whether it is supported (a Pipeline pulls its boards), and how often
+ * Discovery searches it: every 3 days for a supported one and never for another, unless
+ * the owner set another. What Discovery finds on an ATS that is not supported are Leads.
+ */
+export const listAtsFrequencies = <ThrowOnError extends boolean = false>(options?: Options<ListAtsFrequenciesData, ThrowOnError>): RequestResult<ListAtsFrequenciesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAtsFrequenciesResponses, unknown, ThrowOnError>({ url: '/api/settings/atss', ...options });
+
+/**
+ * Save Ats Frequency
+ *
+ * Set how often Discovery searches the ATS, on every one of its search hosts, from its
+ * next run; supported or not. For each Search on each ATS, the least frequent of the Target
+ * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404
+ * for an ATS the registry does not know.
+ */
+export const saveAtsFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveAtsFrequencyData, ThrowOnError>): RequestResult<SaveAtsFrequencyResponses, SaveAtsFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveAtsFrequencyResponses, SaveAtsFrequencyErrors, ThrowOnError>({
+    url: '/api/settings/atss/{ats}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get Discovery Options
@@ -809,10 +870,13 @@ export const reportPullOutcome = <ThrowOnError extends boolean = false>(options:
 /**
  * Etl Searches
  *
- * Endpoint 4: the Search Providers that have a key, with the key in full; the active
- * Searches; and the search hosts of the supported ATSs, none while no ATS is supported.
- * Discovery runs each Search on each host through each of those Search Providers, and no
- * other.
+ * Endpoint 4: the Search Providers in use (those with a key, not off), with the key in
+ * full, and the Search Runs that are due, in order: each active Search, on each search host
+ * of an ATS whose frequency is not off, through each Search Provider in use, once the least
+ * frequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed
+ * since its last success, counted in UTC days. One that never ran is due; one that failed is
+ * not handed out again the same UTC day. The ETL runs them, reports each, and asks again
+ * until none is due.
  */
 export const etlSearches = <ThrowOnError extends boolean = false>(options?: Options<EtlSearchesData, ThrowOnError>): RequestResult<EtlSearchesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<EtlSearchesResponses, unknown, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

@@ -1,14 +1,15 @@
-"""Discovery: run every active Search on every search host the webapp names, those of the
-supported ATSs, through each search provider the user has given a key for, and hand the raw
-results to the webapp, which decides what each URL means (ADR 0001). The ETL keeps nothing it
-finds.
+"""Discovery: ask the webapp which Search Runs are due, run them, report each, and ask again
+until none is (ADR 0001). The webapp decides what is due, from each Target Title's, ATS's and
+search provider's frequency and the runs it recorded, and what each URL found means. The ETL
+keeps nothing it finds.
 
-Each Search on each host through each provider is a Search Run: one query, its results
-submitted in ranking order (Endpoint 5) under an id made here, with the number of requests the
-provider answered. A run whose query fails is reported failed (Endpoint 6) first, and what it
-found, if anything, is then submitted under the same id. It never stops the Search's other
-runs, nor the other Searches. With no search provider to run on, or no supported ATS to search,
-nothing is searched or reported: the webapp says so itself.
+A Search Run is one Search on one search host through one search provider: one query, its
+results submitted in ranking order (Endpoint 5) under an id made here, with the number of
+requests the provider answered. A run whose query fails is reported failed (Endpoint 6) first,
+and what it found, if anything, is then submitted under the same id. It never stops the other
+runs. A run is never run twice in one Discovery run, so a report the webapp did not record
+cannot keep it asking for ever. With no search provider in use, or nothing due, nothing is
+searched or reported: the webapp says why itself.
 
 What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
 that one odd result fails nothing: a title is submitted without them, and a result whose link
@@ -17,72 +18,102 @@ holds one is left out and logged, since a changed link may lead elsewhere.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from job_scout_etl import unstorable
 from job_scout_etl.retries import Answered
-from job_scout_etl.search_providers import SearchFailed, SearchProvider, SearchResult
-from job_scout_etl.webapp_api import Search, Searches, SearchRun, WebappApi
+from job_scout_etl.search_providers import (
+    SearchFailed,
+    SearchProvider,
+    SearchProviderKey,
+    SearchResult,
+)
+from job_scout_etl.webapp_api import DueRun, SearchRun, WebappApi
 
 log = logging.getLogger(__name__)
+
+# Connects to the search providers the keys are for, in their order
+type Connect = Callable[
+    [Sequence[SearchProviderKey]], AbstractAsyncContextManager[Sequence[SearchProvider]]
+]
 
 
 @dataclass(frozen=True)
 class Discovered:
     """What a Discovery run did."""
 
-    searches: int  # Searches run
+    searches: int  # Searches run, on any host through any provider
     failed: int  # of those, the ones with a run reported failed
 
 
-async def run(webapp: WebappApi, plan: Searches, providers: Sequence[SearchProvider]) -> Discovered:
-    """Run every Search of `plan` on every one of its hosts through each of `providers`,
-    submitting each run's results to the webapp and reporting each failed run."""
-    if not providers:
-        log.info("Searched nothing: no Search Provider has a key in the webapp's Settings")
-        return Discovered(searches=0, failed=0)
-    if not plan.search_hosts:
-        log.info("Searched nothing: no ATS is supported yet")
-        return Discovered(searches=0, failed=0)
-    failed = 0
-    for search in plan.searches:
-        succeeded = [
-            await _run_on(webapp, provider, search, host)
-            for provider in providers
-            for host in plan.search_hosts
-        ]
-        if not all(succeeded):
-            failed += 1
-    log.info("Ran %d Searches, %d failed", len(plan.searches), failed)
-    return Discovered(searches=len(plan.searches), failed=failed)
+async def run(webapp: WebappApi, connect: Connect) -> Discovered:
+    """Run the Search Runs the webapp says are due, through the providers `connect` makes for
+    their keys, submitting each run's results and reporting each failed run, then ask again,
+    until nothing new is due."""
+    ran: set[tuple[int, str, str]] = set()
+    searched: set[int] = set()
+    failed: set[int] = set()
+    while True:
+        due = await webapp.due()
+        todo = [each for each in due.search_runs if each.combination not in ran]
+        if not todo:
+            _log_end(due.search_runs, ran, in_use=bool(due.search_providers))
+            break
+        async with connect(due.search_providers) as providers:
+            by_name = {provider.name: provider for provider in providers}
+            for each in todo:
+                ran.add(each.combination)
+                provider = by_name.get(each.provider)
+                if provider is None:  # the webapp names one it hands no key for
+                    log.warning(
+                        "No key for %s, so Search %d was not run", each.provider, each.search_id
+                    )
+                    continue
+                searched.add(each.search_id)
+                if not await _run_on(webapp, provider, each):
+                    failed.add(each.search_id)
+    log.info("Ran %d Searches, %d failed", len(searched), len(failed))
+    return Discovered(searches=len(searched), failed=len(failed))
 
 
-async def _run_on(webapp: WebappApi, provider: SearchProvider, search: Search, host: str) -> bool:
-    """Run the Search on the host through the provider and report the run, each URL it found
+def _log_end(due: Sequence[DueRun], ran: set[tuple[int, str, str]], *, in_use: bool) -> None:
+    if due:
+        log.warning("%d Search Runs are still due after this run, and were not run again", len(due))
+    elif ran:
+        return
+    elif not in_use:
+        log.info("Searched nothing: no Search Provider is in use in the webapp's Settings")
+    else:
+        log.info("Searched nothing: no Search Run is due")
+
+
+async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> bool:
+    """Run the Search on its host through the provider and report the run, each URL it found
     once, in ranking order. Whether it went well."""
     answered = Answered()
     results: Sequence[SearchResult]
     error: str | None = None
     try:
-        results = await provider.search([search.target_title, search.location_word], host, answered)
+        results = await provider.search([due.target_title, due.location_word], due.host, answered)
     except SearchFailed as failure:
         results, error = failure.found, str(failure)
     found: dict[str, SearchResult] = {}
-    for result in _storable(results, provider.name, host):
+    for result in _storable(results, provider.name, due.host):
         url = result.url.strip()
         if url and url not in found:
             found[url] = SearchResult(url=url, title=result.title)
     run = SearchRun(
         run_id=str(uuid.uuid4()),
-        search_id=search.id,
-        host=host,
+        search_id=due.search_id,
+        host=due.host,
         provider=provider.name,
-        kind="full",
+        kind=due.kind,
         requests=answered.count,
     )
     if error is not None:
-        log.warning("Search %d failed on %s: %s", search.id, host, error)
+        log.warning("Search %d failed on %s: %s", due.search_id, due.host, error)
         await webapp.report_search_failure(run, error)
     if error is None or found:
         await webapp.submit_search_results(run, list(found.values()))

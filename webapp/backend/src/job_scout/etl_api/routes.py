@@ -13,14 +13,13 @@ from pydantic import ValidationError
 from job_scout import queue
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import domain as discovery
+from job_scout.discovery import due
 from job_scout.etl_api import domain as etl_api
 from job_scout.etl_api import request_body
 from job_scout.etl_api.schemas import (
     AdapterReport,
     BoardSnapshot,
-    EtlSearch,
     EtlSearches,
-    EtlSearchProvider,
     EtlWatchlistEntry,
     PullOutcome,
     SearchFailure,
@@ -30,7 +29,6 @@ from job_scout.etl_api.schemas import (
     SupportedAts,
 )
 from job_scout.routing import Owner, Session, TaskQueue
-from job_scout.search_providers import domain as search_providers
 from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
 from job_scout.watchlist import pulls
@@ -162,18 +160,14 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
 
 @router.get("/searches")
 async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
-    """Endpoint 4: the Search Providers that have a key, with the key in full; the active
-    Searches; and the search hosts of the supported ATSs, none while no ATS is supported.
-    Discovery runs each Search on each host through each of those Search Providers, and no
-    other."""
-    keys = await search_providers.keys(session, owner_id=owner)
-    active = await searches.active(session, owner_id=owner)
-    searched = await ats_registry.searched(session)
-    return EtlSearches(
-        search_providers=[EtlSearchProvider.of(key) for key in keys.values()],
-        searches=[EtlSearch.of(search) for search in active],
-        search_hosts=[host for ats in searched for host in ats.search_hosts],
-    )
+    """Endpoint 4: the Search Providers in use (those with a key, not off), with the key in
+    full, and the Search Runs that are due, in order: each active Search, on each search host
+    of an ATS whose frequency is not off, through each Search Provider in use, once the least
+    frequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed
+    since its last success, counted in UTC days. One that never ran is due; one that failed is
+    not handed out again the same UTC day. The ETL runs them, reports each, and asks again
+    until none is due."""
+    return EtlSearches.of(await due.due(session, owner_id=owner))
 
 
 @router.post("/searches/results")

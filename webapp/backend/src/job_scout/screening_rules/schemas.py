@@ -5,6 +5,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from job_scout.fields import NonBlank
+from job_scout.frequencies import Frequency
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
 from job_scout.screening_rules import domain as screening_rules
@@ -34,7 +35,6 @@ class TargetTitleSave(BaseModel):
     # An existing Target Title's id, to keep it; left out for a new one
     id: int | None = None
     title: NonBlank = Field(examples=["Staff Software Engineer"])
-    search: bool = True  # whether Discovery searches for it
     focuses: list[FocusSave] = []
 
 
@@ -73,7 +73,6 @@ class ScreeningRulesSave(BaseModel):
             screening_rules.TitleToSave(
                 id=entry.id,
                 title=entry.title,
-                search=entry.search,
                 focuses=[
                     screening_rules.Focus(centres_on=focus.centres_on, is_not=focus.is_not)
                     for focus in entry.focuses
@@ -107,15 +106,17 @@ class FocusRead(BaseModel):
 class TargetTitleRead(BaseModel):
     id: int  # stable across versions
     title: str
-    search: bool
+    # How often Discovery searches for it now: set apart from the versions, and daily for a
+    # new title
+    frequency: Frequency
     focuses: list[FocusRead]
 
     @classmethod
-    def of(cls, entry: ScreeningRulesTitle) -> "TargetTitleRead":
+    def of(cls, entry: ScreeningRulesTitle, frequency: Frequency) -> "TargetTitleRead":
         return cls(
             id=entry.target_title_id,
             title=entry.title,
-            search=entry.search,
+            frequency=frequency,
             focuses=[
                 FocusRead(centres_on=focus.centres_on, is_not=focus.is_not)
                 for focus in entry.focuses
@@ -168,7 +169,10 @@ class ScreeningRulesRead(BaseModel):
             id=version.id,
             number=version.number,
             created_at=version.created_at,
-            target_titles=[TargetTitleRead.of(entry) for entry in version.target_titles],
+            target_titles=[
+                TargetTitleRead.of(entry, rules.frequencies[entry.target_title_id])
+                for entry in version.target_titles
+            ],
             acceptable_locations=[
                 AcceptableLocationRead.of(entry, rules.runs.get(entry.acceptable_location_id))
                 for entry in version.acceptable_locations

@@ -5,14 +5,17 @@ import {
   getCurrentScreeningRulesQueryKey,
   getScreeningQueryKey,
   saveScreeningRulesMutation,
+  saveTargetTitleFrequencyMutation,
   writeSearchWordsAgainMutation,
 } from './api/@tanstack/react-query.gen'
 import type {
   AcceptableLocationRead,
   ScreeningRulesRead,
   ScreeningRulesSave,
+  TargetTitleRead,
 } from './api/types.gen'
 import { age } from './age'
+import { FrequencyPicker } from './FrequencyPicker'
 import { refusal } from './refusal'
 import { Loading, Working } from './Waiting'
 
@@ -22,7 +25,6 @@ type TitleDraft = {
   key: string
   id: number | null
   title: string
-  search: boolean
   focuses: FocusDraft[]
 }
 
@@ -48,7 +50,6 @@ function draftOf(rules: ScreeningRulesRead | null): Draft {
       key: `title-${entry.id}`,
       id: entry.id,
       title: entry.title,
-      search: entry.search,
       focuses: entry.focuses.map((focus) => ({
         centres_on: focus.centres_on,
         is_not: focus.is_not ?? '',
@@ -68,7 +69,6 @@ function toSave(draft: Draft): ScreeningRulesSave {
     target_titles: draft.titles.map((entry) => ({
       id: entry.id,
       title: entry.title,
-      search: entry.search,
       focuses: entry.focuses.map((focus) => ({
         centres_on: focus.centres_on,
         is_not: focus.is_not.trim() === '' ? null : focus.is_not,
@@ -142,7 +142,7 @@ export function ScreeningRulesPage() {
         <p>No Screening Rules yet.</p>
       )}
       <form onSubmit={submit}>
-        <TargetTitlesSection draft={shown} edit={edit} />
+        <TargetTitlesSection draft={shown} rules={rules} edit={edit} />
         <LocationsSection draft={shown} saved={saved} edit={edit} />
         <div className="actions">
           <button
@@ -179,7 +179,8 @@ function ScreeningRulesHeading({ loading = false }: { loading?: boolean }) {
       <h2>Screening Rules</h2>
       <p>
         What you want, stated once: Discovery searches for it, and Screening checks every pulled Job
-        Posting against it before it is evaluated. Every save is a new version.
+        Posting against it before it is evaluated. Every save is a new version. How often each
+        Target Title is searched for is saved as soon as you change it, and is no new version.
       </p>
       {loading && <Loading />}
     </>
@@ -188,7 +189,16 @@ function ScreeningRulesHeading({ loading = false }: { loading?: boolean }) {
 
 type Edit = (change: (draft: Draft) => Draft) => void
 
-function TargetTitlesSection({ draft, edit }: { draft: Draft; edit: Edit }) {
+function TargetTitlesSection({
+  draft,
+  rules,
+  edit,
+}: {
+  draft: Draft
+  rules: ScreeningRulesRead | null
+  edit: Edit
+}) {
+  const saved = new Map(rules?.target_titles.map((entry) => [entry.id, entry]))
   const change = (key: string, update: (entry: TitleDraft) => TitleDraft) =>
     edit((d) => ({
       ...d,
@@ -219,16 +229,7 @@ function TargetTitlesSection({ draft, edit }: { draft: Draft; edit: Edit }) {
                   }
                 />
               </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={entry.search}
-                  onChange={(event) =>
-                    change(entry.key, (e) => ({ ...e, search: event.target.checked }))
-                  }
-                />
-                Search for this
-              </label>
+              <TitleFrequency saved={entry.id === null ? undefined : saved.get(entry.id)} />
               {entry.focuses.map((focus, index) => (
                 <fieldset key={index} className="panel" aria-label={`Focus ${index + 1}`}>
                   <label>
@@ -310,7 +311,7 @@ function TargetTitlesSection({ draft, edit }: { draft: Draft; edit: Edit }) {
               ...d,
               titles: [
                 ...d.titles,
-                { key: newKey(), id: null, title: '', search: true, focuses: [] },
+                { key: newKey(), id: null, title: '', focuses: [] },
               ],
             }))
           }
@@ -319,6 +320,33 @@ function TargetTitlesSection({ draft, edit }: { draft: Draft; edit: Edit }) {
         </button>
       </div>
     </section>
+  )
+}
+
+/** How often Discovery searches for a saved Target Title, saved as soon as it is changed: no new
+ * version, and nothing is screened again. A new title is searched for daily once saved. */
+function TitleFrequency({ saved }: { saved: TargetTitleRead | undefined }) {
+  const queryClient = useQueryClient()
+  const save = useMutation({
+    ...saveTargetTitleFrequencyMutation(),
+    onSuccess: (rules) => queryClient.setQueryData(getCurrentScreeningRulesQueryKey(), rules),
+  })
+  if (saved === undefined) {
+    return <p className="hint">Searched for daily once saved; you can change that then.</p>
+  }
+  return (
+    <FrequencyPicker
+      label="Search for this"
+      value={saved.frequency}
+      onChange={(frequency) =>
+        save.mutate({ path: { target_title_id: saved.id }, body: { frequency } })
+      }
+      saving={save.isPending}
+      saved={save.isSuccess}
+      failed={
+        save.isError ? (refusal(save.error) ?? 'Could not save how often. Try again.') : null
+      }
+    />
   )
 }
 

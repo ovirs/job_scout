@@ -12,6 +12,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from job_scout.db import Base
+from job_scout.frequencies import Frequency
 from job_scout.llm_runs.models import LlmRun, RunStatus, failure_complete
 
 
@@ -19,7 +20,9 @@ class TargetTitle(Base):
     """A Target Title's identity, stable across versions of the Screening Rules.
 
     Its wording lives in the versions, so editing it keeps its id. Removing it only stamps
-    `deleted_at` and leaves it out of the next version.
+    `deleted_at` and leaves it out of the next version. How often Discovery searches for it
+    is kept here, not in the versions: changing it is no new version, and Screening does not
+    read it.
     """
 
     __tablename__ = "target_titles"
@@ -28,6 +31,7 @@ class TargetTitle(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     deleted_at: Mapped[datetime | None]
+    frequency: Mapped[Frequency] = mapped_column(String, default="daily", server_default="daily")
 
 
 class AcceptableLocation(Base):
@@ -44,7 +48,7 @@ class AcceptableLocation(Base):
 
 class ScreeningRulesVersion(Base):
     """One version of the user's Screening Rules, versioned as one set: Target Titles with
-    their Focuses and search switches, and Acceptable Locations with their search words.
+    their Focuses, and Acceptable Locations with their search words.
 
     Every save adds a version, and so do search words the LLM writes; a version is never
     changed afterwards. The current set is the one with the highest number.
@@ -77,7 +81,6 @@ class ScreeningRulesTitle(Base):
     target_title_id: Mapped[int] = mapped_column(ForeignKey("target_titles.id"), primary_key=True)
     position: Mapped[int]  # its place in the user's order, from 0
     title: Mapped[str]
-    search: Mapped[bool]  # whether Discovery searches for it
     focuses: Mapped[list["ScreeningRulesFocus"]] = relationship(
         order_by="ScreeningRulesFocus.position", lazy="selectin"
     )

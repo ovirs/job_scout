@@ -1,6 +1,6 @@
-"""Screening Rules: the Target Titles (each with its Focuses and "search for this" switch)
-and Acceptable Locations (each with its search words) the user wants, written once for
-Screening and Discovery alike.
+"""Screening Rules: the Target Titles (each with its Focuses, and how often Discovery
+searches for it) and Acceptable Locations (each with its search words) the user wants,
+written once for Screening and Discovery alike.
 
 They are a User Input, versioned as one set: every save adds a new immutable version
 holding the whole set, so a Screening Score can name the version that produced it. Target
@@ -14,7 +14,9 @@ removed, or the user gave it words. If it fails, the user can type the words in,
 it again.
 
 Every new version, saved or holding new search words, makes the Searches: each Target
-Title searched for, paired with each search word (see `searches`).
+Title searched for, paired with each search word (see `searches`). How often a title is
+searched for is kept with the title, outside the versions: changing it makes the Searches
+again, and adds no version, so nothing is screened again. A new title is searched for daily.
 """
 
 import uuid
@@ -27,6 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout.frequencies import Frequency
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.domain import Refusal
 from job_scout.screening_rules.models import (
@@ -50,6 +53,10 @@ class NoSuchLocation(Exception):
     """No Acceptable Location by that id is in the current Screening Rules."""
 
 
+class NoSuchTitle(Exception):
+    """No Target Title by that id is in the current Screening Rules."""
+
+
 class HasSearchWords(Exception):
     """The Acceptable Location has its search words already: the user edits them instead."""
 
@@ -66,7 +73,6 @@ class TitleToSave:
 
     id: int | None
     title: str
-    search: bool
     focuses: Sequence[Focus]
 
 
@@ -83,11 +89,12 @@ class LocationToSave:
 
 @dataclass(frozen=True)
 class ScreeningRules:
-    """A version of the Screening Rules, and the latest run writing each of its locations'
-    search words, if one ever did."""
+    """A version of the Screening Rules, the latest run writing each of its locations'
+    search words, if one ever did, and how often each of its titles is searched for now."""
 
     version: ScreeningRulesVersion
     runs: dict[int, LocationSearchWordsRun]  # by Acceptable Location id
+    frequencies: dict[int, Frequency]  # by Target Title id
 
 
 @dataclass(frozen=True)
@@ -164,7 +171,7 @@ async def save(
         owner_id=owner_id,
         number=1 if current is None else current.number + 1,
         target_titles=[
-            _title_entry(target_title_id, position, given.title, given.search, given.focuses)
+            _title_entry(target_title_id, position, given.title, given.focuses)
             for position, (target_title_id, given) in enumerate(zip(title_ids, titles, strict=True))
         ],
         acceptable_locations=location_entries,
@@ -230,7 +237,11 @@ async def version(
 
 async def with_runs(session: AsyncSession, version: ScreeningRulesVersion) -> ScreeningRules:
     location_ids = [entry.acceptable_location_id for entry in version.acceptable_locations]
-    return ScreeningRules(version=version, runs=await latest_runs(session, location_ids))
+    return ScreeningRules(
+        version=version,
+        runs=await latest_runs(session, location_ids),
+        frequencies=await frequencies(session, version),
+    )
 
 
 async def latest_runs(
@@ -287,7 +298,6 @@ async def store_search_words(
                     entry.target_title_id,
                     entry.position,
                     entry.title,
-                    entry.search,
                     [Focus(focus.centres_on, focus.is_not) for focus in entry.focuses],
                 )
                 for entry in current.target_titles
@@ -308,29 +318,67 @@ async def store_search_words(
     return None
 
 
+async def frequencies(
+    session: AsyncSession, version: ScreeningRulesVersion
+) -> dict[int, Frequency]:
+    """How often Discovery searches for each Target Title of the version, by its id: as it
+    is set now, since frequencies are not versioned."""
+    ids = [title.target_title_id for title in version.target_titles]
+    if not ids:
+        return {}
+    found = await session.execute(
+        select(TargetTitle.id, TargetTitle.frequency).where(TargetTitle.id.in_(ids))
+    )
+    return {target_title_id: frequency for target_title_id, frequency in found}
+
+
+async def set_frequency(
+    session: AsyncSession, *, owner_id: uuid.UUID, target_title_id: int, frequency: Frequency
+) -> ScreeningRulesVersion:
+    """Set how often Discovery searches for a Target Title of the current Screening Rules,
+    and make the Searches again: no new version, so nothing is screened again. Returns the
+    current version; the caller commits. Raises `NoSuchTitle`, changing nothing."""
+    await _lock(session, owner_id)
+    current = await current_version(session, owner_id=owner_id)
+    if current is None or all(
+        title.target_title_id != target_title_id for title in current.target_titles
+    ):
+        raise NoSuchTitle
+    (await session.get_one(TargetTitle, target_title_id)).frequency = frequency
+    await session.flush()
+    await _sync_searches(session, current)
+    return current
+
+
 async def _add_version(session: AsyncSession, version: ScreeningRulesVersion) -> None:
     """Add a new version, and make the Searches it makes."""
     session.add(version)
-    await searches.sync(session, owner_id=version.owner_id, pairings=_pairings(version))
+    await _sync_searches(session, version)
 
 
-def _pairings(version: ScreeningRulesVersion) -> Iterator[tuple[str, str]]:
-    """Each Target Title searched for, paired with each search word, in the rules' order."""
+async def _sync_searches(session: AsyncSession, version: ScreeningRulesVersion) -> None:
+    every = await frequencies(session, version)
+    await searches.sync(session, owner_id=version.owner_id, pairings=_pairings(version, every))
+
+
+def _pairings(
+    version: ScreeningRulesVersion, every: dict[int, Frequency]
+) -> Iterator[tuple[str, str, Frequency]]:
+    """Each Target Title, paired with each search word, in the rules' order, with how often
+    the title is searched for."""
     for title in version.target_titles:
-        if title.search:
-            for location in version.acceptable_locations:
-                for word in location.search_words or []:
-                    yield title.title, word
+        for location in version.acceptable_locations:
+            for word in location.search_words or []:
+                yield title.title, word, every[title.target_title_id]
 
 
 def _title_entry(
-    target_title_id: int, position: int, title: str, search: bool, focuses: Iterable[Focus]
+    target_title_id: int, position: int, title: str, focuses: Iterable[Focus]
 ) -> ScreeningRulesTitle:
     return ScreeningRulesTitle(
         target_title_id=target_title_id,
         position=position,
         title=title,
-        search=search,
         focuses=[
             ScreeningRulesFocus(
                 position=focus_position,

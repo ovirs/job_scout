@@ -142,6 +142,27 @@ export type ApplicationStateSet = {
     state: 'preparing' | 'applied' | 'screen_call' | 'interview_loop' | 'offer' | 'accepted' | 'rejected' | 'withdrawn' | 'no_response';
 };
 
+/**
+ * AtsFrequencyRead
+ *
+ * A known ATS, and how often Discovery searches it.
+ */
+export type AtsFrequencyRead = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Supported
+     */
+    supported: boolean;
+    frequency: Frequency;
+};
+
 export type CallStep = Step | 'screening' | 'board_check';
 
 /**
@@ -666,24 +687,6 @@ export type DocumentVersionRead = {
 };
 
 /**
- * EtlSearch
- */
-export type EtlSearch = {
-    /**
-     * Id
-     */
-    id: number;
-    /**
-     * Target Title
-     */
-    target_title: string;
-    /**
-     * Location Word
-     */
-    location_word: string;
-};
-
-/**
  * EtlSearchProvider
  *
  * A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):
@@ -698,10 +701,40 @@ export type EtlSearchProvider = {
 };
 
 /**
+ * EtlSearchRun
+ *
+ * A Search Run that is due: one Search, on one search host, through one Search
+ * Provider.
+ */
+export type EtlSearchRun = {
+    /**
+     * Search Id
+     */
+    search_id: number;
+    /**
+     * Target Title
+     */
+    target_title: string;
+    /**
+     * Location Word
+     */
+    location_word: string;
+    /**
+     * Host
+     */
+    host: string;
+    provider: SearchProvider;
+    /**
+     * Kind
+     */
+    kind: 'full';
+};
+
+/**
  * EtlSearches
  *
- * What Discovery runs: each active Search on each search host, through each Search
- * Provider that has a key.
+ * What Discovery is to run now: the Search Providers in use, with their keys, and the
+ * Search Runs that are due.
  */
 export type EtlSearches = {
     /**
@@ -709,13 +742,9 @@ export type EtlSearches = {
      */
     search_providers: Array<EtlSearchProvider>;
     /**
-     * Searches
+     * Search Runs
      */
-    searches: Array<EtlSearch>;
-    /**
-     * Search Hosts
-     */
-    search_hosts: Array<string>;
+    search_runs: Array<EtlSearchRun>;
 };
 
 /**
@@ -981,6 +1010,17 @@ export type FocusScore = {
      * Score
      */
     score: number;
+};
+
+export type Frequency = 'off' | 'weekly' | 'every_3_days' | 'daily';
+
+/**
+ * FrequencySave
+ *
+ * How often Discovery is to search, as a request sets it.
+ */
+export type FrequencySave = {
+    frequency: Frequency;
 };
 
 /**
@@ -1605,7 +1645,8 @@ export type SearchProvider = 'serper' | 'brave';
 /**
  * SearchProviderRead
  *
- * A Search Provider, and the owner's key for it, never in full.
+ * A Search Provider, the owner's key for it, never in full, and how often Discovery
+ * searches through it once it has a key.
  */
 export type SearchProviderRead = {
     search_provider: SearchProvider;
@@ -1614,6 +1655,7 @@ export type SearchProviderRead = {
      */
     name: string;
     key: ProviderKeyRead | null;
+    frequency: Frequency;
 };
 
 /**
@@ -1628,6 +1670,7 @@ export type SearchRead = {
      * Location Word
      */
     location_word: string;
+    frequency: Frequency;
     /**
      * Last Run At
      */
@@ -1739,22 +1782,6 @@ export type SearchWordsRunRead = {
 };
 
 /**
- * SearchedAtsRead
- *
- * An ATS Discovery searches.
- */
-export type SearchedAtsRead = {
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Label
-     */
-    label: string;
-};
-
-/**
  * SentCoverLetterRead
  *
  * The Cover Letter sent on the latest move to Applied.
@@ -1846,10 +1873,7 @@ export type TargetTitleRead = {
      * Title
      */
     title: string;
-    /**
-     * Search
-     */
-    search: boolean;
+    frequency: Frequency;
     /**
      * Focuses
      */
@@ -1868,10 +1892,6 @@ export type TargetTitleSave = {
      * Title
      */
     title: string;
-    /**
-     * Search
-     */
-    search?: boolean;
     /**
      * Focuses
      */
@@ -3346,6 +3366,36 @@ export type SaveScreeningRulesResponses = {
 
 export type SaveScreeningRulesResponse = SaveScreeningRulesResponses[keyof SaveScreeningRulesResponses];
 
+export type SaveTargetTitleFrequencyData = {
+    body: FrequencySave;
+    path: {
+        /**
+         * Target Title Id
+         */
+        target_title_id: number;
+    };
+    query?: never;
+    url: '/api/screening-rules/target-titles/{target_title_id}/frequency';
+};
+
+export type SaveTargetTitleFrequencyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveTargetTitleFrequencyError = SaveTargetTitleFrequencyErrors[keyof SaveTargetTitleFrequencyErrors];
+
+export type SaveTargetTitleFrequencyResponses = {
+    /**
+     * Successful Response
+     */
+    200: ScreeningRulesRead;
+};
+
+export type SaveTargetTitleFrequencyResponse = SaveTargetTitleFrequencyResponses[keyof SaveTargetTitleFrequencyResponses];
+
 export type GetScreeningRulesVersionData = {
     body?: never;
     path: {
@@ -3787,6 +3837,36 @@ export type ListSearchProvidersResponses = {
 
 export type ListSearchProvidersResponse = ListSearchProvidersResponses[keyof ListSearchProvidersResponses];
 
+export type SaveSearchProviderFrequencyData = {
+    body: FrequencySave;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/frequency';
+};
+
+export type SaveSearchProviderFrequencyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSearchProviderFrequencyError = SaveSearchProviderFrequencyErrors[keyof SaveSearchProviderFrequencyErrors];
+
+export type SaveSearchProviderFrequencyResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSearchProviderFrequencyResponse = SaveSearchProviderFrequencyResponses[keyof SaveSearchProviderFrequencyResponses];
+
 export type RemoveSearchProviderKeyData = {
     body?: never;
     path: {
@@ -3981,10 +4061,58 @@ export type ListSearchedAtssResponses = {
      *
      * Successful Response
      */
-    200: Array<SearchedAtsRead>;
+    200: Array<AtsFrequencyRead>;
 };
 
 export type ListSearchedAtssResponse = ListSearchedAtssResponses[keyof ListSearchedAtssResponses];
+
+export type ListAtsFrequenciesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/atss';
+};
+
+export type ListAtsFrequenciesResponses = {
+    /**
+     * Response List Ats Frequencies
+     *
+     * Successful Response
+     */
+    200: Array<AtsFrequencyRead>;
+};
+
+export type ListAtsFrequenciesResponse = ListAtsFrequenciesResponses[keyof ListAtsFrequenciesResponses];
+
+export type SaveAtsFrequencyData = {
+    body: FrequencySave;
+    path: {
+        /**
+         * Ats
+         */
+        ats: string;
+    };
+    query?: never;
+    url: '/api/settings/atss/{ats}/frequency';
+};
+
+export type SaveAtsFrequencyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveAtsFrequencyError = SaveAtsFrequencyErrors[keyof SaveAtsFrequencyErrors];
+
+export type SaveAtsFrequencyResponses = {
+    /**
+     * Successful Response
+     */
+    200: AtsFrequencyRead;
+};
+
+export type SaveAtsFrequencyResponse = SaveAtsFrequencyResponses[keyof SaveAtsFrequencyResponses];
 
 export type GetDiscoveryOptionsData = {
     body?: never;

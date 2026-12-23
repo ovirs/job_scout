@@ -23,7 +23,7 @@ from test_discovery import (
     submit,
 )
 from test_etl_api import report_adapters
-from test_screening_rules import REMOTE_US, STAFF, as_saved, location, saved, title
+from test_screening_rules import REMOTE_US, STAFF, location, saved, set_frequency, title
 from test_searches import GREENHOUSE, ids, report_failure, screen
 
 from job_scout import migrations
@@ -64,7 +64,8 @@ def a_day_passes(settings: Settings) -> None:
     for change in (
         "watchlist_entries SET discovered_at = discovered_at - interval '1 day'",
         "search_runs SET ran_at = ran_at - interval '1 day'",
-        "first_runs SET ended_on = ended_on - 1, left_out_on = left_out_on - 1",
+        "first_runs SET ended_on = ended_on - 1, left_out_on = left_out_on - 1,"
+        " began_at = began_at - interval '1 day'",
     ):
         run_sql(settings, f"UPDATE {change} WHERE owner_id = %(owner)s")
 
@@ -186,9 +187,9 @@ async def test_runs_are_kept_when_their_search_is_dropped_and_recorded_after_it_
     first = await saved(api, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
     (search_id,) = (await ids(api)).values()
     await filed(api, search_id, greenhouse(1))
-    (staff,), locations = as_saved(first)
+    (staff,) = first["target_titles"]
 
-    await saved(api, [{**staff, "search": False}], locations)
+    await set_frequency(api, staff["id"], "off")
     await filed(api, search_id, greenhouse(2))
 
     assert await screen(api) == []
@@ -316,6 +317,80 @@ async def test_a_first_run_goes_on_until_a_day_every_search_ran_on_every_host_of
     await filed(api, first, greenhouse(4))
 
     assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
+
+
+async def test_a_first_run_ends_once_each_search_succeeded_on_each_host_on_whatever_days(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    # Searches run on staggered schedules: one a day, the other not until the third day
+    first, second = await searches_for(api, "remote", "United States")
+    await filed(api, first, lever(1), host=LEVER)
+    a_day_passes(settings)
+    await filed(api, first, lever(2), host=LEVER)  # the second Search still to succeed
+    a_day_passes(settings)
+    await report_failure(api, second, "Timed out", host=LEVER)
+    await filed(api, first, lever(3), host=LEVER)  # a failure is no success
+    a_day_passes(settings)
+
+    await filed(api, second, lever(4), host=LEVER)  # which ends it, that day
+    await filed(api, first, lever(5), host=LEVER)
+    a_day_passes(settings)
+    await filed(api, second, lever(6), host=LEVER)
+
+    assert first_run_boards(settings) == [f"company-{n:03}" for n in range(1, 6)]
+
+
+async def test_a_first_run_ends_once_each_host_of_its_ats_had_a_success_on_whatever_days(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    search_id = await a_search(api)
+    await filed(api, search_id, greenhouse(1), host=GREENHOUSE)
+    a_day_passes(settings)
+    await filed(api, search_id, greenhouse(2), host=GREENHOUSE)  # the other host still to come
+    a_day_passes(settings)
+
+    await filed(api, search_id, greenhouse(3), host=OLD_GREENHOUSE, provider="brave")
+    a_day_passes(settings)
+    await filed(api, search_id, greenhouse(4), host=GREENHOUSE)
+
+    assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
+
+
+async def test_a_staggered_first_run_stays_open_while_the_limit_leaves_companies_out(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await set_limit(api, 1)
+    first, second = await searches_for(api, "remote", "United States")
+    await filed(api, first, lever(1), host=LEVER)
+    a_day_passes(settings)
+    # Every Search has now succeeded, but the limit leaves a company out that day
+    await filed(api, second, lever(2), lever(3), host=LEVER)
+    a_day_passes(settings)
+
+    await filed(api, first, lever(3), host=LEVER)  # nothing left out: it ends
+    a_day_passes(settings)
+    await filed(api, second, lever(4), host=LEVER)
+
+    assert await boards(api) == [f"company-{n:03}" for n in range(1, 5)]
+    assert first_run_boards(settings) == ["company-001", "company-002", "company-003"]
+
+
+async def test_a_first_run_begins_with_the_first_run_on_its_ats_once_it_is_supported(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    # A success while the ATS was unsupported found Leads, not companies: it does not count
+    first, second = await searches_for(client, "remote", "United States")
+    await filed(client, second, lever(1), host=LEVER)
+    a_day_passes(settings)
+    await report_adapters(client, "lever")
+    await filed(client, first, lever(2), host=LEVER)
+    a_day_passes(settings)
+
+    await filed(client, second, lever(3), host=LEVER)  # which ends it
+    a_day_passes(settings)
+    await filed(client, first, lever(4), host=LEVER)
+
+    assert first_run_boards(settings) == ["company-002", "company-003"]
 
 
 async def test_a_failed_run_does_not_end_the_first_run_with_what_it_had_found(

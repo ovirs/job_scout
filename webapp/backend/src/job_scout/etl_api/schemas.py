@@ -3,14 +3,13 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
 
 from job_scout.discovery import domain as discovery
-from job_scout.discovery import runs
+from job_scout.discovery import due, runs
 from job_scout.discovery.models import RunKind
 from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
 from job_scout.job_postings.domain import PulledPosting
 from job_scout.job_postings.extraction import WorkplaceType
 from job_scout.search_providers.models import SearchProvider, SearchProviderKey
-from job_scout.searches.models import Search
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -145,15 +144,26 @@ class PullOutcome(BaseModel):
     error: Annotated[NonBlank, _Stored] = Field(examples=["Greenhouse answered 404 Not Found"])
 
 
-class EtlSearch(BaseModel):
-    id: int
+class EtlSearchRun(BaseModel):
+    """A Search Run that is due: one Search, on one search host, through one Search
+    Provider."""
+
+    search_id: int
     target_title: str
     location_word: str
+    host: str
+    provider: SearchProvider
+    kind: RunKind  # a Full Sweep, the only kind yet
 
     @classmethod
-    def of(cls, search: Search) -> "EtlSearch":
+    def of(cls, run: due.DueRun) -> "EtlSearchRun":
         return cls(
-            id=search.id, target_title=search.target_title, location_word=search.location_word
+            search_id=run.search.id,
+            target_title=run.search.target_title,
+            location_word=run.search.location_word,
+            host=run.host,
+            provider=run.search_provider,
+            kind="full",
         )
 
 
@@ -170,12 +180,18 @@ class EtlSearchProvider(BaseModel):
 
 
 class EtlSearches(BaseModel):
-    """What Discovery runs: each active Search on each search host, through each Search
-    Provider that has a key."""
+    """What Discovery is to run now: the Search Providers in use, with their keys, and the
+    Search Runs that are due."""
 
-    search_providers: list[EtlSearchProvider]  # Serper first; empty while none has a key
-    searches: list[EtlSearch]
-    search_hosts: list[str]  # the supported ATSs', in the registry's order
+    search_providers: list[EtlSearchProvider]  # Serper first; empty while none is in use
+    search_runs: list[EtlSearchRun]  # by Search, then Search Provider, then host
+
+    @classmethod
+    def of(cls, plan: due.Due) -> "EtlSearches":
+        return cls(
+            search_providers=[EtlSearchProvider.of(key) for key in plan.keys],
+            search_runs=[EtlSearchRun.of(run) for run in plan.runs],
+        )
 
 
 # Names one Search Run: made by the ETL, and the same on every retry of its report, so that a

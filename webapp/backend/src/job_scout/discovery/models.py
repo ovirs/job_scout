@@ -54,8 +54,9 @@ class SearchRun(Base):
 
 
 class FirstRun(Base):
-    """An ATS's First Run. It goes on until a day ends it, so an ATS without a
-    row has one still to come or going on."""
+    """An ATS's First Run. It begins with the first Search Run on the ATS whose results are
+    filed while it is supported, and goes on until a day ends it, so an ATS without a row
+    has one still to come."""
 
     __tablename__ = "first_runs"
     __table_args__ = (UniqueConstraint("owner_id", "ats"),)
@@ -63,6 +64,8 @@ class FirstRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     ats: Mapped[str]
+    # When the earliest run it covers ran: only runs since count toward ending it
+    began_at: Mapped[datetime]
     # The UTC day that ended it, the last one it covers; None while it goes on
     ended_on: Mapped[date | None]
     # The last UTC day of it that the limit left one of the ATS's companies out, whichever

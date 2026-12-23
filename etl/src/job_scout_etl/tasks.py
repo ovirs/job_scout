@@ -40,17 +40,15 @@ async def report_adapters(
 async def discovery(
     settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
 ) -> Discovered:
-    """Run every active Search on every search host of the supported ATSs through each search
-    provider the user has given a key for (all from Endpoint 4), submitting each run's raw
-    results (Endpoint 5) and reporting each failed run (Endpoint 6). With no key or no
-    supported ATS, nothing runs. A failed run does not stop the others, nor fail the task:
-    only the webapp's not answering does."""
+    """Run the Search Runs that are due, each Search on one search host through one search
+    provider (from Endpoint 4), submitting each run's raw results (Endpoint 5) and reporting
+    each failed run (Endpoint 6), and ask again until none is due. With no search provider in
+    use, or nothing due, nothing runs. A failed run does not stop the others, nor fail the
+    task: only the webapp's not answering does."""
     async with WebappApi.open(settings, transport=transport) as webapp:
-        plan = await webapp.searches()
-        async with search_providers.connect(
-            plan.search_providers, settings, transport=transport
-        ) as providers:
-            return await discovery_run.run(webapp, plan, providers)
+        return await discovery_run.run(
+            webapp, lambda keys: search_providers.connect(keys, settings, transport=transport)
+        )
 
 
 async def pull_greenhouse(

@@ -13,7 +13,7 @@ from board_helpers import board_postings, ingested, pulled
 from clipping_helpers import save_manual_entry
 from psycopg.rows import dict_row
 from test_etl_api import report_adapters
-from test_screening_rules import as_saved, location, saved, title
+from test_screening_rules import as_saved, location, saved, set_frequency, title
 from test_watchlist import WAVE_1, watched
 
 from job_scout.config import Settings
@@ -384,16 +384,31 @@ async def test_a_save_that_changes_nothing_screening_reads_rescreens_nothing(
     current = (await api.get("/api/screening-rules")).json()
     titles, locations = as_saved(current)
 
-    # Only what Discovery reads: whether a title is searched for, and the search words
-    await saved(
-        api,
-        [{**each, "search": False} for each in titles],
-        [{**each, "search_words": ["United States"]} for each in locations],
-    )
+    # Only what Discovery reads: the search words
+    await saved(api, titles, [{**each, "search_words": ["United States"]} for each in locations])
     await run_queued_tasks()
 
     assert fake_decisions.calls == []
     assert (await screening(api))["waiting"] == 0
+
+
+async def test_changing_how_often_a_title_is_searched_for_rescreens_nothing(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+) -> None:
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    fake_decisions.calls.clear()
+    before = (await api.get("/api/screening-rules")).json()
+
+    for frequency in ("off", "weekly"):
+        for each in before["target_titles"]:
+            response = await set_frequency(api, each["id"], frequency)
+            assert response.status_code == 200, response.text
+    await run_queued_tasks()
+
+    assert fake_decisions.calls == []
+    assert (await screening(api))["waiting"] == 0
+    assert (await api.get("/api/screening-rules")).json()["number"] == before["number"]
 
 
 async def test_a_posting_whose_text_changed_is_screened_again_and_one_seen_again_is_not(

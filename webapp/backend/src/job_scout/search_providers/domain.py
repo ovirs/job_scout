@@ -1,9 +1,11 @@
-"""The Search Providers the owner uses: their key for each one.
+"""The Search Providers the owner uses: their key for each one, and how often Discovery
+searches through each.
 
 A key is checked before it is saved, with one search request (see `key_check`). The ETL is
-handed the Search Providers that have a key, and Discovery runs on those and only those:
-removing a key stops Discovery on that Search Provider, and with none left it searches
-nothing.
+handed the Search Providers in use, those that have a key and are not off, and Discovery runs
+on those and only those: removing a key, or turning its Search Provider off, stops Discovery
+on it, and with none left it searches nothing. Serper is searched through daily and Brave
+weekly unless the owner says.
 
 Changes to one key apply one at a time, in the order they came, each save's check included:
 a check that ends late never brings back a key removed or replaced since it began.
@@ -17,10 +19,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from job_scout.frequencies import Frequency
 from job_scout.search_providers import key_check
 from job_scout.search_providers.models import (
+    DEFAULT_FREQUENCIES,
     SEARCH_PROVIDERS,
     SearchProvider,
+    SearchProviderFrequency,
     SearchProviderKey,
 )
 
@@ -42,6 +47,52 @@ async def keys(
     )
     by_provider = {key.search_provider: key for key in found}
     return {name: by_provider[name] for name in SEARCH_PROVIDERS if name in by_provider}
+
+
+async def frequencies(
+    session: AsyncSession, *, owner_id: uuid.UUID
+) -> dict[SearchProvider, Frequency]:
+    """How often Discovery searches through each Search Provider, in the order it uses them:
+    as the owner set it, else its default."""
+    rows = await session.execute(
+        select(SearchProviderFrequency.search_provider, SearchProviderFrequency.frequency).where(
+            SearchProviderFrequency.owner_id == owner_id
+        )
+    )
+    chosen = {name: frequency for name, frequency in rows}
+    return {name: chosen.get(name, DEFAULT_FREQUENCIES[name]) for name in SEARCH_PROVIDERS}
+
+
+async def in_use(
+    session: AsyncSession, *, owner_id: uuid.UUID
+) -> dict[SearchProvider, tuple[SearchProviderKey, Frequency]]:
+    """The Search Providers Discovery searches through, in the order it uses them: those
+    that have a key and are not off, with their key and frequency."""
+    found = await keys(session, owner_id=owner_id)
+    every = await frequencies(session, owner_id=owner_id)
+    return {name: (key, every[name]) for name, key in found.items() if every[name] != "off"}
+
+
+async def save_frequency(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    search_provider: SearchProvider,
+    frequency: Frequency,
+) -> None:
+    """Set how often Discovery searches through the Search Provider, from its next run, key
+    or no key; the caller commits."""
+    await session.execute(
+        insert(SearchProviderFrequency)
+        .values(owner_id=owner_id, search_provider=search_provider, frequency=frequency)
+        .on_conflict_do_update(
+            index_elements=[
+                SearchProviderFrequency.owner_id,
+                SearchProviderFrequency.search_provider,
+            ],
+            set_={"frequency": frequency},
+        )
+    )
 
 
 async def save_key(

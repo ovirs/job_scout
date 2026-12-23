@@ -65,8 +65,9 @@ async def test_with_no_key_each_search_provider_is_listed_and_the_etl_is_handed_
     response = await client.get("/api/settings/search-providers")
 
     assert response.json() == [
-        {"search_provider": "serper", "name": "Serper", "key": None},
-        {"search_provider": "brave", "name": "Brave", "key": None},
+        # Serper searched through daily, and Brave weekly, unless the user says
+        {"search_provider": "serper", "name": "Serper", "key": None, "frequency": "daily"},
+        {"search_provider": "brave", "name": "Brave", "key": None, "frequency": "weekly"},
     ]
     assert await handed_to_the_etl(client) == []
 
