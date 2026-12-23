@@ -1832,56 +1832,6 @@
         }
       }
     },
-    "/api/screening-rules/target-titles/{target_title_id}/frequency": {
-      "put": {
-        "summary": "Save Target Title Frequency",
-        "description": "Set how often Discovery searches for a Target Title of the current Screening Rules,\nfrom its next run: off makes no Searches for it, as weekly, every 3 days or daily brings\nthem back. Not a new version, so nothing is screened again. For each Search on each ATS,\nthe least frequent of the Target Title's, the ATS's and the Search Provider's frequencies\nwins, and off always wins. 404 for a title not in the current rules; 409, with the reason,\nwhen it would be longer than Serper's freshness filter, so that its Fresh Runs would miss\ndays.",
-        "operationId": "save_target_title_frequency",
-        "parameters": [
-          {
-            "name": "target_title_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Target Title Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FrequencySave"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScreeningRulesRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/screening-rules/versions/{version_id}": {
       "get": {
         "summary": "Get Screening Rules Version",
@@ -2473,60 +2423,6 @@
         }
       }
     },
-    "/api/settings/search-providers/{search_provider}/frequency": {
-      "put": {
-        "summary": "Save Search Provider Frequency",
-        "description": "Set how often Discovery searches through the Search Provider, from its next run: off\npauses it, keeping its key. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,\nwith the reason, when it would bring a frequency longer than Serper's freshness filter\ninto use, so that its Fresh Runs would miss days.",
-        "operationId": "save_search_provider_frequency",
-        "parameters": [
-          {
-            "name": "search_provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "serper",
-                "brave"
-              ],
-              "type": "string",
-              "title": "Search Provider"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FrequencySave"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchProviderRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/settings/search-providers/{search_provider}/pages": {
       "put": {
         "summary": "Save Search Provider Pages",
@@ -2556,45 +2452,6 @@
               }
             }
           }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchProviderRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/settings/search-providers/serper/freshness": {
-      "put": {
-        "summary": "Save Serper Freshness",
-        "description": "Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past\nday, week or month, or none for no filter. 409, with the reason, when it is shorter than\nhow often a Target Title, an ATS or Serper is searched, so that days would be missed.",
-        "operationId": "save_serper_freshness",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FreshnessSave"
-              }
-            }
-          },
-          "required": true
         },
         "responses": {
           "200": {
@@ -2991,6 +2848,149 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AtsFrequencyRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening-rules/target-titles/{target_title_id}/frequency": {
+      "put": {
+        "summary": "Save Target Title Frequency",
+        "description": "Set how often Discovery searches for a Target Title of the current Screening Rules,\nfrom its next run: off makes no Searches for it, as weekly, every 3 days or daily brings\nthem back. Not a new version, so nothing is screened again. For each Search on each ATS,\nthe least frequent of the Target Title's, the ATS's and the Search Provider's frequencies\nwins, and off always wins. 404 for a title not in the current rules; 409, with the reason,\nwhen it would be longer than Serper's freshness filter, so that its Fresh Runs would miss\ndays, whether or not the title has Searches yet.",
+        "operationId": "save_target_title_frequency",
+        "parameters": [
+          {
+            "name": "target_title_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Target Title Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/{search_provider}/frequency": {
+      "put": {
+        "summary": "Save Search Provider Frequency",
+        "description": "Set how often Discovery searches through the Search Provider, from its next run: off\npauses it, keeping its key. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,\nwith the reason, when it would bring a frequency longer than Serper's freshness filter\ninto use, so that its Fresh Runs would miss days.",
+        "operationId": "save_search_provider_frequency",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/serper/freshness": {
+      "put": {
+        "summary": "Save Serper Freshness",
+        "description": "Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past\nday, week or month, or none for no filter. 409, with the reason, when it is shorter than\nhow often a Target Title, an ATS or Serper is searched, so that days would be missed.",
+        "operationId": "save_serper_freshness",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreshnessSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
                 }
               }
             }

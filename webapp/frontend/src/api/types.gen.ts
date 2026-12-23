@@ -3418,36 +3418,6 @@ export type SaveScreeningRulesResponses = {
 
 export type SaveScreeningRulesResponse = SaveScreeningRulesResponses[keyof SaveScreeningRulesResponses];
 
-export type SaveTargetTitleFrequencyData = {
-    body: FrequencySave;
-    path: {
-        /**
-         * Target Title Id
-         */
-        target_title_id: number;
-    };
-    query?: never;
-    url: '/api/screening-rules/target-titles/{target_title_id}/frequency';
-};
-
-export type SaveTargetTitleFrequencyErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type SaveTargetTitleFrequencyError = SaveTargetTitleFrequencyErrors[keyof SaveTargetTitleFrequencyErrors];
-
-export type SaveTargetTitleFrequencyResponses = {
-    /**
-     * Successful Response
-     */
-    200: ScreeningRulesRead;
-};
-
-export type SaveTargetTitleFrequencyResponse = SaveTargetTitleFrequencyResponses[keyof SaveTargetTitleFrequencyResponses];
-
 export type GetScreeningRulesVersionData = {
     body?: never;
     path: {
@@ -3889,36 +3859,6 @@ export type ListSearchProvidersResponses = {
 
 export type ListSearchProvidersResponse = ListSearchProvidersResponses[keyof ListSearchProvidersResponses];
 
-export type SaveSearchProviderFrequencyData = {
-    body: FrequencySave;
-    path: {
-        /**
-         * Search Provider
-         */
-        search_provider: 'serper' | 'brave';
-    };
-    query?: never;
-    url: '/api/settings/search-providers/{search_provider}/frequency';
-};
-
-export type SaveSearchProviderFrequencyErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type SaveSearchProviderFrequencyError = SaveSearchProviderFrequencyErrors[keyof SaveSearchProviderFrequencyErrors];
-
-export type SaveSearchProviderFrequencyResponses = {
-    /**
-     * Successful Response
-     */
-    200: SearchProviderRead;
-};
-
-export type SaveSearchProviderFrequencyResponse = SaveSearchProviderFrequencyResponses[keyof SaveSearchProviderFrequencyResponses];
-
 export type SaveSearchProviderPagesData = {
     body: PagesSave;
     path: {
@@ -3948,31 +3888,6 @@ export type SaveSearchProviderPagesResponses = {
 };
 
 export type SaveSearchProviderPagesResponse = SaveSearchProviderPagesResponses[keyof SaveSearchProviderPagesResponses];
-
-export type SaveSerperFreshnessData = {
-    body: FreshnessSave;
-    path?: never;
-    query?: never;
-    url: '/api/settings/search-providers/serper/freshness';
-};
-
-export type SaveSerperFreshnessErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type SaveSerperFreshnessError = SaveSerperFreshnessErrors[keyof SaveSerperFreshnessErrors];
-
-export type SaveSerperFreshnessResponses = {
-    /**
-     * Successful Response
-     */
-    200: SearchProviderRead;
-};
-
-export type SaveSerperFreshnessResponse = SaveSerperFreshnessResponses[keyof SaveSerperFreshnessResponses];
 
 export type SaveSerperFullSweepData = {
     body: FullSweepSave;
@@ -4245,6 +4160,91 @@ export type SaveAtsFrequencyResponses = {
 };
 
 export type SaveAtsFrequencyResponse = SaveAtsFrequencyResponses[keyof SaveAtsFrequencyResponses];
+
+export type SaveTargetTitleFrequencyData = {
+    body: FrequencySave;
+    path: {
+        /**
+         * Target Title Id
+         */
+        target_title_id: number;
+    };
+    query?: never;
+    url: '/api/screening-rules/target-titles/{target_title_id}/frequency';
+};
+
+export type SaveTargetTitleFrequencyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveTargetTitleFrequencyError = SaveTargetTitleFrequencyErrors[keyof SaveTargetTitleFrequencyErrors];
+
+export type SaveTargetTitleFrequencyResponses = {
+    /**
+     * Successful Response
+     */
+    200: ScreeningRulesRead;
+};
+
+export type SaveTargetTitleFrequencyResponse = SaveTargetTitleFrequencyResponses[keyof SaveTargetTitleFrequencyResponses];
+
+export type SaveSearchProviderFrequencyData = {
+    body: FrequencySave;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/frequency';
+};
+
+export type SaveSearchProviderFrequencyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSearchProviderFrequencyError = SaveSearchProviderFrequencyErrors[keyof SaveSearchProviderFrequencyErrors];
+
+export type SaveSearchProviderFrequencyResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSearchProviderFrequencyResponse = SaveSearchProviderFrequencyResponses[keyof SaveSearchProviderFrequencyResponses];
+
+export type SaveSerperFreshnessData = {
+    body: FreshnessSave;
+    path?: never;
+    query?: never;
+    url: '/api/settings/search-providers/serper/freshness';
+};
+
+export type SaveSerperFreshnessErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSerperFreshnessError = SaveSerperFreshnessErrors[keyof SaveSerperFreshnessErrors];
+
+export type SaveSerperFreshnessResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSerperFreshnessResponse = SaveSerperFreshnessResponses[keyof SaveSerperFreshnessResponses];
 
 export type GetDiscoveryOptionsData = {
     body?: never;

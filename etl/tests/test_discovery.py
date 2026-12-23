@@ -20,7 +20,8 @@ from pydantic import SecretStr
 
 from job_scout_etl import tasks
 from job_scout_etl.config import EtlSettings
-from job_scout_etl.search_providers import ATTEMPTS
+from job_scout_etl.retries import Answered
+from job_scout_etl.search_providers import ATTEMPTS, Brave, SearchFailed
 from job_scout_etl.webapp_api import WebappApi
 
 ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
@@ -1633,3 +1634,45 @@ async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_th
     # The next day, only the Full Sweep is due
     days_pass(webapp_settings, 1)
     assert await due_now(user) == [("serper", "full", "none")]
+
+
+@pytest.mark.parametrize(
+    ("freshness", "tbs"),
+    [("past_day", "qdr:d"), ("past_week", "qdr:w"), ("past_month", "qdr:m"), ("none", None)],
+)
+async def test_a_fresh_run_on_serper_asks_for_pages_within_its_filter(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    webapp_settings: Settings,
+    freshness: str,
+    tbs: str | None,
+) -> None:
+    await support(user, "lever")
+    await set_lever_daily(user)
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key")
+    response = await user.put(
+        "/api/settings/search-providers/serper/freshness", json={"freshness": freshness}
+    )
+    assert response.status_code == 200, response.text
+    await discover(etl)
+    days_pass(webapp_settings, 1)
+    serper.filters.clear()
+
+    await discover(etl)
+
+    assert set(serper.filters) == {tbs}
+    *_, (_, _, kind, recorded_freshness, *_) = recorded_kinds(webapp_settings)
+    assert (kind, recorded_freshness) == ("fresh", freshness)
+
+
+async def test_brave_refuses_a_freshness_filter_without_asking_brave(etl: Etl) -> None:
+    async with httpx2.AsyncClient(transport=etl.transport) as http:
+        brave = Brave(
+            http, SecretStr("brave-key"), retry_wait_seconds=0, request_interval_seconds=0
+        )
+        with pytest.raises(SearchFailed, match="Brave runs no Fresh Runs"):
+            await brave.search(["a"], "jobs.lever.co", Answered(), pages=2, freshness="past_week")
+
+    assert etl.outside.requests == []

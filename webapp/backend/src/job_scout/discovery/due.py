@@ -11,8 +11,9 @@ Its first run is a Full Sweep, with no freshness filter. On Serper, the later on
 Runs with the owner's filter, and a Full Sweep is also due at its own frequency, counted from
 the last Full Sweep that succeeded, so a Fresh Run never puts one off. When both are due, only
 the Full Sweep runs. A Fresh Run whose filter would not reach back to the last success, as
-after days without a run, is a Full Sweep instead, so that no day is missed. On Brave, every
-run is a Full Sweep.
+after days without a run, is a Full Sweep instead, so that no day is missed; unless the owner
+turned Full Sweeps off, when every later run is a Fresh Run. On Brave, every run is a Full
+Sweep.
 
 A run that failed, of either kind, is not handed out again the same UTC day: the next day's
 run tries again, a Full Sweep still being due if it was one.
@@ -31,7 +32,7 @@ from job_scout import frequencies
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery.models import RunKind, SearchRun
 from job_scout.search_providers import domain as search_providers
-from job_scout.search_providers import fresh_runs
+from job_scout.search_providers import options
 from job_scout.search_providers.models import (
     FRESH_RUN_PROVIDERS,
     FRESHNESS_DAYS,
@@ -82,7 +83,7 @@ async def due(session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | Non
     in_use = await search_providers.in_use(session, owner_id=owner_id)
     searched = await ats_registry.searched(session, owner_id=owner_id)
     active = await searches.active(session, owner_id=owner_id)
-    options = await fresh_runs.options(session, owner_id=owner_id)
+    chosen = await options.options(session, owner_id=owner_id)
     history = await _histories(session, owner_id, today)
     runs = []
     for search in active:
@@ -91,7 +92,7 @@ async def due(session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | Non
                 every = frequencies.every([search.frequency, each.frequency, provider_frequency])
                 for host in each.ats.search_hosts:
                     kind = _kind_due(
-                        history.get((search.id, host, provider)), every, provider, options, today
+                        history.get((search.id, host, provider)), every, provider, chosen, today
                     )
                     if kind is not None:
                         runs.append(
@@ -100,8 +101,8 @@ async def due(session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | Non
                                 host=host,
                                 search_provider=provider,
                                 kind=kind,
-                                freshness=options.freshness if kind == "fresh" else "none",
-                                max_pages=options.pages[provider],
+                                freshness=chosen.freshness if kind == "fresh" else "none",
+                                max_pages=chosen.pages[provider],
                             )
                         )
     return Due(keys=[key for key, _ in in_use.values()], runs=runs)
@@ -111,7 +112,7 @@ def _kind_due(
     history: _History | None,
     every: int | None,
     provider: SearchProvider,
-    options: fresh_runs.Options,
+    chosen: options.Options,
     today: date,
 ) -> RunKind | None:
     """The kind of run of the combination due today, or None when none is."""
@@ -126,12 +127,14 @@ def _kind_due(
     since_success = (today - history.last_success).days
     if provider not in FRESH_RUN_PROVIDERS:
         return "full" if since_success >= every else None
-    sweep_every = FULL_SWEEP_DAYS.get(options.full_sweep)  # None when off
-    if sweep_every is not None and (today - history.last_full_sweep).days >= sweep_every:
+    sweep_every = FULL_SWEEP_DAYS.get(chosen.full_sweep)
+    if sweep_every is None:  # Full Sweeps off: only the first run was one
+        return "fresh" if since_success >= every else None
+    if (today - history.last_full_sweep).days >= sweep_every:
         return "full"
     if since_success < every:
         return None
-    looks_back = FRESHNESS_DAYS[options.freshness]
+    looks_back = FRESHNESS_DAYS[chosen.freshness]
     return "full" if looks_back is not None and since_success > looks_back else "fresh"
 
 

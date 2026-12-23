@@ -435,26 +435,6 @@ export const saveScreeningRules = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Save Target Title Frequency
- *
- * Set how often Discovery searches for a Target Title of the current Screening Rules,
- * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
- * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
- * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
- * wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
- * when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
- * days.
- */
-export const saveTargetTitleFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveTargetTitleFrequencyData, ThrowOnError>): RequestResult<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError>({
-    url: '/api/screening-rules/target-titles/{target_title_id}/frequency',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
  * Get Screening Rules Version
  */
 export const getScreeningRulesVersion = <ThrowOnError extends boolean = false>(options: Options<GetScreeningRulesVersionData, ThrowOnError>): RequestResult<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError> => (options.client ?? client).get<GetScreeningRulesVersionResponses, GetScreeningRulesVersionErrors, ThrowOnError>({ url: '/api/screening-rules/versions/{version_id}', ...options });
@@ -645,24 +625,6 @@ export const tryWaitAgain = <ThrowOnError extends boolean = false>(options: Opti
 export const listSearchProviders = <ThrowOnError extends boolean = false>(options?: Options<ListSearchProvidersData, ThrowOnError>): RequestResult<ListSearchProvidersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSearchProvidersResponses, unknown, ThrowOnError>({ url: '/api/settings/search-providers', ...options });
 
 /**
- * Save Search Provider Frequency
- *
- * Set how often Discovery searches through the Search Provider, from its next run: off
- * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
- * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
- * with the reason, when it would bring a frequency longer than Serper's freshness filter
- * into use, so that its Fresh Runs would miss days.
- */
-export const saveSearchProviderFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveSearchProviderFrequencyData, ThrowOnError>): RequestResult<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError>({
-    url: '/api/settings/search-providers/{search_provider}/frequency',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
  * Save Search Provider Pages
  *
  * Set the most pages of results a run reads on the Search Provider, from its next run:
@@ -670,22 +632,6 @@ export const saveSearchProviderFrequency = <ThrowOnError extends boolean = false
  */
 export const saveSearchProviderPages = <ThrowOnError extends boolean = false>(options: Options<SaveSearchProviderPagesData, ThrowOnError>): RequestResult<SaveSearchProviderPagesResponses, SaveSearchProviderPagesErrors, ThrowOnError> => (options.client ?? client).put<SaveSearchProviderPagesResponses, SaveSearchProviderPagesErrors, ThrowOnError>({
     url: '/api/settings/search-providers/{search_provider}/pages',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Save Serper Freshness
- *
- * Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
- * day, week or month, or none for no filter. 409, with the reason, when it is shorter than
- * how often a Target Title, an ATS or Serper is searched, so that days would be missed.
- */
-export const saveSerperFreshness = <ThrowOnError extends boolean = false>(options: Options<SaveSerperFreshnessData, ThrowOnError>): RequestResult<SaveSerperFreshnessResponses, SaveSerperFreshnessErrors, ThrowOnError> => (options.client ?? client).put<SaveSerperFreshnessResponses, SaveSerperFreshnessErrors, ThrowOnError>({
-    url: '/api/settings/search-providers/serper/freshness',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -814,6 +760,60 @@ export const listAtsFrequencies = <ThrowOnError extends boolean = false>(options
  */
 export const saveAtsFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveAtsFrequencyData, ThrowOnError>): RequestResult<SaveAtsFrequencyResponses, SaveAtsFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveAtsFrequencyResponses, SaveAtsFrequencyErrors, ThrowOnError>({
     url: '/api/settings/atss/{ats}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save Target Title Frequency
+ *
+ * Set how often Discovery searches for a Target Title of the current Screening Rules,
+ * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
+ * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
+ * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
+ * wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
+ * when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
+ * days, whether or not the title has Searches yet.
+ */
+export const saveTargetTitleFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveTargetTitleFrequencyData, ThrowOnError>): RequestResult<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveTargetTitleFrequencyResponses, SaveTargetTitleFrequencyErrors, ThrowOnError>({
+    url: '/api/screening-rules/target-titles/{target_title_id}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save Search Provider Frequency
+ *
+ * Set how often Discovery searches through the Search Provider, from its next run: off
+ * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
+ * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
+ * with the reason, when it would bring a frequency longer than Serper's freshness filter
+ * into use, so that its Fresh Runs would miss days.
+ */
+export const saveSearchProviderFrequency = <ThrowOnError extends boolean = false>(options: Options<SaveSearchProviderFrequencyData, ThrowOnError>): RequestResult<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError> => (options.client ?? client).put<SaveSearchProviderFrequencyResponses, SaveSearchProviderFrequencyErrors, ThrowOnError>({
+    url: '/api/settings/search-providers/{search_provider}/frequency',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save Serper Freshness
+ *
+ * Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
+ * day, week or month, or none for no filter. 409, with the reason, when it is shorter than
+ * how often a Target Title, an ATS or Serper is searched, so that days would be missed.
+ */
+export const saveSerperFreshness = <ThrowOnError extends boolean = false>(options: Options<SaveSerperFreshnessData, ThrowOnError>): RequestResult<SaveSerperFreshnessResponses, SaveSerperFreshnessErrors, ThrowOnError> => (options.client ?? client).put<SaveSerperFreshnessResponses, SaveSerperFreshnessErrors, ThrowOnError>({
+    url: '/api/settings/search-providers/serper/freshness',
     ...options,
     headers: {
         'Content-Type': 'application/json',

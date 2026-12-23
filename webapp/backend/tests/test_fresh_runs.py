@@ -10,9 +10,9 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
-from test_discovery import filed
+from test_discovery import filed, run_sql, submit
 from test_etl_api import ETL, report_adapters
-from test_screening_rules import set_frequency
+from test_screening_rules import REMOTE_US, STAFF, location, saved, set_frequency
 from test_search_frequencies import a_title, days_pass, set_ats, set_provider
 from test_search_runs import lever
 from test_searches import due, report_failure, save_key, screen
@@ -157,6 +157,19 @@ async def test_with_full_sweeps_off_only_the_first_run_is_one(
         await ran(client, search_id, "fresh", "past_week")
 
 
+async def test_with_full_sweeps_off_a_run_after_days_without_one_is_still_a_fresh_run(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    _, search_id = await lever_daily(client)
+    assert (await set_freshness(client, "past_day")).status_code == 200
+    assert (await set_full_sweep(client, "off")).status_code == 200
+    await ran(client, search_id, "full", "none")
+
+    days_pass(settings, 2)  # a day Discovery did not run
+
+    assert await kinds_due(client) == [("serper", "fresh", "past_day")]
+
+
 async def test_a_fresh_run_that_would_not_reach_back_to_the_last_success_is_a_full_sweep(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
@@ -264,6 +277,8 @@ async def test_each_run_is_recorded_with_its_kind_and_filter_and_one_that_makes_
     ]
     for each in nonsense:
         response = await report_failure(client, search_id, "x", host=LEVER, **each)
+        assert response.status_code == 422, each
+        response = await submit(client, search_id, host=LEVER, **each)
         assert response.status_code == 422, each
     assert recorded(settings) == [
         ("serper", "fresh", "past_day", "ok"),
@@ -410,12 +425,78 @@ async def test_turning_off_or_searching_more_often_is_never_refused(
     assert (await set_ats(client, "ashby", "daily")).status_code == 200
 
 
-async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
+async def test_a_title_without_searches_yet_is_checked_from_either_side(
+    client: httpx.AsyncClient,
+) -> None:
+    """Its frequency is in use however soon a location gives it search words: whether they
+    are still being written, or a location is added later."""
+    await report_adapters(client, "lever")
+    await set_ats(client, "lever", "daily")
+    await save_key(client)
+    title_id, _ = await a_title(client, "remote")
+    assert (await set_freshness(client, "past_day")).status_code == 200
+    # The only location removed: the title has no Searches
+    rules = await saved(client, [{"id": title_id, "title": STAFF}], [])
+    assert await screen(client) == []
+
+    refused = await set_frequency(client, title_id, "weekly")
+
+    assert refused.status_code == 409, refused.text
+    assert 'for "Staff Software Engineer" weekly' in refused.json()["detail"]
+    assert rules["target_titles"][0]["frequency"] == "daily"
+    # And from the other side: a weekly title with no Searches holds a past day's filter back
+    assert (await set_freshness(client, "past_week")).status_code == 200
+    assert (await set_frequency(client, title_id, "weekly")).status_code == 200
+    assert (await set_freshness(client, "past_day")).status_code == 409
+    # A location added later brings its Searches in at the frequency already checked
+    await saved(
+        client, [{"id": title_id, "title": STAFF}], [location(REMOTE_US, search_words=["remote"])]
+    )
+    (group,) = await screen(client)
+    assert group["searches"][0]["frequency"] == "weekly"
+    assert (await serper(client))["fresh_runs"]["freshness"] == "past_week"
+
+
+async def test_a_conflict_no_save_brought_may_be_eased_but_not_made_worse(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
-    """Daily searches with a past week's filter: a past day's filter is valid alone, and so is
-    searching Lever weekly, but only one of the two may commit."""
     await lever_daily(client)
+    await set_freshness(client, "past_day")
+    # As an ATS newly supported starts every 3 days, without a save to refuse
+    run_sql(
+        settings,
+        "UPDATE ats_frequencies SET frequency = 'weekly' WHERE owner_id = %(owner)s",
+    )
+
+    assert (await set_ats(client, "lever", "every_3_days")).status_code == 200  # more often
+    assert (await set_ats(client, "lever", "weekly")).status_code == 409  # less often again
+    assert (await set_freshness(client, "past_day")).status_code == 200  # no change
+    assert (await set_ats(client, "lever", "daily")).status_code == 200
+
+
+@pytest.mark.parametrize("side", ["ats", "title", "serper"])
+async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
+    client: httpx.AsyncClient, settings: Settings, side: str
+) -> None:
+    """Daily searches with a past week's filter: a past day's filter is valid alone, and so is
+    searching weekly, but only one of the two may commit."""
+    title_id, _ = await lever_daily(client)
+
+    async def weekly() -> httpx.Response:
+        if side == "ats":
+            return await set_ats(client, "lever", "weekly")
+        if side == "title":
+            return await set_frequency(client, title_id, "weekly")
+        return await set_provider(client, "serper", "weekly")
+
+    async def now_weekly() -> bool:
+        if side == "ats":
+            return await lever_frequency(client) == "weekly"
+        if side == "title":
+            (group,) = await screen(client)
+            return bool(group["searches"][0]["frequency"] == "weekly")
+        return bool((await serper(client))["frequency"] == "weekly")
+
     with psycopg.connect(settings.database_url) as held:
         # Hold the saves' lock, so that both have read nothing when they reach it
         held.execute(
@@ -424,7 +505,7 @@ async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
         )
         saves = [
             asyncio.create_task(set_freshness(client, "past_day")),
-            asyncio.create_task(set_ats(client, "lever", "weekly")),
+            asyncio.create_task(weekly()),
         ]
         for _ in range(500):
             waiting = held.execute(
@@ -442,10 +523,7 @@ async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
     (refused,) = [answer for answer in answers if answer.status_code == 409]
     assert "the days in between would be missed" in refused.json()["detail"]
     freshness = (await serper(client))["fresh_runs"]["freshness"]
-    lever = {
-        each["name"]: each["frequency"] for each in (await client.get("/api/settings/atss")).json()
-    }["lever"]
-    assert (freshness, lever) in [("past_day", "daily"), ("past_week", "weekly")]
+    assert (freshness, await now_weekly()) in [("past_day", False), ("past_week", True)]
 
 
 async def test_the_etl_is_handed_the_filter_and_pages_set(

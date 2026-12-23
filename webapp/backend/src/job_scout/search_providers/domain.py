@@ -12,6 +12,7 @@ a check that ends late never brings back a key removed or replaced since it bega
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx2
@@ -20,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.frequencies import Frequency
-from job_scout.search_providers import fresh_runs, key_check
+from job_scout.search_providers import key_check, options
 from job_scout.search_providers.models import (
     DEFAULT_FREQUENCIES,
     SEARCH_PROVIDERS,
@@ -81,20 +82,37 @@ async def save_frequency(
     frequency: Frequency,
 ) -> None:
     """Set how often Discovery searches through the Search Provider, from its next run, key
-    or no key; the caller commits. Raises `fresh_runs.FreshnessConflict` when it would be
-    longer than Serper's freshness filter, changing nothing once the caller rolls back."""
-    async with fresh_runs.kept_fresh(session, owner_id=owner_id):
-        await session.execute(
-            insert(SearchProviderFrequency)
-            .values(owner_id=owner_id, search_provider=search_provider, frequency=frequency)
-            .on_conflict_do_update(
-                index_elements=[
-                    SearchProviderFrequency.owner_id,
-                    SearchProviderFrequency.search_provider,
-                ],
-                set_={"frequency": frequency},
-            )
+    or no key, unchecked; the caller commits. Discovery checks it first against Serper's
+    freshness filter (see `discovery.freshness`)."""
+    await session.execute(
+        insert(SearchProviderFrequency)
+        .values(owner_id=owner_id, search_provider=search_provider, frequency=frequency)
+        .on_conflict_do_update(
+            index_elements=[
+                SearchProviderFrequency.owner_id,
+                SearchProviderFrequency.search_provider,
+            ],
+            set_={"frequency": frequency},
         )
+    )
+
+
+@dataclass(frozen=True)
+class Setup:
+    """How the owner has a Search Provider set up: their key for it, how often Discovery
+    searches through it, and how it runs there."""
+
+    key: SearchProviderKey | None
+    frequency: Frequency
+    options: options.Options
+
+
+async def setups(session: AsyncSession, *, owner_id: uuid.UUID) -> dict[SearchProvider, Setup]:
+    """How the owner has each Search Provider set up, in the order Discovery uses them."""
+    found = await keys(session, owner_id=owner_id)
+    every = await frequencies(session, owner_id=owner_id)
+    chosen = await options.options(session, owner_id=owner_id)
+    return {name: Setup(found.get(name), every[name], chosen) for name in SEARCH_PROVIDERS}
 
 
 async def save_key(

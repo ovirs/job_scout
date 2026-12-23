@@ -858,31 +858,6 @@ export const saveScreeningRulesMutation = (options?: Partial<Options<SaveScreeni
     return mutationOptions;
 };
 
-/**
- * Save Target Title Frequency
- *
- * Set how often Discovery searches for a Target Title of the current Screening Rules,
- * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
- * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
- * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
- * wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
- * when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
- * days.
- */
-export const saveTargetTitleFrequencyMutation = (options?: Partial<Options<SaveTargetTitleFrequencyData>>): UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> => {
-    const mutationOptions: UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveTargetTitleFrequency({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
 export const getScreeningRulesVersionQueryKey = (options: Options<GetScreeningRulesVersionData>) => createQueryKey('getScreeningRulesVersion', options);
 
 /**
@@ -1284,29 +1259,6 @@ export const listSearchProvidersOptions = (options?: Options<ListSearchProviders
 });
 
 /**
- * Save Search Provider Frequency
- *
- * Set how often Discovery searches through the Search Provider, from its next run: off
- * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
- * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
- * with the reason, when it would bring a frequency longer than Serper's freshness filter
- * into use, so that its Fresh Runs would miss days.
- */
-export const saveSearchProviderFrequencyMutation = (options?: Partial<Options<SaveSearchProviderFrequencyData>>): UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> => {
-    const mutationOptions: UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveSearchProviderFrequency({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
  * Save Search Provider Pages
  *
  * Set the most pages of results a run reads on the Search Provider, from its next run:
@@ -1316,27 +1268,6 @@ export const saveSearchProviderPagesMutation = (options?: Partial<Options<SaveSe
     const mutationOptions: UseMutationOptions<SaveSearchProviderPagesResponse, SaveSearchProviderPagesError, Options<SaveSearchProviderPagesData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await saveSearchProviderPages({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Save Serper Freshness
- *
- * Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
- * day, week or month, or none for no filter. 409, with the reason, when it is shorter than
- * how often a Target Title, an ATS or Serper is searched, so that days would be missed.
- */
-export const saveSerperFreshnessMutation = (options?: Partial<Options<SaveSerperFreshnessData>>): UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> => {
-    const mutationOptions: UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveSerperFreshness({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1566,6 +1497,75 @@ export const saveAtsFrequencyMutation = (options?: Partial<Options<SaveAtsFreque
     const mutationOptions: UseMutationOptions<SaveAtsFrequencyResponse, SaveAtsFrequencyError, Options<SaveAtsFrequencyData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await saveAtsFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Target Title Frequency
+ *
+ * Set how often Discovery searches for a Target Title of the current Screening Rules,
+ * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
+ * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
+ * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
+ * wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
+ * when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
+ * days, whether or not the title has Searches yet.
+ */
+export const saveTargetTitleFrequencyMutation = (options?: Partial<Options<SaveTargetTitleFrequencyData>>): UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> => {
+    const mutationOptions: UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveTargetTitleFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Search Provider Frequency
+ *
+ * Set how often Discovery searches through the Search Provider, from its next run: off
+ * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
+ * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
+ * with the reason, when it would bring a frequency longer than Serper's freshness filter
+ * into use, so that its Fresh Runs would miss days.
+ */
+export const saveSearchProviderFrequencyMutation = (options?: Partial<Options<SaveSearchProviderFrequencyData>>): UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> => {
+    const mutationOptions: UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveSearchProviderFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Serper Freshness
+ *
+ * Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
+ * day, week or month, or none for no filter. 409, with the reason, when it is shorter than
+ * how often a Target Title, an ATS or Serper is searched, so that days would be missed.
+ */
+export const saveSerperFreshnessMutation = (options?: Partial<Options<SaveSerperFreshnessData>>): UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> => {
+    const mutationOptions: UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveSerperFreshness({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

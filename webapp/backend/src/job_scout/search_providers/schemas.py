@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from job_scout.frequencies import Frequency
-from job_scout.search_providers.fresh_runs import Options
+from job_scout.search_providers.domain import Setup
 from job_scout.search_providers.key_check import SEARCH_PROVIDER_NAMES
 from job_scout.search_providers.models import (
     FRESH_RUN_PROVIDERS,
@@ -11,7 +11,6 @@ from job_scout.search_providers.models import (
     Freshness,
     FullSweepFrequency,
     SearchProvider,
-    SearchProviderKey,
 )
 from job_scout.settings import domain as settings
 from job_scout.settings.schemas import ProviderKeyRead
@@ -37,17 +36,12 @@ class SearchProviderRead(BaseModel):
     fresh_runs: FreshRunsRead | None
 
     @classmethod
-    def of(
-        cls,
-        search_provider: SearchProvider,
-        key: SearchProviderKey | None,
-        frequency: Frequency,
-        options: Options,
-    ) -> "SearchProviderRead":
+    def of(cls, search_provider: SearchProvider, setup: Setup) -> "SearchProviderRead":
+        key, options = setup.key, setup.options
         return cls(
             search_provider=search_provider,
             name=SEARCH_PROVIDER_NAMES[search_provider],
-            frequency=frequency,
+            frequency=setup.frequency,
             key=None
             if key is None
             else ProviderKeyRead(masked=settings.masked(key.api_key), saved_at=key.saved_at),
