@@ -857,9 +857,9 @@ export const listSearchRequests = <ThrowOnError extends boolean = false>(options
  * the settings as saved with the draft's laid over them, so that a change can be weighed
  * before it is saved; nothing is saved. It replays the next 30 days with the rules that say
  * what is due, from each combination's own history, every run taken to succeed, each
- * counted at what past successful runs of its host, Search Provider and kind made on
- * average, up to its pages, or at its pages with no such run yet. 422 for a frequency of no
- * known ATS.
+ * counted at a request a page, at the pages past successful runs of its host, Search
+ * Provider and kind read on average, up to its pages, or at its pages with no such run yet.
+ * 422 for a frequency of no known ATS.
  */
 export const estimateSearchRequests = <ThrowOnError extends boolean = false>(options: Options<EstimateSearchRequestsData, ThrowOnError>): RequestResult<EstimateSearchRequestsResponses, EstimateSearchRequestsErrors, ThrowOnError> => (options.client ?? client).post<EstimateSearchRequestsResponses, EstimateSearchRequestsErrors, ThrowOnError>({
     url: '/api/settings/search-providers/estimate',

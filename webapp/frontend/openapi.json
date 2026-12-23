@@ -3088,7 +3088,7 @@
     "/api/settings/search-providers/estimate": {
       "post": {
         "summary": "Estimate Search Requests",
-        "description": "What a month of Discovery would make through each Search Provider, in requests, for\nthe settings as saved with the draft's laid over them, so that a change can be weighed\nbefore it is saved; nothing is saved. It replays the next 30 days with the rules that say\nwhat is due, from each combination's own history, every run taken to succeed, each\ncounted at what past successful runs of its host, Search Provider and kind made on\naverage, up to its pages, or at its pages with no such run yet. 422 for a frequency of no\nknown ATS.",
+        "description": "What a month of Discovery would make through each Search Provider, in requests, for\nthe settings as saved with the draft's laid over them, so that a change can be weighed\nbefore it is saved; nothing is saved. It replays the next 30 days with the rules that say\nwhat is due, from each combination's own history, every run taken to succeed, each\ncounted at a request a page, at the pages past successful runs of its host, Search\nProvider and kind read on average, up to its pages, or at its pages with no such run yet.\n422 for a frequency of no known ATS.",
         "operationId": "estimate_search_requests",
         "requestBody": {
           "content": {
