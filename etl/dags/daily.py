@@ -1,6 +1,6 @@
-"""DAG 1, daily: report the ETL's adapters to the webapp, then run Discovery, so a company
-discovered in the morning is pulled the same day. The board pulls follow Discovery as they
-are built.
+"""DAG 1, daily: report the ETL's adapters to the webapp, then run Discovery, then pull every
+watched board, each ATS's in a task of its own side by side, so a company discovered in the
+morning is pulled the same day.
 
 Each task runs an entrypoint from `job_scout_etl.tasks`, where the work is; the DAG only says
 when, in what order and with what retries. Settings are read when a task runs, not when the
@@ -44,7 +44,14 @@ def daily() -> None:
         (Endpoints 4 to 6). A failed run is reported to the webapp and does not fail the task."""
         return asdict(asyncio.run(tasks.discovery(EtlSettings())))
 
-    report_adapters() >> discovery()
+    @task
+    def pull_greenhouse() -> dict[str, int]:
+        """Pull every watched Greenhouse board in one request each and submit it as a complete
+        snapshot (Endpoints 1 to 3). A failed pull is reported to the webapp and does not fail
+        the task."""
+        return asdict(asyncio.run(tasks.pull_greenhouse(EtlSettings())))
+
+    report_adapters() >> discovery() >> [pull_greenhouse()]
 
 
 daily()

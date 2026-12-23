@@ -6,14 +6,16 @@ Each takes the ETL's settings and, in tests, the HTTP transport every request go
 
 import httpx2
 
+from job_scout_etl import board_pulls, search_providers
 from job_scout_etl import discovery as discovery_run
-from job_scout_etl import search_providers
 from job_scout_etl.adapters import ADAPTERS
+from job_scout_etl.board_pulls import BoardPulls
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.discovery import Discovered
+from job_scout_etl.greenhouse import Greenhouse
 from job_scout_etl.webapp_api import WebappApi
 
-__all__ = ["Discovered", "discovery", "report_adapters"]
+__all__ = ["BoardPulls", "Discovered", "discovery", "pull_greenhouse", "report_adapters"]
 
 
 async def report_adapters(
@@ -39,3 +41,18 @@ async def discovery(
             plan.search_providers, settings, transport=transport
         ) as providers:
             return await discovery_run.run(webapp, plan, providers)
+
+
+async def pull_greenhouse(
+    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+) -> BoardPulls:
+    """Pull every watched Greenhouse board (from Endpoint 1) in one request each, and submit
+    each as a complete snapshot, descriptions included (Endpoint 2), or report its failed pull
+    (Endpoint 3). A board that fails does not stop the others, nor fail the task: only the
+    webapp's not answering does."""
+    async with (
+        WebappApi.open(settings, transport=transport) as webapp,
+        board_pulls.connect(transport=transport) as http,
+    ):
+        adapter = Greenhouse(http, retry_wait_seconds=settings.board_retry_wait_seconds)
+        return await board_pulls.run(webapp, adapter)

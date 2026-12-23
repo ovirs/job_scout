@@ -198,6 +198,7 @@ def etl(webapp_app: FastAPI) -> Etl:
         api_retry_wait_seconds=0,
         search_retry_wait_seconds=0,
         brave_request_interval_seconds=0,
+        board_retry_wait_seconds=0,
     )
     return Etl(settings, EtlTransport(webapp, outside), webapp, outside)
 

@@ -20,15 +20,27 @@ def test_the_dags_import_without_errors(dag_bag: DagBag) -> None:
     assert set(dag_bag.dag_ids) == {"daily"}
 
 
-def test_the_daily_dag_reports_the_adapters_then_runs_discovery(dag_bag: DagBag) -> None:
+def test_the_daily_dag_reports_the_adapters_runs_discovery_then_pulls_the_boards(
+    dag_bag: DagBag,
+) -> None:
     daily = dag_bag.dags["daily"]
 
-    # Each task by its upstream tasks: `report_adapters` comes first, then `discovery`, which
-    # the board pulls will follow
+    # Each task by its upstream tasks: `report_adapters` comes first, then `discovery`, then
+    # each ATS's board pull, side by side
     assert {task.task_id: task.upstream_task_ids for task in daily.tasks} == {
         "report_adapters": set(),
         "discovery": {"report_adapters"},
+        "pull_greenhouse": {"discovery"},
     }
+
+
+def test_a_failed_task_fails_the_daily_run(dag_bag: DagBag) -> None:
+    daily = dag_bag.dags["daily"]
+
+    # Airflow judges a run by its last tasks: a board pull that ran whatever came before it
+    # would hide a failed Discovery. A task fails only when the webapp cannot be reached, and
+    # then no board can be pulled anyway
+    assert {task.trigger_rule for task in daily.tasks} == {"all_success"}
 
 
 def test_the_daily_dag_runs_every_day(dag_bag: DagBag) -> None:

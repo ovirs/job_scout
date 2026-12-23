@@ -24,5 +24,9 @@ class EtlSettings(BaseSettings):
     # each later retry waits twice as long as the one before
     search_retry_wait_seconds: float = 2.0
 
+    # How long a request to an ATS it could not answer waits before its first retry; each
+    # later retry waits twice as long as the one before
+    board_retry_wait_seconds: float = 2.0
+
     # How long Brave's requests are spaced apart, to stay under its per-second limit
     brave_request_interval_seconds: float = 1.0
