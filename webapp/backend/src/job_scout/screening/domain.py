@@ -326,6 +326,7 @@ async def _count(session: AsyncSession, owner_id: uuid.UUID, needs: ColumnElemen
 class Inputs:
     """What a run screens, read as it starts."""
 
+    run_id: int
     rules: Rules
     posting: Posting
     version: int  # the posting's `screening_version`
@@ -339,16 +340,17 @@ class Inputs:
 
 async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
     """Whether the posting still needs the run as its turn comes, on each attempt: not once
-    the model was switched, nor once the posting has every score it needs, thresholds
-    tightened since having taken its Focus check away, say. Without Screening Rules to screen
-    against it is wanted, for `gather` to say why it cannot run."""
+    the model was switched, nor once the posting closed, or has every score it needs,
+    thresholds tightened since having taken its Focus check away, say. Without Screening Rules
+    to screen against it is wanted, for `gather` to say why it cannot run."""
     settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
-    if run.requested_model != settings.model:
+    # Read again, for `gather` too: it may have closed or changed while a save held the lock
+    posting = await session.get_one(JobPosting, run.job_posting_id, populate_existing=True)
+    if run.requested_model != settings.model or posting.closed_at is not None:
         return False
     rules = await _current_rules(session, run.owner_id)
     if rules is None or not rules.usable():
         return True
-    posting = await session.get_one(JobPosting, run.job_posting_id)
     if not _is_up_to_date(posting, rules.hash(), settings.model):
         return True
     return _to_ask_focuses(rules, posting, settings.posting) is not None
@@ -424,6 +426,7 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
             return await focuses_still_wanted(later, run_id, scores)
 
     return Inputs(
+        run_id=run_id,
         rules=rules,
         posting=posting_of(posting),
         version=run.screening_version,

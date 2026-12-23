@@ -117,9 +117,9 @@ async def _ask_focuses(
 
 class AnsweredFirst:
     """The answered first requests of runs whose second request was put off, until each run
-    goes on: the oldest forgotten past `KEPT_AT_MOST`. Kept by what was asked, with which
-    model and for which version of the posting's Screening, so that one is only ever used for
-    the very same request, and for none once that Screening was withdrawn."""
+    goes on: the oldest forgotten past `KEPT_AT_MOST`. Kept by the run and what
+    it asked, with which model and for which version of its posting's Screening, so that one is
+    only ever used for the very same request, and for none once that Screening was withdrawn."""
 
     KEPT_AT_MOST = 1_000
 
@@ -140,7 +140,9 @@ class AnsweredFirst:
 
 
 def _asked(inputs: Inputs, request: DecisionRequest) -> str:
-    asked = json.dumps([inputs.model, inputs.version, asdict(request)], sort_keys=True)
+    asked = json.dumps(
+        [inputs.run_id, inputs.version, inputs.model, asdict(request)], sort_keys=True
+    )
     return hashlib.sha256(asked.encode()).hexdigest()
 
 

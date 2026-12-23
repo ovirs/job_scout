@@ -1239,3 +1239,56 @@ async def test_scores_that_may_be_of_a_target_title_called_other_are_asked_for_a
     await run_queued_tasks()
     assert asked(fake_decisions) == [(NEAR, FIRST)]
     assert len((await preview(api, title=0.4))["focus_checks"]) == 1
+
+
+async def test_a_kept_first_answer_is_never_used_for_another_posting(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+) -> None:
+    put_off = [Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)]
+
+    def decide(request: DecisionRequest) -> Any:
+        return put_off.pop() if put_off and set(request.questions) == FOCUS_ONLY else {}
+
+    fake_decisions.decide_with(decide)
+    await ingested(api, pulled("p1", title=FITS), pulled("p2", title=FITS))  # the same but for ids
+    await run_queued_tasks()
+
+    # One is put off after its first answer; the other asks its own before that one goes on
+    assert [questions for _, questions in asked(fake_decisions)] == [
+        FIRST,
+        FOCUS_ONLY,
+        FIRST,
+        FOCUS_ONLY,
+        FOCUS_ONLY,
+    ]
+    assert {each["screened_in"] for each in (await board_postings(api)).values()} == {True}
+
+
+@pytest.mark.parametrize("change", ["closed", "text"])
+async def test_a_posting_changed_while_its_run_waits_for_a_save_is_read_again(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+    runtime: Runtime,
+    change: str,
+) -> None:
+    await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    await confirm(api, title=0.4)
+    await screen_now(settings)
+    async with runtime.sessions.begin() as saving:
+        await screening_settings.lock_for_change(saving, owner_id=LOCAL_USER_ID)
+        running = asyncio.ensure_future(run_queued_tasks())
+        done, _ = await asyncio.wait({running}, timeout=0.5)
+        assert not done
+        if change == "closed":
+            await ingested(api)
+        else:
+            await ingested(api, pulled(NEAR, title=NEAR, description="Bake bread."))
+    await running
+
+    if change == "closed":
+        assert asked(fake_decisions) == []
+    else:
+        assert asked(fake_decisions) == [(NEAR, FIRST), (NEAR, FOCUS_ONLY)]
+        assert "Bake bread." in fake_decisions.calls[1].input
