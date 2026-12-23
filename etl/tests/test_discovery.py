@@ -277,7 +277,7 @@ def asked_what_is_due(etl: Etl) -> int:
     return sum(
         1
         for request in etl.webapp.requests
-        if request.method == "GET" and request.url.path == "/api/etl/searches"
+        if request.method == "POST" and request.url.path == "/api/etl/searches/due"
     )
 
 
@@ -490,17 +490,19 @@ async def test_each_host_is_one_run_of_urls_and_serper_titles_only_in_ranking_or
             **a_run,
             "host": "job-boards.greenhouse.io",
             "requests": 1,
+            "pages": 1,
             "results": [
                 {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
                 {"url": greenhouse(2)["url"], "title": "Greenhouse job 2"},
             ],
         },
-        # An empty first page is asked for again
-        {**a_run, "host": "boards.greenhouse.io", "requests": 2, "results": []},
+        # An empty first page is asked for again: one page, read with two requests
+        {**a_run, "host": "boards.greenhouse.io", "requests": 2, "pages": 1, "results": []},
         {
             **a_run,
             "host": "jobs.lever.co",
             "requests": 1,
+            "pages": 1,
             "results": [
                 {"url": greenhouse(3)["url"], "title": "Greenhouse job 3"},
                 {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
@@ -533,6 +535,7 @@ async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
         "kind": "full",
         "freshness": "none",
         "requests": 1,
+        "pages": 1,
         "results": [{"url": workday(2)["url"], "title": None}, {"url": both["url"], "title": None}],
     }
     assert await boards(user) == [WORKDAY_BOARD]
@@ -1530,10 +1533,13 @@ async def set_lever_daily(user: httpx2.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
-async def due_now(user: httpx2.AsyncClient) -> list[tuple[str, str, str]]:
-    """The Search Runs the webapp says are due, as `(provider, kind, freshness)`, in order."""
-    response = await user.get("/api/etl/searches", headers=ETL)
+async def due_now(user: httpx2.AsyncClient, settings: Settings) -> list[tuple[str, str, str]]:
+    """The Search Runs the webapp says are due, as `(provider, kind, freshness)`, in order: a
+    look, which leaves them to the ETL's next Discovery run rather than holding them."""
+    response = await user.post("/api/etl/searches/due", json={"batch_id": "look"}, headers=ETL)
     assert response.status_code == 200, response.text
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("DELETE FROM search_run_leases WHERE batch_id = 'look'")
     return [(r["provider"], r["kind"], r["freshness"]) for r in response.json()["search_runs"]]
 
 
@@ -1591,7 +1597,7 @@ async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_th
     await discover(etl)  # a Fresh Run
     days_pass(webapp_settings, 1)
     # A Fresh Run is due, and so is the weekly Full Sweep: only the Full Sweep runs
-    assert await due_now(user) == [("serper", "full", "none")]
+    assert await due_now(user, webapp_settings) == [("serper", "full", "none")]
     # Its first page is read; its second fails, even when asked again
     serper.answer_next(
         q, serper_page(*[lever(n) for n in range(10)]), *[httpx2.Response(500)] * ATTEMPTS
@@ -1626,14 +1632,14 @@ async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_th
     assert (await last_runs(user))["remote"][0] == "failed"
 
     # Nothing else is due for it that UTC day, of either kind
-    assert await due_now(user) == []
+    assert await due_now(user, webapp_settings) == []
     serper.asked.clear()
     assert await discover(etl) == tasks.Discovered(searches=0, failed=0)
     assert serper.asked == []
 
     # The next day, only the Full Sweep is due
     days_pass(webapp_settings, 1)
-    assert await due_now(user) == [("serper", "full", "none")]
+    assert await due_now(user, webapp_settings) == [("serper", "full", "none")]
 
 
 @pytest.mark.parametrize(

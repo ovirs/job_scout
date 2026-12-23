@@ -687,6 +687,47 @@ export type DocumentVersionRead = {
 };
 
 /**
+ * DueAsk
+ *
+ * Discovery's ask for what is due.
+ */
+export type DueAsk = {
+    /**
+     * Batch Id
+     */
+    batch_id: string;
+};
+
+/**
+ * EstimateDraft
+ *
+ * Settings on screen, not saved yet, each laid over the saved one it names; those left
+ * out are as saved.
+ */
+export type EstimateDraft = {
+    /**
+     * Frequencies
+     */
+    frequencies?: {
+        [key in SearchProvider]?: Frequency;
+    };
+    /**
+     * Pages
+     */
+    pages?: {
+        [key in SearchProvider]?: number;
+    };
+    freshness?: Freshness | null;
+    full_sweep?: FullSweepFrequency | null;
+    /**
+     * Ats Frequencies
+     */
+    ats_frequencies?: {
+        [key: string]: Frequency;
+    };
+};
+
+/**
  * EtlSearchProvider
  *
  * A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):
@@ -707,6 +748,10 @@ export type EtlSearchProvider = {
  * Provider.
  */
 export type EtlSearchRun = {
+    /**
+     * Run Id
+     */
+    run_id: string;
     /**
      * Search Id
      */
@@ -733,13 +778,18 @@ export type EtlSearchRun = {
      * Max Pages
      */
     max_pages: number;
+    /**
+     * Max Requests
+     */
+    max_requests: number;
 };
 
 /**
  * EtlSearches
  *
  * What Discovery is to run now: the Search Providers in use, with their keys, and the
- * Search Runs that are due.
+ * Search Runs that are due and fit in what is left of their Search Provider's Monthly
+ * Cap.
  */
 export type EtlSearches = {
     /**
@@ -1299,6 +1349,19 @@ export type ModelsRead = {
 };
 
 /**
+ * MonthlyCapSave
+ *
+ * The most requests Discovery makes through a Search Provider in a calendar month (UTC);
+ * null turns the cap off.
+ */
+export type MonthlyCapSave = {
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
+};
+
+/**
  * NoteAdd
  */
 export type NoteAdd = {
@@ -1665,6 +1728,10 @@ export type SearchFailure = {
      */
     requests: number;
     /**
+     * Pages
+     */
+    pages: number;
+    /**
      * Error
      */
     error: string;
@@ -1692,7 +1759,7 @@ export type SearchProvider = 'serper' | 'brave';
  * SearchProviderRead
  *
  * A Search Provider, the owner's key for it, never in full, how often Discovery searches
- * through it once it has a key, and the most pages a run reads on it.
+ * through it once it has a key, the most pages a run reads on it, and its Monthly Cap.
  */
 export type SearchProviderRead = {
     search_provider: SearchProvider;
@@ -1707,6 +1774,10 @@ export type SearchProviderRead = {
      */
     pages: number;
     fresh_runs: FreshRunsRead | null;
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
 };
 
 /**
@@ -1746,6 +1817,73 @@ export type SearchRead = {
      * Leads Found
      */
     leads_found: number;
+};
+
+/**
+ * SearchRequestsEstimateRead
+ *
+ * What a month of Discovery would make through a Search Provider.
+ */
+export type SearchRequestsEstimateRead = {
+    search_provider: SearchProvider;
+    /**
+     * In Use
+     */
+    in_use: boolean;
+    /**
+     * Runs
+     */
+    runs: number;
+    /**
+     * Requests
+     */
+    requests: number;
+};
+
+/**
+ * SearchRequestsRead
+ *
+ * What a Search Provider used of its Monthly Cap this calendar month (UTC), and whether
+ * the cap has stopped Discovery on it.
+ */
+export type SearchRequestsRead = {
+    search_provider: SearchProvider;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Month
+     */
+    month: string;
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
+    /**
+     * Requests
+     */
+    requests: number;
+    /**
+     * Held
+     */
+    held: number;
+    /**
+     * Left
+     */
+    left: number | null;
+    /**
+     * Stopped
+     */
+    stopped: boolean;
+    /**
+     * Run Pages
+     */
+    run_pages: number;
+    /**
+     * Resumes On
+     */
+    resumes_on: string | null;
 };
 
 /**
@@ -1790,6 +1928,10 @@ export type SearchResults = {
      * Requests
      */
     requests: number;
+    /**
+     * Pages
+     */
+    pages: number;
     /**
      * Results
      */
@@ -3889,6 +4031,36 @@ export type SaveSearchProviderPagesResponses = {
 
 export type SaveSearchProviderPagesResponse = SaveSearchProviderPagesResponses[keyof SaveSearchProviderPagesResponses];
 
+export type SaveSearchProviderMonthlyCapData = {
+    body: MonthlyCapSave;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/monthly-cap';
+};
+
+export type SaveSearchProviderMonthlyCapErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSearchProviderMonthlyCapError = SaveSearchProviderMonthlyCapErrors[keyof SaveSearchProviderMonthlyCapErrors];
+
+export type SaveSearchProviderMonthlyCapResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSearchProviderMonthlyCapResponse = SaveSearchProviderMonthlyCapResponses[keyof SaveSearchProviderMonthlyCapResponses];
+
 export type SaveSerperFullSweepData = {
     body: FullSweepSave;
     path?: never;
@@ -4246,6 +4418,51 @@ export type SaveSerperFreshnessResponses = {
 
 export type SaveSerperFreshnessResponse = SaveSerperFreshnessResponses[keyof SaveSerperFreshnessResponses];
 
+export type ListSearchRequestsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/search-providers/usage';
+};
+
+export type ListSearchRequestsResponses = {
+    /**
+     * Response List Search Requests
+     *
+     * Successful Response
+     */
+    200: Array<SearchRequestsRead>;
+};
+
+export type ListSearchRequestsResponse = ListSearchRequestsResponses[keyof ListSearchRequestsResponses];
+
+export type EstimateSearchRequestsData = {
+    body: EstimateDraft;
+    path?: never;
+    query?: never;
+    url: '/api/settings/search-providers/estimate';
+};
+
+export type EstimateSearchRequestsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EstimateSearchRequestsError = EstimateSearchRequestsErrors[keyof EstimateSearchRequestsErrors];
+
+export type EstimateSearchRequestsResponses = {
+    /**
+     * Response Estimate Search Requests
+     *
+     * Successful Response
+     */
+    200: Array<SearchRequestsEstimateRead>;
+};
+
+export type EstimateSearchRequestsResponse = EstimateSearchRequestsResponses[keyof EstimateSearchRequestsResponses];
+
 export type GetDiscoveryOptionsData = {
     body?: never;
     path?: never;
@@ -4473,11 +4690,20 @@ export type ReportPullOutcomeResponses = {
 export type ReportPullOutcomeResponse = ReportPullOutcomeResponses[keyof ReportPullOutcomeResponses];
 
 export type EtlSearchesData = {
-    body?: never;
+    body: DueAsk;
     path?: never;
     query?: never;
-    url: '/api/etl/searches';
+    url: '/api/etl/searches/due';
 };
+
+export type EtlSearchesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EtlSearchesError = EtlSearchesErrors[keyof EtlSearchesErrors];
 
 export type EtlSearchesResponses = {
     /**

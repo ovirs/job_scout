@@ -25,7 +25,7 @@ class FreshRunsRead(BaseModel):
 
 class SearchProviderRead(BaseModel):
     """A Search Provider, the owner's key for it, never in full, how often Discovery searches
-    through it once it has a key, and the most pages a run reads on it."""
+    through it once it has a key, the most pages a run reads on it, and its Monthly Cap."""
 
     search_provider: SearchProvider
     name: str
@@ -34,6 +34,8 @@ class SearchProviderRead(BaseModel):
     pages: int
     # Serper's Fresh Runs and Full Sweeps; null for one whose every run is a Full Sweep
     fresh_runs: FreshRunsRead | None
+    # The most requests Discovery makes through it in a calendar month (UTC); null when off
+    monthly_cap: int | None
 
     @classmethod
     def of(cls, search_provider: SearchProvider, setup: Setup) -> "SearchProviderRead":
@@ -49,6 +51,7 @@ class SearchProviderRead(BaseModel):
             fresh_runs=FreshRunsRead(freshness=options.freshness, full_sweep=options.full_sweep)
             if search_provider in FRESH_RUN_PROVIDERS
             else None,
+            monthly_cap=setup.monthly_cap,
         )
 
 
@@ -64,3 +67,10 @@ class FreshnessSave(BaseModel):
 
 class FullSweepSave(BaseModel):
     full_sweep: FullSweepFrequency = Field(examples=["every_4_weeks"])
+
+
+class MonthlyCapSave(BaseModel):
+    """The most requests Discovery makes through a Search Provider in a calendar month (UTC);
+    null turns the cap off."""
+
+    monthly_cap: Annotated[int, Field(ge=1, examples=[2000])] | None

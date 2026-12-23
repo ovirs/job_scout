@@ -95,6 +95,10 @@ DEFAULT_PAGES: dict[SearchProvider, int] = {"serper": 6, "brave": 2}
 # The most pages the owner may have a run read: Brave serves no page past its tenth
 MAX_PAGES = 10
 
+# The most requests Discovery makes through each Search Provider in a calendar month (UTC)
+# unless the owner says
+DEFAULT_MONTHLY_CAPS: dict[SearchProvider, int] = {"serper": 2000, "brave": 900}
+
 
 class SearchProviderOptions(Base):
     """How the owner wants Discovery to run on a Search Provider, where they chose: the most
@@ -110,3 +114,28 @@ class SearchProviderOptions(Base):
     pages: Mapped[int | None]
     freshness: Mapped[Freshness | None] = mapped_column(String)
     full_sweep: Mapped[FullSweepFrequency | None] = mapped_column(String)
+
+
+class SearchProviderCap(Base):
+    """The owner's Monthly Cap on a Search Provider, in requests, when they chose one: null
+    turns it off. Without a row, `DEFAULT_MONTHLY_CAPS`."""
+
+    __tablename__ = "search_provider_caps"
+    __table_args__ = (UniqueConstraint("owner_id", "search_provider"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    search_provider: Mapped[SearchProvider] = mapped_column(String)
+    monthly_cap: Mapped[int | None]
+
+
+class SearchKeyCheck(Base):
+    """One search request the webapp made to check a key, which the Search Provider answered,
+    whether it took the key or not: it counts as use, like a Search Run's requests."""
+
+    __tablename__ = "search_key_checks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    search_provider: Mapped[SearchProvider] = mapped_column(String)
+    checked_at: Mapped[datetime]

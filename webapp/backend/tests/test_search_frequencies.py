@@ -7,9 +7,9 @@ from typing import Any
 import httpx
 import pytest
 from test_discovery import filed, leads, result, run_sql
-from test_etl_api import ETL, report_adapters
+from test_etl_api import report_adapters
 from test_screening_rules import REMOTE_US, STAFF, location, saved, set_frequency, title
-from test_searches import GREENHOUSE, due, report_failure, save_key, screen
+from test_searches import GREENHOUSE, ask_due, due, report_failure, save_key, screen
 
 from job_scout.config import Settings
 
@@ -136,7 +136,7 @@ async def test_a_search_provider_turned_off_keeps_its_key_and_is_not_searched_th
 
     assert response.status_code == 200, response.text
     assert (response.json()["frequency"], response.json()["key"] is not None) == ("off", True)
-    handed = (await client.get("/api/etl/searches", headers=ETL)).json()
+    handed = (await ask_due(client)).json()
     assert [each["provider"] for each in handed["search_providers"]] == ["serper"]
     assert await due_runs(client) == [(search_id, "jobs.lever.co", "serper")]
     listed = (await client.get("/api/settings/search-providers")).json()
@@ -157,11 +157,13 @@ async def test_the_etl_is_handed_each_due_run_with_what_it_runs_in_order(
     await save_key(client, "brave")
     await save_key(client, "serper")
 
-    response = await client.get("/api/etl/searches", headers=ETL)
+    response = await ask_due(client)
 
     assert response.status_code == 200
     handed = response.json()
     assert [each["provider"] for each in handed["search_providers"]] == ["serper", "brave"]
+    run_ids = [run.pop("run_id") for run in handed["search_runs"]]
+    assert len(set(run_ids)) == len(run_ids)  # each to report its run by
     assert handed["search_runs"][0] == {
         "search_id": first,
         "target_title": STAFF,
@@ -171,6 +173,7 @@ async def test_the_etl_is_handed_each_due_run_with_what_it_runs_in_order(
         "kind": "full",
         "freshness": "none",
         "max_pages": 6,
+        "max_requests": 6,
     }
     hosts = [GREENHOUSE, OLD_GREENHOUSE, "jobs.lever.co"]
     assert await due_runs(client) == [
@@ -191,7 +194,7 @@ async def test_nothing_is_due_without_a_search_provider_in_use(
     await save_key(client)
     await set_provider(client, "serper", "off")
 
-    handed = (await client.get("/api/etl/searches", headers=ETL)).json()
+    handed = (await ask_due(client)).json()
     assert handed == {"search_providers": [], "search_runs": []}
 
 

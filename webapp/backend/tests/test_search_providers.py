@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from conftest import FakeSearchProviders
 from sqlalchemy.exc import ProgrammingError
-from test_etl_api import ETL
+from test_searches import ask_due
 
 from job_scout.config import Settings
 
@@ -53,7 +53,7 @@ async def shown(client: httpx.AsyncClient) -> dict[str, str | None]:
 
 
 async def handed_to_the_etl(client: httpx.AsyncClient) -> list[dict[str, Any]]:
-    response = await client.get("/api/etl/searches", headers=ETL)
+    response = await ask_due(client)
     assert response.status_code == 200
     handed: list[dict[str, Any]] = response.json()["search_providers"]
     return handed
@@ -66,7 +66,8 @@ async def test_with_no_key_each_search_provider_is_listed_and_the_etl_is_handed_
 
     assert response.json() == [
         # Serper searched through daily, and Brave weekly, unless the user says; 6 pages of 10
-        # results on Serper and 2 of 20 on Brave, and Fresh Runs on Serper only
+        # results on Serper and 2 of 20 on Brave, Fresh Runs on Serper only, and a Monthly Cap
+        # of 2,000 requests on Serper and 900 on Brave
         {
             "search_provider": "serper",
             "name": "Serper",
@@ -74,6 +75,7 @@ async def test_with_no_key_each_search_provider_is_listed_and_the_etl_is_handed_
             "frequency": "daily",
             "pages": 6,
             "fresh_runs": {"freshness": "past_week", "full_sweep": "every_4_weeks"},
+            "monthly_cap": 2000,
         },
         {
             "search_provider": "brave",
@@ -82,6 +84,7 @@ async def test_with_no_key_each_search_provider_is_listed_and_the_etl_is_handed_
             "frequency": "weekly",
             "pages": 2,
             "fresh_runs": None,
+            "monthly_cap": 900,
         },
     ]
     assert await handed_to_the_etl(client) == []

@@ -38,7 +38,7 @@ class SearchRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    run_id: Mapped[str]  # made by the ETL, the same on every retry of a report
+    run_id: Mapped[str]  # the one it was handed out under, the same on every retry of a report
     search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"), index=True)
     host: Mapped[str]
     search_provider: Mapped[SearchProvider] = mapped_column(String)
@@ -47,6 +47,9 @@ class SearchRun(Base):
     freshness: Mapped[Freshness] = mapped_column(String, server_default="none")
     ran_at: Mapped[datetime] = mapped_column(server_default=func.now())  # when first reported
     requests: Mapped[int]  # those the Search Provider answered, retries included
+    # The pages of results it read, which a month's estimate averages; None for a run
+    # reported before they were counted
+    pages: Mapped[int | None]
     # How many were submitted, whatever became of them; None while none were, as for a run
     # that failed with nothing found
     results: Mapped[int | None]
@@ -74,3 +77,28 @@ class FirstRun(Base):
     # The last UTC day of it that the limit left one of the ATS's companies out, whichever
     # host it was found on
     left_out_on: Mapped[date | None]
+
+
+class SearchRunLease(Base):
+    """A Search Run handed out to the ETL as due, under the run id the webapp gave it, and the
+    requests it holds of its Search Provider's Monthly Cap until that run is reported: then
+    the run's own requests count instead. One never reported goes on holding them for its
+    month, since they may have been spent."""
+
+    __tablename__ = "search_run_leases"
+    __table_args__ = (UniqueConstraint("owner_id", "run_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Made by the ETL, one per Discovery run: asked again under the same one, what it holds
+    # and is still due is handed out again under the same run id
+    batch_id: Mapped[str]
+    # Made by the webapp as it hands the run out: the ETL reports the run under it, and only
+    # a report of it lets go of what it holds
+    run_id: Mapped[str]
+    search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"))
+    host: Mapped[str]
+    search_provider: Mapped[SearchProvider] = mapped_column(String)
+    kind: Mapped[RunKind] = mapped_column(String)
+    max_requests: Mapped[int]  # the most the run may make, retries included
+    handed_out_at: Mapped[datetime]  # the month it counts in

@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,7 +72,7 @@ async def file_results(
     unless it was reported failed; the caller commits. A retry of results already filed changes
     nothing, and comes to nothing. Raises `searches.NoSuchSearch` and
     `ats_registry.UnknownSearchHost`, filing nothing."""
-    await _lock(session, owner_id)
+    await runs.lock(session, owner_id)
     run = await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id)
     if run is None:
         run = await runs.record(session, reported, owner_id=owner_id, status="ok")
@@ -95,7 +95,7 @@ async def record_failure(
     """Record that a Search Run failed, and why; the caller commits. What it had found is
     filed after, by `file_results`. A run already recorded is left as it is. Raises
     `searches.NoSuchSearch` and `ats_registry.UnknownSearchHost`."""
-    await _lock(session, owner_id)
+    await runs.lock(session, owner_id)
     if await runs.recorded(session, owner_id=owner_id, run_id=reported.run_id) is not None:
         return
     await runs.record(session, reported, owner_id=owner_id, status="failed", error=error)
@@ -181,13 +181,6 @@ async def _room_today(session: AsyncSession, owner_id: uuid.UUID) -> int | None:
     start_of_day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     added = await watchlist.discovered_since(session, owner_id=owner_id, since=start_of_day)
     return max(0, limit - added)
-
-
-async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
-    """Record the owner's Search Runs one at a time until the transaction ends, so two runs
-    never both take the day's last room under the limit."""
-    key = func.hashtextextended(f"discovery:{owner_id}", 0)
-    await session.execute(select(func.pg_advisory_xact_lock(key)))
 
 
 async def limit_companies_per_run(session: AsyncSession, *, owner_id: uuid.UUID) -> int | None:

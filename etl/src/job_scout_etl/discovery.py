@@ -4,13 +4,19 @@ search provider's frequency and the runs it recorded, and what each URL found me
 keeps nothing it finds.
 
 A Search Run is one Search on one search host through one search provider: one query, of the
-kind the webapp says (a Fresh Run, with its freshness filter, or a Full Sweep) and reading at
-most the pages it says, its results submitted in ranking order (Endpoint 5) under an id made
-here, with the number of requests the provider answered. A run whose query fails is reported
-failed (Endpoint 6) first, and what it found, if anything, is then submitted under the same
-id. It never stops the other runs. A run is never run twice in one Discovery run, so a report
-the webapp did not record cannot keep it asking for ever. With no search provider in use, or
-nothing due, nothing is searched or reported: the webapp says why itself.
+kind the webapp says (a Fresh Run, with its freshness filter, or a Full Sweep), reading at
+most the pages it says and making at most the requests it says, retries included: what the
+run holds of the provider's Monthly Cap. Its results are submitted in ranking order
+(Endpoint 5) under the run id the webapp handed it out with, with the number of requests the
+provider answered and of pages read. A run whose query fails is reported failed (Endpoint 6)
+first, and what it found, if anything, is then submitted under the same id. It never stops
+the other runs. A run is never run twice in one Discovery run, so a report the webapp did not
+record cannot keep it asking for ever.
+
+Each Discovery run asks under an id of its own, the same on each of its asks, so that the
+webapp hands out to it, and holds for it, what no other Discovery run going on at the same
+time is handed. With no search provider in use, or nothing due, nothing is searched or
+reported: the webapp says why itself.
 
 What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
 that one odd result fails nothing: a title is submitted without them, and a result whose link
@@ -53,11 +59,12 @@ async def run(webapp: WebappApi, connect: Connect) -> Discovered:
     """Run the Search Runs the webapp says are due, through the providers `connect` makes for
     their keys, submitting each run's results and reporting each failed run, then ask again,
     until nothing new is due."""
+    batch_id = str(uuid.uuid4())
     ran: set[tuple[int, str, str]] = set()
     searched: set[int] = set()
     failed: set[int] = set()
     while True:
-        due = await webapp.due()
+        due = await webapp.due(batch_id)
         todo = [each for each in due.search_runs if each.combination not in ran]
         if not todo:
             _log_end(due.search_runs, ran, in_use=bool(due.search_providers))
@@ -93,7 +100,7 @@ def _log_end(due: Sequence[DueRun], ran: set[tuple[int, str, str]], *, in_use: b
 async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> bool:
     """Run the Search on its host through the provider and report the run, each URL it found
     once, in ranking order. Whether it went well."""
-    answered = Answered()
+    answered = Answered(limit=due.max_requests)
     results: Sequence[SearchResult]
     error: str | None = None
     try:
@@ -112,13 +119,14 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> b
         if url and url not in found:
             found[url] = SearchResult(url=url, title=result.title)
     run = SearchRun(
-        run_id=str(uuid.uuid4()),
+        run_id=due.run_id,
         search_id=due.search_id,
         host=due.host,
         provider=provider.name,
         kind=due.kind,
         freshness=due.freshness,
         requests=answered.count,
+        pages=answered.pages,
     )
     if error is not None:
         log.warning("Search %d failed on %s: %s", due.search_id, due.host, error)

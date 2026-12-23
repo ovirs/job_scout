@@ -11,11 +11,11 @@ import httpx
 import psycopg
 import pytest
 from test_discovery import filed, run_sql, submit
-from test_etl_api import ETL, report_adapters
+from test_etl_api import report_adapters
 from test_screening_rules import REMOTE_US, STAFF, location, saved, set_frequency
 from test_search_frequencies import a_title, days_pass, set_ats, set_provider
 from test_search_runs import lever
-from test_searches import due, report_failure, save_key, screen
+from test_searches import ask_due, due, report_failure, save_key, screen
 
 from job_scout.config import Settings
 from job_scout.owners import LOCAL_USER_ID
@@ -509,7 +509,9 @@ async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
         ]
         for _ in range(500):
             waiting = held.execute(
+                # In this test's database alone: tests in others run at the same time
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
             ).fetchone()
             if waiting == (2,):
                 break
@@ -535,7 +537,7 @@ async def test_the_etl_is_handed_the_filter_and_pages_set(
     await ran(client, search_id, "full", "none")
     days_pass(settings, 1)
 
-    handed = (await client.get("/api/etl/searches", headers=ETL)).json()["search_runs"]
+    handed = (await ask_due(client)).json()["search_runs"]
 
     assert [(run["kind"], run["freshness"], run["max_pages"]) for run in handed] == [
         ("fresh", "past_day", 2)

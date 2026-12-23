@@ -48,6 +48,9 @@ class DueRun:
     """A Search Run the webapp says is due: one Target Title paired with one search word, run
     on one search host through one search provider."""
 
+    # The webapp's, made as it handed the run out: the run is reported under it, and only
+    # that report lets go of what the run holds of its provider's Monthly Cap
+    run_id: str
     search_id: int
     target_title: str
     location_word: str
@@ -56,6 +59,9 @@ class DueRun:
     kind: RunKind
     freshness: Freshness  # how old a page to ask for at most: none for a Full Sweep
     max_pages: int  # the most pages of results to read
+    # The most requests to make, retries included: what the run holds of its provider's
+    # Monthly Cap until it is reported
+    max_requests: int
 
     @property
     def combination(self) -> tuple[int, str, str]:
@@ -77,13 +83,14 @@ class SearchRun:
     """One Search, run on one search host through one search provider, as the webapp records
     it."""
 
-    run_id: str  # the same on every report of the run, so that it is counted once
+    run_id: str  # the one it was handed out under, on every report, so it is counted once
     search_id: int
     host: str
     provider: str
     kind: RunKind
     freshness: Freshness  # the filter it ran with: none for a Full Sweep
     requests: int  # those the provider answered, retries included
+    pages: int  # of results it read
 
 
 @dataclass(frozen=True)
@@ -201,10 +208,13 @@ class WebappApi:
             },
         )
 
-    async def due(self) -> Due:
+    async def due(self, batch_id: str) -> Due:
         """Endpoint 4: the search providers in use with their keys, and the Search Runs that
-        are due, in the order to run them."""
-        answer = await self._call("GET", "/api/etl/searches")
+        are due and fit in their provider's Monthly Cap, in the order to run them, handed out
+        to the Discovery run `batch_id`, each under the run id to report it by: asked again
+        under it, the webapp hands out again, under the same run id, what it handed it, was
+        not reported and is still due."""
+        answer = await self._call("POST", "/api/etl/searches/due", json={"batch_id": batch_id})
         return Due(
             search_providers=[
                 SearchProviderKey(provider=p["provider"], api_key=SecretStr(p["api_key"]))
@@ -212,6 +222,7 @@ class WebappApi:
             ],
             search_runs=[
                 DueRun(
+                    run_id=r["run_id"],
                     search_id=r["search_id"],
                     target_title=r["target_title"],
                     location_word=r["location_word"],
@@ -220,6 +231,7 @@ class WebappApi:
                     kind=r["kind"],
                     freshness=r["freshness"],
                     max_pages=r["max_pages"],
+                    max_requests=r["max_requests"],
                 )
                 for r in answer["search_runs"]
             ],

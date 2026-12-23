@@ -13,10 +13,22 @@ RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 class Answered:
-    """How many requests the other side answered, whatever it answered: each attempt counts."""
+    """How many requests the other side answered, whatever it answered: each attempt counts.
+    With a `limit`, no attempt is made once that many were answered. A caller that reads pages
+    of results counts in `pages` those it read, whatever their requests were."""
 
-    def __init__(self) -> None:
+    def __init__(self, limit: int | None = None) -> None:
         self.count = 0
+        self.limit = limit
+        self.pages = 0
+
+    @property
+    def used_up(self) -> bool:
+        return self.limit is not None and self.count >= self.limit
+
+
+class AllowanceUsed(Exception):
+    """No attempt was made: as many requests were answered as the limit allows."""
 
 
 async def request(
@@ -32,7 +44,8 @@ async def request(
     """Make the call, up to `attempts` times while it goes unanswered: the first retry waits
     `wait_seconds`, and each later one twice as long as the one before. Returns the last
     answer, whatever its status, or raises the last attempt's transport error. Counts the
-    answers in `answered`, when given."""
+    answers in `answered`, when given, and raises `AllowanceUsed` instead of making an attempt
+    past its limit."""
     answered = answered or Answered()
     for attempt in range(attempts - 1):
         try:
@@ -42,6 +55,8 @@ async def request(
         else:
             if response.status_code not in RETRIED_STATUSES:
                 return response
+        if answered.used_up:
+            raise AllowanceUsed  # with no attempt left, without waiting for one
         await asyncio.sleep(wait_seconds * 2**attempt)
     return await _attempt(http, method, url, answered, kwargs)
 
@@ -51,6 +66,8 @@ async def _attempt(
 ) -> httpx2.Response:
     """One attempt, its answer read in full. An answer counts from its headers on, so one that
     then breaks off, or cannot be read, is an answer too."""
+    if answered.used_up:
+        raise AllowanceUsed
     async with http.stream(method, url, **kwargs) as response:
         answered.count += 1
         await response.aread()

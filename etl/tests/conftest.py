@@ -284,24 +284,34 @@ Failure = int | httpx2.TransportError
 _UNCONNECTED = (httpx2.ConnectError, httpx2.ConnectTimeout)
 
 
+# Which calls a failure is for
+Matches = Callable[[httpx2.Request], bool]
+
+
 class Webapp(httpx2.AsyncBaseTransport):
     """The real webapp, in-process. A test can make its next calls fail, and reads the
     requests made."""
 
     def __init__(self, app: FastAPI) -> None:
         self._app = httpx2.ASGITransport(app=app)
-        self._failures: list[tuple[str | None, Failure]] = []
+        self._failures: list[tuple[str | None, Matches | None, Failure]] = []
         self.requests: list[httpx2.Request] = []
 
-    def fail_next(self, *failures: Failure, path: str | None = None) -> None:
-        """Fail the next calls, to `path` only when given, one failure each, in order."""
-        self._failures.extend((path, failure) for failure in failures)
+    def fail_next(
+        self, *failures: Failure, path: str | None = None, matching: Matches | None = None
+    ) -> None:
+        """Fail the next calls, to `path` only when given, and only those `matching` says
+        when given, one failure each, in order."""
+        self._failures.extend((path, matching, failure) for failure in failures)
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         failure = None
-        if self._failures and self._failures[0][0] in (None, request.url.path):
-            _, failure = self._failures.pop(0)
+        if self._failures:
+            path, matching, first = self._failures[0]
+            if path in (None, request.url.path) and (matching is None or matching(request)):
+                self._failures.pop(0)
+                failure = first
         if isinstance(failure, int):
             return httpx2.Response(failure, json={"detail": "Failed by the test"})
         if isinstance(failure, _UNCONNECTED):

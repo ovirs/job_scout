@@ -92,6 +92,7 @@ async def test_a_run_is_recorded_with_what_it_used_and_what_it_came_to(
         host=GREENHOUSE,
         provider="brave",
         requests=3,
+        pages=2,
     )
 
     (run,) = recorded(settings)
@@ -105,6 +106,7 @@ async def test_a_run_is_recorded_with_what_it_used_and_what_it_came_to(
         "kind": "full",
         "freshness": "none",
         "requests": 3,
+        "pages": 2,
         "results": 6,
         "companies_added": 2,
         "companies_over_limit": 3,
@@ -207,6 +209,8 @@ async def test_runs_are_kept_when_their_search_is_dropped_and_recorded_after_it_
         {"kind": "partial"},
         {"requests": -1},
         {"requests": None},
+        {"pages": -1},
+        {"pages": None},
     ],
     ids=str,
 )

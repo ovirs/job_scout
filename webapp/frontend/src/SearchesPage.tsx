@@ -7,6 +7,7 @@ import {
 import type { SearchGroupRead, SearchRead } from './api/types.gen'
 import { age } from './age'
 import { Badge } from './Badge'
+import { CapNotices } from './CapNotices'
 import { FREQUENCY_NAMES } from './FrequencyPicker'
 import { Loading } from './Waiting'
 
@@ -62,6 +63,7 @@ export function SearchesPage() {
         </p>
       )}
       {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
+      <CapNotices />
       {groups.isPending && <Loading />}
       {groups.isError && <p role="alert">Could not load the Searches.</p>}
       {groups.isSuccess && groups.data.length === 0 && (

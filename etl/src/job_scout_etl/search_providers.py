@@ -12,7 +12,9 @@ is the page's own: a Google redirect, which Serper may give instead, is resolved
 
 Every request is retried when the provider could not answer it (see `retries`); any other
 error answer, one still unanswered after the last attempt, or one of a shape the provider
-does not document, fails the query as `SearchFailed`. A failure's message never holds the
+does not document, fails the query as `SearchFailed`. So does reaching the most requests the
+query may make, retries included, the webapp's share of the Monthly Cap for it: no request is
+made past it, and what the pages before found is kept. A failure's message never holds the
 provider's key, even when the provider's answer repeats it.
 """
 
@@ -145,11 +147,13 @@ class Serper:
         try:
             for page in range(1, pages + 1):
                 organic = await self._page(q, page, tbs, answered)
-                if page == 1 and not organic:
+                if page == 1 and not organic and not answered.used_up:
                     # Serper now and then answers a first page with nothing; asked again, it
-                    # answers it properly
+                    # answers it properly. With no request left for it, nothing is what it
+                    # found
                     organic = await self._page(q, page, tbs, answered)
                 results += _serper_results(organic)
+                answered.pages += 1
                 if len(organic) < self.PAGE_SIZE:
                     break  # the last page
         except SearchFailed as failure:
@@ -272,6 +276,7 @@ class Brave:
                 if more is not None and not isinstance(more, bool):
                     raise _unknown_shape("Brave")
                 results += [SearchResult(url=url, title=None) for url in urls if url is not None]
+                answered.pages += 1
                 if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
                     break  # the last page
         except SearchFailed as failure:
@@ -358,6 +363,11 @@ async def _ask(
             answered=answered,
             **kwargs,
         )
+    except retries.AllowanceUsed as used:
+        raise SearchFailed(
+            f"Stopped after {answered.count} requests to {provider}, the most this run may make"
+            " of the Monthly Cap, before every page was read"
+        ) from used
     except httpx2.TransportError as error:
         raise SearchFailed(f"{provider} could not be reached: {type(error).__name__}") from error
     except httpx2.RequestError as error:  # an answer that could not be read, such as one

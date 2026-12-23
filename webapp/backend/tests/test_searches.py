@@ -60,6 +60,7 @@ def search_run(search_id: int, **changed: Any) -> dict[str, Any]:
         "provider": "serper",
         "kind": "full",
         "requests": 1,
+        "pages": 1,
         **changed,
     }
 
@@ -224,10 +225,16 @@ async def save_key(client: httpx.AsyncClient, search_provider: str = "serper") -
     assert response.status_code == 200, response.text
 
 
-async def due(client: httpx.AsyncClient) -> list[dict[str, Any]]:
+async def ask_due(client: httpx.AsyncClient, batch_id: str = "tests") -> httpx.Response:
+    """Endpoint 4, asked under `batch_id`. Every ask under the same one hands out afresh what
+    the one before was handed and did not report, so asking again is only asking again."""
+    return await client.post("/api/etl/searches/due", json={"batch_id": batch_id}, headers=ETL)
+
+
+async def due(client: httpx.AsyncClient, batch_id: str = "tests") -> list[dict[str, Any]]:
     """The Search Runs the ETL is handed as due, in order (Endpoint 4)."""
-    response = await client.get("/api/etl/searches", headers=ETL)
-    assert response.status_code == 200
+    response = await ask_due(client, batch_id)
+    assert response.status_code == 200, response.text
     runs: list[dict[str, Any]] = response.json()["search_runs"]
     return runs
 

@@ -66,3 +66,76 @@ export function SettingPicker<T extends string>({
     </div>
   )
 }
+
+/** A choice of one of `names` that is not saved until the user says: changed, it shows the
+ * change as not saved yet, with Save and Discard, so that its effect can be weighed first.
+ * `draft` is the change, undefined while there is none; `onDraft` sets or drops it. */
+export function DraftPicker<T extends string>({
+  label,
+  names,
+  saved,
+  draft,
+  onDraft,
+  onSave,
+  saving = false,
+  justSaved = false,
+  failed = null,
+}: {
+  label: string
+  names: Record<T, string>
+  saved: T
+  draft: T | undefined
+  onDraft: (value: T | undefined) => void
+  onSave: (value: T) => void
+  saving?: boolean
+  justSaved?: boolean
+  failed?: string | null
+}) {
+  const changed = draft !== undefined && draft !== saved
+  return (
+    <div className="actions">
+      <label>
+        {label}
+        <select
+          value={draft ?? saved}
+          disabled={saving}
+          aria-busy={saving}
+          onChange={(event) => {
+            const value = event.target.value as T
+            onDraft(value === saved ? undefined : value)
+          }}
+        >
+          {(Object.keys(names) as T[]).map((each) => (
+            <option key={each} value={each}>
+              {names[each]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {changed && (
+        <>
+          <span className="hint">Not saved</span>
+          <button
+            type="button"
+            aria-label={`Save ${label}`}
+            onClick={() => onSave(draft)}
+            disabled={saving}
+            aria-busy={saving}
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            aria-label={`Discard ${label}`}
+            onClick={() => onDraft(undefined)}
+            disabled={saving}
+          >
+            Discard
+          </button>
+        </>
+      )}
+      {!changed && justSaved && !saving && <span className="hint">Saved</span>}
+      {failed !== null && <p role="alert">{failed}</p>}
+    </div>
+  )
+}
