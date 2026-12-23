@@ -3,7 +3,7 @@ whom, which step and posting, whether the work was automatic and part of a First
 API sums this month's tokens per Provider, model and step for Settings."""
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -31,7 +31,7 @@ from job_scout.llm.interface import Usage
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_usage.domain import month_start
 from job_scout.owners import LOCAL_USER_ID
-from job_scout.runtime import Runtime, open_runtime
+from job_scout.runtime import Runtime
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -44,12 +44,6 @@ TOKENS = {
     "cache_write_tokens": A_CALLS_USAGE.cache_write_tokens,
     "output_tokens": A_CALLS_USAGE.output_tokens,
 }
-
-
-@pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
-    async with open_runtime(settings) as runtime:
-        yield runtime
 
 
 def calls(settings: Settings) -> list[dict[str, Any]]:

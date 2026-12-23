@@ -7,7 +7,7 @@ postings end to end."""
 
 import asyncio
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -32,19 +32,13 @@ from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.pipeline_extraction import domain as pipeline_extraction
-from job_scout.runtime import Runtime, open_runtime
+from job_scout.runtime import Runtime
 
 RunTasks = Callable[[], Awaitable[None]]
 
 OLD = "2026-10-01T09:30:00Z"
 NEWER = "2026-11-01T09:30:00Z"
 NEWEST = "2026-12-01T09:30:00Z"
-
-
-@pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
-    async with open_runtime(settings) as runtime:
-        yield runtime
 
 
 @pytest.fixture

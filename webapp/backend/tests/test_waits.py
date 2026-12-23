@@ -5,7 +5,7 @@ through every waiting run resumes in order. User-started work is always tried.
 Nothing queues automatic Evaluations yet, so these tests queue them directly."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -40,7 +40,7 @@ from job_scout.llm.interface import ListedModel, ModelChoice
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.pipeline_extraction.tasks import WORKER_EVALUATION
-from job_scout.runtime import LLM_TASKS, Runtime, open_runtime
+from job_scout.runtime import LLM_TASKS, Runtime
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
 
@@ -54,12 +54,6 @@ RATE_LIMITED = Failure("rate_limited", "Anthropic put the call off for its rate 
 GPT = ListedModel(
     provider="openai", id="gpt-5", display_name="GPT-5", snapshot=False, efforts=("low",)
 )
-
-
-@pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
-    async with open_runtime(settings) as runtime:
-        yield runtime
 
 
 @pytest.fixture
