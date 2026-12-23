@@ -32,10 +32,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import procrastinate
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, String, and_, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout import queue
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import about_tokens
 from job_scout.llm.interface import Usage
@@ -164,7 +165,8 @@ async def _judged(
             JobPosting.screened_in.is_(True),
             JobPosting.focus_check_due,
             JobPosting.screening_scores,
-            func.length(JobPosting.description),
+            # As it is sent: quoted, with its line breaks and quotes escaped
+            func.length(cast(func.to_json(JobPosting.description), String)) - 2,
         )
         .where(among, up_to_date(rules.hash(), settings.model))
         .order_by(JobPosting.id)
@@ -204,9 +206,9 @@ def _focus_check_size(rules: Rules, scores: ScreeningScores, title: str) -> int:
 async def _cost(
     session: AsyncSession, owner_id: uuid.UUID, model: str, checks: list[Judged]
 ) -> Decimal | None:
-    """About what the checks would cost: the tokens of what each sends, at the model's price
-    now. A Decisions model's answers are free; a retry, which would cost again, is not
-    foreseen."""
+    """About what the checks would cost: the tokens of what each sends, about four characters
+    each, at the model's price now. A Decisions model's answers are free; a retry, which would
+    cost again, is not foreseen."""
     prices = await model_prices.read(session, owner_id=owner_id)
     price = prices.at(SCREENING_PROVIDER, model, datetime.now(UTC))
     if price is None:
@@ -289,21 +291,9 @@ async def switch_model(
     await screening_settings.lock_for_change(session, owner_id=owner_id)
     if (await screening_settings.read(session, owner_id=owner_id)).model == model:
         return
-    await screening_settings.save(session, MODELS[model], owner_id=owner_id)
-    # Closed ones too: a posting that reopens is screened again before anything else
-    screened = and_(
-        _pulled(owner_id),
-        or_(JobPosting.screened_content_hash.is_not(None), JobPosting.focus_check_due),
-    )
-    await session.execute(
-        select(JobPosting.id).where(screened).order_by(JobPosting.id).with_for_update()
-    )
-    await session.execute(
-        update(JobPosting)
-        .where(screened)
-        .values(screened_content_hash=None, focus_check_due=False)
-        .execution_options(synchronize_session=False)
-    )
+    chosen = replace(MODELS[model], model_chosen_at=datetime.now(UTC))
+    await screening_settings.save(session, chosen, owner_id=owner_id)
+    await job_postings.withdraw_screenings(session, owner_id=owner_id)
     await session.commit()
     await queue.screen_soon(task_queue)
 

@@ -87,6 +87,7 @@ class ScreeningModel(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
     model: Mapped[str]
+    model_chosen_at: Mapped[datetime | None]  # null while none was switched to
     # Posting Screening
     title_threshold: Mapped[float]
     location_threshold: Mapped[float]

@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.frequencies import Frequency
+from job_scout.job_postings import domain as job_postings
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.domain import Refusal
 from job_scout.screening_rules.models import (
@@ -42,6 +43,7 @@ from job_scout.screening_rules.models import (
     TargetTitle,
 )
 from job_scout.searches import domain as searches
+from job_scout.settings import screening as screening_settings
 
 
 class NotInRules(Exception):
@@ -114,7 +116,8 @@ async def save(
     locations: Sequence[LocationToSave],
 ) -> Saved:
     """Add a new version holding exactly the titles and locations given, in their order, and
-    queue a run for each location whose search words the LLM is to write. Raises
+    queue a run for each location whose search words the LLM is to write. Unless it changes
+    nothing Screening reads, no posting stays cleared by the rules before. Raises
     `NotInRules`, changing nothing."""
     await _lock(session, owner_id)
     current = await current_version(session, owner_id=owner_id)
@@ -178,7 +181,24 @@ async def save(
     )
     await _add_version(session, version)
     session.add_all(runs)
+    if current is not None and _screened_against(version) != _screened_against(current):
+        # A posting the earlier rules cleared may not be by these. Even rules put back to what
+        # they were screen again: the thresholds may have changed under those between
+        await screening_settings.lock_for_change(session, owner_id=owner_id)
+        await job_postings.withdraw_screenings(session, owner_id=owner_id)
     return Saved(version=version, runs=runs)
+
+
+def _screened_against(version: ScreeningRulesVersion) -> object:
+    """What Screening reads of the version (see `screening.questions.Rules`): its titles with
+    their Focuses, and its locations without their search words."""
+    return (
+        [
+            (title.title, [(focus.centres_on, focus.is_not) for focus in title.focuses])
+            for title in version.target_titles
+        ],
+        [entry.location for entry in version.acceptable_locations],
+    )
 
 
 async def write_search_words_again(

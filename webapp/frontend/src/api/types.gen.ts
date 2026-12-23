@@ -2057,6 +2057,10 @@ export type ScreeningScores = {
      */
     target_title: string;
     /**
+     * Target Title Matched
+     */
+    target_title_matched?: boolean | null;
+    /**
      * Target Title Probabilities
      */
     target_title_probabilities: {

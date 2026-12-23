@@ -208,6 +208,7 @@ async def test_a_posting_whose_title_and_location_pass_screens_in_with_every_sco
         "title": 0.93,
         "location": 0.71,
         "target_title": STAFF,
+        "target_title_matched": True,
         "target_title_probabilities": {DATA: 0.3, STAFF: 0.6, "other": 0.1},
         "focuses": None,
     }

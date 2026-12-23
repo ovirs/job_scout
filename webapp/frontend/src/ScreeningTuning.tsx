@@ -53,11 +53,13 @@ function ThresholdField({
   label,
   value,
   shipped,
+  disabled,
   onChange,
 }: {
   label: string
   value: string
   shipped: number
+  disabled: boolean
   onChange: (value: string) => void
 }) {
   return (
@@ -69,6 +71,7 @@ function ThresholdField({
         max={1}
         step={0.01}
         required
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -78,7 +81,7 @@ function ThresholdField({
 }
 
 /** The value once it has stayed the same for a moment. */
-function useSettled(value: string): string {
+function useSettled(value: string | null): string | null {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), TYPING_MS)
@@ -86,6 +89,9 @@ function useSettled(value: string): string {
   }, [value])
   return settled
 }
+
+/** What the user is asked to confirm: thresholds, and what saving them would do. */
+type Asked = { thresholds: PostingThresholdsBody; preview: ThresholdsPreviewRead }
 
 function previewOptions(thresholds: PostingThresholdsBody) {
   return {
@@ -102,14 +108,16 @@ function previewOptions(thresholds: PostingThresholdsBody) {
 function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
   const queryClient = useQueryClient()
   const form = useThresholds<keyof PostingThresholdsBody>(screening.posting_thresholds)
-  const settled = JSON.parse(useSettled(JSON.stringify(form.values))) as PostingThresholdsBody
+  const typed = form.changed ? JSON.stringify(form.values) : null
+  const settled = useSettled(typed)
+  const settledValues = settled === null ? null : (JSON.parse(settled) as PostingThresholdsBody)
   const preview = useQuery({
-    ...previewOptions(settled),
-    enabled: form.changed,
+    ...previewOptions(settledValues ?? screening.posting_thresholds),
+    enabled: form.changed && settledValues !== null,
     placeholderData: (previous) => previous,
   })
   // The Focus checks the user is asked about, until confirmed or cancelled
-  const [asking, setAsking] = useState<ThresholdsPreviewRead | null>(null)
+  const [asking, setAsking] = useState<Asked | null>(null)
   // Whether a save was refused because it would do more than was shown
   const [outdated, setOutdated] = useState(false)
   const save = useMutation(savePostingThresholdsMutation())
@@ -126,6 +134,8 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
         label={label}
         value={form.shown(name)}
         shipped={shipped?.[name] ?? screening.posting_thresholds[name]}
+        // What is being checked or saved is what stays on screen
+        disabled={busy}
         onChange={(value) => {
           form.type(name, value)
           setAsking(null)
@@ -146,7 +156,7 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
       await queryClient.invalidateQueries()
       return true
     }
-    setAsking(now.focus_checks.length > 0 ? now : null)
+    setAsking(now.focus_checks.length > 0 ? { thresholds, preview: now } : null)
     return now.focus_checks.length > 0
   }
 
@@ -180,7 +190,8 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
     }
   }
 
-  const shownPreview = asking ?? preview.data
+  const shownPreview = asking?.preview ?? preview.data
+  const checks = asking?.preview.focus_checks ?? []
   return (
     <form onSubmit={submit} aria-label="Posting Screening">
       <h4>Posting Screening</h4>
@@ -198,7 +209,7 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
       {form.changed && shownPreview && (
         <PreviewText
           preview={shownPreview}
-          busy={!asking && (preview.isPlaceholderData || preview.isFetching)}
+          busy={!asking && (settled !== typed || preview.isFetching)}
         />
       )}
       {asking ? (
@@ -210,8 +221,8 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
             </p>
           )}
           <p>
-            Saving sends {postings(asking.focus_checks.length)} to Google for a Focus check.{' '}
-            {checksCost(asking.focus_checks_cost)} Evaluating those that pass costs extra.
+            Saving sends {postings(checks.length)} to Google for a Focus check.{' '}
+            {checksCost(asking.preview.focus_checks_cost)} Evaluating those that pass costs extra.
           </p>
           <div className="actions">
             <button
@@ -219,10 +230,10 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
               disabled={busy}
               aria-busy={busy}
               onClick={() => {
-                void saveConfirmed(form.values, asking.focus_checks).catch(() => {})
+                void saveConfirmed(asking.thresholds, checks).catch(() => {})
               }}
             >
-              Save and screen {postings(asking.focus_checks.length)}
+              Save and screen {postings(checks.length)}
             </button>
             <button
               type="button"
@@ -322,6 +333,7 @@ function DiscoveryThresholdsForm({ screening }: { screening: ScreeningRead }) {
         label={label}
         value={form.shown(name)}
         shipped={shipped?.[name] ?? screening.discovery_thresholds[name]}
+        disabled={save.isPending}
         onChange={(value) => {
           form.type(name, value)
           save.reset()

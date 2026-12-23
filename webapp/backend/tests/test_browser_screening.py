@@ -3,13 +3,14 @@ backlog in Settings, what the Google key's form says is sent, the Screened out l
 Evaluate anyway, and tuning in Settings: the thresholds with their preview and confirmation,
 and the model. The API tests cover the behaviour."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 import pytest
 from board_helpers import ingested, pulled
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, Route, expect
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_screening import BACKEND, DATA, PLATFORM, STAFF, add_google_key, by_title, noul, rules
@@ -192,6 +193,34 @@ async def test_new_thresholds_are_previewed_and_their_focus_checks_confirmed_bef
     await page.get_by_role("tab", name="Inbox").click()
     await expect(page.get_by_role("link", name=NEAR)).to_be_visible()
     await expect(page.get_by_role("link", name=UNFOCUSED)).to_be_visible()
+
+
+async def test_nothing_typed_while_the_save_looks_afresh_is_saved_unseen(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    await form.get_by_label("Title").fill("0.4")
+    await expect(form.get_by_role("status", name="What saving would do")).to_be_visible()
+    held: asyncio.Queue[Route] = asyncio.Queue()
+    await page.route("**/api/screening/thresholds-preview", held.put)
+    await form.get_by_role("button", name="Save", exact=True).click()
+    look = await held.get()
+    focus = form.get_by_role("spinbutton", name="Focus")
+    await expect(focus).to_be_disabled()
+    await look.continue_()
+    await page.unroute("**/api/screening/thresholds-preview")
+
+    confirm = form.get_by_role("button", name="Save and screen 1 posting")
+    await expect(confirm).to_be_visible()
+    await focus.fill("")  # an edit after it asks takes the question back
+    await expect(confirm).to_be_hidden()
+    await expect(form.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    assert (await saved_thresholds(client))["title"] == 0.5
 
 
 async def test_a_save_that_would_check_more_than_was_shown_asks_again(

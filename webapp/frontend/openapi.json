@@ -8098,6 +8098,17 @@
             "type": "string",
             "title": "Target Title"
           },
+          "target_title_matched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Title Matched"
+          },
           "target_title_probabilities": {
             "additionalProperties": {
               "type": "number"

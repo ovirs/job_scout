@@ -7,7 +7,8 @@ A posting needs Screening when it has none yet, or when what its latest one read
 since: its text (its content hash), what Screening reads of the Screening Rules (see
 `questions.Rules.hash`), or the screening model. So saving Screening Rules re-screens every
 open Pipeline posting, unless the save changes nothing Screening reads, such as Discovery's
-search words; and so does switching the model.
+search words; and so does switching the model. Either withdraws every Screening there and
+then (see `job_postings.withdraw_screenings`), so no posting goes on by an earlier one.
 
 Changing the thresholds screens nothing again: the stored scores are judged afresh (see
 `tuning`). Only a posting that passes title and location since, and was never asked the
@@ -25,16 +26,17 @@ Without a Google key, or without a Target Title and an Acceptable Location, noth
 screened: the postings are stored unscreened, and wait. No keyword rule stands in.
 
 A posting is never looked for while one of its runs is under way, so its runs come one at a
-time. Whether it still needs its run is asked again as each attempt starts, and what the run
-read as it stores its scores: those of a text, Screening Rules or a model changed since stay
-on the run alone, never on the posting, which needs Screening again for the next look. A run
+time. Whether it still needs its run is asked again as each attempt starts and before its
+second request, and what the run read as it stores its scores: those of a text, Screening
+Rules or a model changed since stay on the run alone, never on the posting, which needs
+Screening again for the next look. A run
 that failed is not queued again for the same posting text, Screening Rules and model until
-Google's key is saved again, since the same request would fail the same way; except that a
-call that failed for no reason of its own is tried again an hour on.
+Google's key is saved again or the model switched, since the same request would fail the
+same way; except that a call that failed for no reason of its own is tried again an hour on.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
@@ -110,8 +112,13 @@ class Basis:
     version: ScreeningRulesVersion
     rules: Rules
     rules_hash: str
-    model: str
-    key_saved_at: datetime
+    settings: ScreeningSettings
+    # Since when a failed call counts: the key was saved, and the model chosen, by then
+    failures_since: datetime
+
+    @property
+    def model(self) -> str:
+        return self.settings.model
 
 
 async def basis(session: AsyncSession, *, owner_id: uuid.UUID) -> Basis | None:
@@ -122,12 +129,13 @@ async def basis(session: AsyncSession, *, owner_id: uuid.UUID) -> Basis | None:
     rules = rules_of(version)
     if not rules.usable():
         return None
+    settings = await screening_settings.read(session, owner_id=owner_id)
     return Basis(
         version=version,
         rules=rules,
         rules_hash=rules.hash(),
-        model=(await screening_settings.read(session, owner_id=owner_id)).model,
-        key_saved_at=key.saved_at,
+        settings=settings,
+        failures_since=max(key.saved_at, settings.model_chosen_at or key.saved_at),
     )
 
 
@@ -182,10 +190,13 @@ def _run_under_way() -> ColumnElement[bool]:
 
 def _failed_the_same_way(now: datetime, found: Basis) -> ColumnElement[bool]:
     """A run of the posting whose Decisions call failed on what it would be screened with
-    now, since the key was saved; one that failed for no reason of its own only within the
-    hour. A run failed before its call (its rules unusable at the time, say, or its worker
-    gone) never counts: nothing was asked; nor does a Screening of it all against the Focus
-    check it is due now, whose title and location were asked since."""
+    now, since the key was saved and the model chosen; one that failed for no reason of its
+    own only within the hour. A run failed before its call (its rules unusable at the time,
+    say, or its worker gone) never counts: nothing was asked; nor does a Screening of it all
+    against the Focus check it is due now, whose title and location were asked since; nor does
+    one that failed on Focuses the thresholds no longer have it ask."""
+    thresholds = found.settings.posting
+    scores = ScreeningRun.screening_scores
     return exists().where(
         ScreeningRun.job_posting_id == JobPosting.id,
         ScreeningRun.status == "failed",
@@ -194,7 +205,9 @@ def _failed_the_same_way(now: datetime, found: Basis) -> ColumnElement[bool]:
         ScreeningRun.rules_hash == found.rules_hash,
         ScreeningRun.requested_model == found.model,
         ScreeningRun.focus_only == up_to_date(found.rules_hash, found.model),
-        ScreeningRun.finished_at > found.key_saved_at,
+        ScreeningRun.started_at > found.failures_since,
+        func.coalesce(scores["title"].as_float() >= thresholds.title, True),
+        func.coalesce(scores["location"].as_float() >= thresholds.location, True),
         or_(
             ScreeningRun.failure_kind.notin_(PASSING_FAILURES),
             ScreeningRun.finished_at > now - RETRY_ERRORS_AFTER,
@@ -317,6 +330,8 @@ class Inputs:
     thresholds: PostingThresholds
     # The posting's scores, when only the Focuses its Target Title has are left to ask
     scored: ScreeningScores | None
+    # Asked between a run's two requests: see `focuses_still_wanted`
+    focuses_still_wanted: Callable[[ScreeningScores], Awaitable[bool]]
 
 
 async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
@@ -351,6 +366,31 @@ def _to_ask_focuses(
     return scores if verdict == "needs_focus_check" else None
 
 
+async def focuses_still_wanted(session: AsyncSession, run_id: int, scores: ScreeningScores) -> bool:
+    """Whether the run, whose first request gave these scores, is still to ask the Focuses:
+    not once its posting's text, the Screening Rules or the model changed, nor once the
+    thresholds now make the scores enough without them. Keeps the scores on the run, so that
+    if its Focus request fails, what it was about is known."""
+    run = await session.get_one(ScreeningRun, run_id)
+    run.screening_scores = scores.model_dump(mode="json")
+    settings = await screening_settings.read(session, owner_id=run.owner_id)
+    rules = await _current_rules(session, run.owner_id)
+    posting = await session.get_one(JobPosting, run.job_posting_id)
+    if rules is None or not _read_what_is_current(run, posting, rules, settings.model):
+        return False
+    verdict = judge(rules, scores, settings.posting, has_description=bool(posting.description))
+    return verdict == "needs_focus_check"
+
+
+def _read_what_is_current(run: ScreeningRun, posting: JobPosting, rules: Rules, model: str) -> bool:
+    """Whether the run reads the posting's text, the Screening Rules and the model of now."""
+    return (run.content_hash, run.rules_hash, run.requested_model) == (
+        posting.content_hash,
+        rules.hash(),
+        model,
+    )
+
+
 async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.Refusal:
     """The posting and the current Screening Rules, as they are now, recorded on the run;
     or why it cannot run."""
@@ -376,12 +416,21 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
         else None
     )
     run.focus_only = scored is not None
+    run.screening_scores = None  # an earlier attempt's, of what it read then
+    run_id = run.id
+    sessions = async_sessionmaker(session.bind)
+
+    async def still_wanted_between(scores: ScreeningScores) -> bool:
+        async with sessions.begin() as later:
+            return await focuses_still_wanted(later, run_id, scores)
+
     return Inputs(
         rules=rules,
         posting=posting_of(posting),
         model=model,
         thresholds=thresholds,
         scored=scored,
+        focuses_still_wanted=still_wanted_between,
     )
 
 
@@ -398,11 +447,7 @@ async def record(session: AsyncSession, run: ScreeningRun, scores: ScreeningScor
     posting = await session.get_one(
         JobPosting, run.job_posting_id, with_for_update=True, populate_existing=True
     )
-    if (
-        rules is None
-        or (run.requested_model, run.rules_hash) != (settings.model, rules.hash())
-        or run.content_hash != posting.content_hash
-    ):
+    if rules is None or not _read_what_is_current(run, posting, rules, settings.model):
         return
     verdict = judge(rules, scores, settings.posting, has_description=bool(posting.description))
     run.screened_in = verdict == "in"

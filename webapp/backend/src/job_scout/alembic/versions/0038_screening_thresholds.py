@@ -5,6 +5,10 @@ Every posting screened so far takes the model of its latest Screening run, so th
 screened again for want of one. A screening model already chosen takes the thresholds the app
 used for every model until now.
 
+A posting with no description used to screen in without the Focus check its Target Title
+calls for. A check never made is no pass, so each such posting is screened out, its scores
+kept, as it is by the thresholds from now on; one evaluated already keeps its Evaluation.
+
 Revision ID: 0038
 Revises: 0037
 Create Date: 2026-12-24 02:00:00.000000
@@ -40,6 +44,10 @@ def upgrade() -> None:
         )
         op.alter_column("screening_models", column, server_default=None)
     op.add_column(
+        "screening_models",
+        sa.Column("model_chosen_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
         "screening_runs",
         sa.Column("focus_only", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
@@ -57,11 +65,21 @@ def upgrade() -> None:
             " WHERE screening_rules_version_id IS NOT NULL"
         ).bindparams(model=SCREENING_MODEL)
     )
+    op.execute(
+        "UPDATE job_postings SET screened_in = false"
+        " WHERE screened_in AND ats IS NOT NULL AND description = ''"
+        " AND jsonb_typeof(screening_scores -> 'focuses') = 'null'"
+        " AND EXISTS (SELECT 1 FROM screening_rules_titles AS title"
+        " JOIN screening_rules_focuses AS focus USING (version_id, target_title_id)"
+        " WHERE title.version_id = job_postings.screening_rules_version_id"
+        " AND title.title = job_postings.matched_target_title)"
+    )
 
 
 def downgrade() -> None:
     op.drop_column("job_postings", "focus_check_due")
     op.drop_column("job_postings", "screened_model")
     op.drop_column("screening_runs", "focus_only")
+    op.drop_column("screening_models", "model_chosen_at")
     for column in THRESHOLDS:
         op.drop_column("screening_models", column)

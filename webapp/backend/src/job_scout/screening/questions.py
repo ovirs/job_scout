@@ -225,6 +225,9 @@ class ScreeningScores(BaseModel):
     location: float
     # The Target Title the title matched best, or `other`, and the probability of each
     target_title: str
+    # Whether that is a Target Title, which may be called `other` itself; null on scores
+    # stored before this was, where `other` is none of them
+    target_title_matched: bool | None = None
     target_title_probabilities: dict[str, float]
     # The Focuses of that Target Title, each with its score; null when they were not asked:
     # the title or location failed, no Target Title matched, it has none, or there was no
@@ -258,7 +261,10 @@ class ScreeningScores(BaseModel):
 
     def matched_target_title(self) -> str | None:
         """The Target Title matched, or None when none was (`other`)."""
-        return None if self.target_title == OTHER else self.target_title
+        matched = self.target_title_matched
+        if matched is None:
+            matched = self.target_title != OTHER
+        return self.target_title if matched else None
 
 
 def judge(
@@ -278,14 +284,14 @@ def first_scores(rules: Rules, answers: Answers) -> ScreeningScores:
     title, location, target = answers[TITLE], answers[LOCATION], answers[TARGET_TITLE]
     assert isinstance(title, NoulAnswer) and isinstance(location, NoulAnswer)
     assert isinstance(target, ChoiceAnswer)
-    named = {
-        **{_option(position): each.title for position, each in enumerate(rules.target_titles)},
-        OTHER: OTHER,
-    }
+    named = {_option(position): each.title for position, each in enumerate(rules.target_titles)}
+    if OTHER not in named.values():  # the Target Title's probability is the one shown
+        named[OTHER] = OTHER
     return ScreeningScores(
         title=title.noul,
         location=location.noul,
-        target_title=named[target.choice],
+        target_title=named.get(target.choice, OTHER),
+        target_title_matched=target.choice != OTHER,
         target_title_probabilities={
             named[option]: probability
             for option, probability in target.probabilities.items()

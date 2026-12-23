@@ -2,11 +2,11 @@
 an LLM run (see `llm_runs`), with one or two Decisions requests (see `questions`).
 
 Each attempt reads the posting and the Screening Rules afresh. The second request is made
-only when the first passes title and location for a Target Title with Focuses; each request
-answered is recorded as a call of its own. A posting whose title and location scores are
-still good, and which only thresholds loosened since made pass, is asked the second request
-alone. When the pacing puts the second request off, the
-first one's answers are kept, so that the run, queued again, goes on from the second rather
+only when the first passes title and location for a Target Title with Focuses, and nothing
+it depends on changed meanwhile; each request answered is recorded as a call of its own. A
+posting whose title and location scores are still good, and which only thresholds loosened
+since made pass, is asked the second request alone. When the pacing puts the second request
+off, the first one's answers are kept, so that the run, queued again, goes on from the second rather
 than asking and paying for the first again: kept by the worker process, which a run put off
 is almost always taken up by again; in another, the first request is asked again.
 """
@@ -74,7 +74,7 @@ class ScreeningTask:
                 inputs.thresholds,
                 has_description=inputs.posting.description is not None,
             )
-            if verdict != "needs_focus_check":
+            if verdict != "needs_focus_check" or not await inputs.focuses_still_wanted(scores):
                 return _worded(first, scores)
             focuses = inputs.rules.focuses_of(scores.matched_target_title())
         except Exception as error:

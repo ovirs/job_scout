@@ -23,6 +23,7 @@ from test_screening import (
     STAFF,
     add_google_key,
     by_title,
+    decisions_calls,
     noul,
     other,
     rules,
@@ -912,3 +913,212 @@ async def test_postings_screened_before_their_model_was_kept_are_not_screened_ag
     assert (status["waiting"], status["posting_thresholds"]) == (0, DEFAULTS)
     assert await board_postings(api) == before
     assert (await preview(api, title=0.4))["focus_checks"] == [ids[NEAR]]
+
+
+async def test_a_pass_that_skipped_its_focus_check_for_want_of_a_description_ends_on_upgrade(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    fake_decisions.decide_with(by_title({UNFOCUSED: {"target_title": ON_STAFF}}))
+    await ingested(
+        api,
+        pulled("focused", title=FITS, description=""),
+        pulled("none to ask", title=UNFOCUSED, description=""),
+        pulled("checked", title="Checked"),
+    )
+    await run_queued_tasks()
+    fake_decisions.calls.clear()
+    migrations.downgrade(settings.database_url, "0037")
+    run_sql(settings, "UPDATE job_postings SET screened_in = true")  # as it was judged then
+
+    migrations.upgrade(settings.database_url)
+    await screen_now(settings)
+    await run_queued_tasks()
+
+    found = await board_postings(api)
+    assert {name: each["screened_in"] for name, each in found.items()} == {
+        "focused": False,
+        "none to ask": True,
+        "checked": True,
+    }
+    assert found["focused"]["screening_scores"] is not None
+    assert fake_decisions.calls == []
+    assert (await preview(api))["screen_out"] == 0
+
+
+# Screening Rules changed around a threshold change
+
+
+async def test_a_pass_by_rules_changed_since_clears_nothing_while_the_new_screening_waits(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    fake_llm: FakeLlm,
+) -> None:
+    await screened(
+        api,
+        run_queued_tasks,
+        fake_decisions,
+        {NEAR: {"title": noul(0.45), "target_title": other()}},
+    )
+    await confirm(api, title=0.4)  # screens in at once, its extraction queued
+    fake_decisions.respond_with(Failure("rejected", "Google rejected the request"))
+
+    await rules(api, [title(DATA, focuses=[PLATFORM])])
+    await run_queued_tasks()
+
+    assert extracted(fake_llm) == []
+    assert evaluated(fake_llm) == []
+
+
+async def test_rules_put_back_after_a_threshold_change_leave_no_earlier_verdict(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    """The thresholds change while other rules are in force and nothing has been screened by
+    them; then the first rules come back."""
+    before = [title(DATA, focuses=[BACKEND]), title(STAFF)]
+    await screened(
+        api,
+        run_queued_tasks,
+        fake_decisions,
+        {NEAR: {"title": noul(0.45)}, FITS: {"title": noul(0.6)}},
+    )
+    fake_decisions.respond_with(Failure("error", "Google answered 500"))
+    await confirm(api, title=0.4)  # NEAR is due its Focus check
+    await rules(api, [title(STAFF)])
+    assert (await save(api, title=0.7)).status_code == 204
+    await rules(api, before)
+
+    waiting = await posting(api, NEAR)
+    assert waiting["focus_check_due"] is False
+    assert (await screening(api))["waiting"] == 2
+    fake_decisions.decide_with(by_title({NEAR: {"title": noul(0.45)}, FITS: {"title": noul(0.6)}}))
+    await run_queued_tasks()
+    await screen_now(settings)
+    await run_queued_tasks()
+
+    found = await board_postings(api)
+    assert {each["screened_in"] for each in found.values()} == {False}
+    assert (await screening(api))["waiting"] == 0
+
+
+# Between a run's two requests
+
+
+@pytest.mark.parametrize("change", ["thresholds", "text", "rules", "model"])
+async def test_the_focuses_are_not_asked_once_a_change_makes_the_request_needless(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+    change: str,
+) -> None:
+    changed: list[bool] = []
+
+    async def while_answering(_: DecisionRequest) -> None:
+        if changed:
+            return
+        changed.append(True)
+        match change:
+            case "thresholds":
+                assert (await save(api, title=0.95)).status_code == 204
+            case "text":
+                await ingested(api, pulled(FITS, title=FITS, description="Bake bread."))
+            case "rules":
+                await rules(api, [title(DATA, focuses=[PLATFORM])])
+            case "model":
+                await switch(api, D1)
+
+    fake_decisions.while_answering(while_answering)
+    await ingested(api, pulled(FITS, title=FITS))
+    await screen_now(settings)
+    # Whatever is asked after the change is a clear no
+    fake_decisions.decide_with(lambda _: {} if not changed else {"title": noul(0.0)})
+    await run_queued_tasks()
+    await screen_now(settings)
+    await run_queued_tasks()
+
+    again = [] if change == "thresholds" else [(FITS, FIRST)]
+    assert asked(fake_decisions) == [(FITS, FIRST), *again]
+    found = await posting(api, FITS)
+    assert (found["screened_in"], found["focus_check_due"]) == (False, False)
+    # Its first request was paid for, and counts
+    assert len(decisions_calls(settings)) == 1 + len(again)
+
+
+# Failures that no longer hold a posting back
+
+
+async def test_a_failure_before_the_model_was_switched_and_back_holds_nothing_back(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+) -> None:
+    fake_decisions.respond_with(Failure("rejected", "Google rejected the request"))
+    await ingested(api, pulled(FITS, title=FITS))
+    await run_queued_tasks()
+    assert (await posting(api, FITS))["screened_in"] is None
+
+    await switch(api, D1)
+    await switch(api, D2)
+    fake_decisions.respond_with({})
+    await run_queued_tasks()
+
+    assert (await posting(api, FITS))["screened_in"] is True
+
+
+async def test_a_posting_whose_focuses_failed_is_screened_once_thresholds_no_longer_ask_them(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    def decide(request: DecisionRequest) -> Any:
+        if set(request.questions) == FOCUS_ONLY:
+            return Failure("rejected", "Google rejected the request")
+        return {"title": noul(0.6)}
+
+    fake_decisions.decide_with(decide)
+    await ingested(api, pulled(NEAR, title=NEAR))
+    await run_queued_tasks()
+    await screen_now(settings)
+    await run_queued_tasks()
+    assert asked(fake_decisions) == [(NEAR, FIRST), (NEAR, FOCUS_ONLY)]
+
+    assert (await save(api, title=0.7)).status_code == 204
+    await screen_now(settings)
+    await run_queued_tasks()
+
+    assert asked(fake_decisions)[2:] == [(NEAR, FIRST)]
+    assert (await posting(api, NEAR))["screened_in"] is False
+    assert (await screening(api))["waiting"] == 0
+
+
+async def test_a_target_title_called_other_has_its_focuses_asked(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+) -> None:
+    await rules(api, [title("other", focuses=[BACKEND])])
+    fake_decisions.respond_with(
+        {
+            "title": noul(0.45),
+            "target_title": ChoiceAnswer(
+                choice="target_1", probabilities={"target_1": 0.9, "other": 0.1}
+            ),
+        }
+    )
+    await ingested(api, pulled("p1", title=NEAR))
+    await run_queued_tasks()
+    [check] = (await preview(api, title=0.4))["focus_checks"]
+    found = await posting(api, "p1")
+    assert (check, found["matched_target_title"]) == (found["id"], "other")
+    assert found["screening_scores"]["target_title_probabilities"] == {"other": 0.9}
+
+    await confirm(api, title=0.4)
+    await run_queued_tasks()
+
+    assert [questions for _, questions in asked(fake_decisions)] == [FIRST, FOCUS_ONLY]

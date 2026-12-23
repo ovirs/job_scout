@@ -36,7 +36,8 @@ class ScreeningRun(Base, LlmRun):
     # still good: a Focus check that loosened thresholds called for
     focus_only: Mapped[bool] = mapped_column(default=False, server_default=false())
 
-    # Once done: its Screening Scores (a `ScreeningScores`), and what they came to
+    # Once done: its Screening Scores (a `ScreeningScores`), and what they came to; or, of a
+    # run that got no further, those of its title and location alone
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     screened_in: Mapped[bool | None]
     matched_target_title: Mapped[str | None]
