@@ -30,6 +30,10 @@ Mode labels are persistent and human-set (see `docs/agents/triage-labels.md`). A
 | `full-send` | Issue carries `full-send` (or explicit `/full-send`) | Rebase onto `origin/main` if needed, verify green CI on the reviewed SHA, squash-merge, delete branch, remove `agent-working` |
 | `full-stop` | Issue carries `full-stop`, or carries **neither** mode label (fail-safe default), or explicit `/full-stop` | Mark PR ready for review, swap `agent-working` → `ready-to-merge`, post generic handoff summary (plus optional post-hook), unwatch PR, and stop before merge |
 
+## Before Implementation
+
+Before editing, the driver records a brief design note in the implementation thread. A sentence about the intended behavior and test is enough for routine work. For riskier work, identify the invariants, affected paths and state transitions, the design decision and how tests will exercise likely failures. This adds no approval step.
+
 ## Cross-Provider Review Protocol
 
 - **Round = one pass by the whole panel over a single `headSha`.** Every reviewer in the panel (see Default Models) reviews the same `headSha` in parallel, independently, in the same round. The driver waits for **all** panel reviewers to finish before acting, then fixes once. Reviewers never run as separate sequential rounds.
@@ -40,6 +44,8 @@ Mode labels are persistent and human-set (see `docs/agents/triage-labels.md`). A
 - **Findings from multiple reviewers:** The driver merges findings across the panel and deduplicates Blockers raised by more than one reviewer. Each reviewer's Blockers stay open until that reviewer approves.
 - **Deadlock early exit:** If the exact same `Blocker` from the same reviewer remains unresolved across two consecutive rounds (e.g., driver pushes back in round `k` and that reviewer still insists on the same Blocker in round `k+1`), stop immediately—do not burn remaining rounds—and escalate to `needs-human`.
 - **Reviewer conflict:** If two panel reviewers give contradictory Blockers (one requires a change the other objects to), do not pick a winner: escalate to `needs-human` immediately.
+- **Design check after blocked rounds 2–4.** After the full panel responds, apply approval and immediate escalation rules first. Before fixing, compare the deduplicated Blockers with previous rounds, fixes and design decisions. Record a brief conclusion in the driver thread. Fix independent defects normally.
+- **Reopen the design only when** related defects recur, a fix causes a regression, or new evidence undermines the design. Revisit the underlying rule across affected paths, consider a simpler design and test the class of failures together. Keep the round count. A blocked round 5 goes directly to escalation.
 - **Three review axes** (extending `/code-review`, keeping axes separate so one cannot mask another):
   1. **Spec:** Missing/partial requirements, wrong behavior vs issue/spec, or unrequested scope creep. Quote the spec line for each finding.
   2. **Standards:** Violations of repo docs, `GLOSSARY.md`, `docs/adr/`, or the Fowler smell baseline (repo standards always override baseline smells; skip anything ruff/mypy/tsc already enforces).
