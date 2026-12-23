@@ -14,6 +14,7 @@ from job_scout_etl.board_pulls import BoardPulls, MakeAdapter
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.discovery import Discovered
 from job_scout_etl.greenhouse import Greenhouse
+from job_scout_etl.lever import Lever
 from job_scout_etl.webapp_api import WebappApi
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     "discovery",
     "pull_ashby",
     "pull_greenhouse",
+    "pull_lever",
     "report_adapters",
 ]
 
@@ -69,6 +71,17 @@ async def pull_ashby(
     failed pull (Endpoint 3). A board that fails does not stop the others, nor fail the task:
     only the webapp's not answering does."""
     return await _pull_boards(settings, Ashby, transport=transport)
+
+
+async def pull_lever(
+    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+) -> BoardPulls:
+    """Pull every watched Lever site (from Endpoint 1) in one request each, pay included, and
+    submit each as a complete snapshot, descriptions included (Endpoint 2), or report its
+    failed pull (Endpoint 3). A site that lists no postings is submitted empty only once
+    Lever's job site shows it; a site Lever no longer has is a failed pull. A site that fails
+    does not stop the others, nor fail the task: only the webapp's not answering does."""
+    return await _pull_boards(settings, Lever, transport=transport)
 
 
 async def _pull_boards(

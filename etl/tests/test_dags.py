@@ -32,6 +32,7 @@ def test_the_daily_dag_reports_the_adapters_runs_discovery_then_pulls_the_boards
         "discovery": {"report_adapters"},
         "pull_greenhouse": {"discovery"},
         "pull_ashby": {"discovery"},
+        "pull_lever": {"discovery"},
     }
 
 
