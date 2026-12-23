@@ -308,6 +308,43 @@ export type ClippingSubmit = {
 };
 
 /**
+ * CostsRead
+ *
+ * What a calendar month (UTC) cost.
+ */
+export type CostsRead = {
+    /**
+     * Month
+     */
+    month: string;
+    /**
+     * Months
+     */
+    months: Array<string>;
+    total: SpentRead;
+    /**
+     * Providers
+     */
+    providers: Array<ProviderCostRead>;
+    /**
+     * Steps
+     */
+    steps: Array<StepCostRead>;
+    /**
+     * Evaluation Days
+     */
+    evaluation_days: Array<DayCostRead>;
+    /**
+     * First Runs
+     */
+    first_runs: Array<FirstRunCostRead>;
+    /**
+     * Search Providers
+     */
+    search_providers: Array<SearchProviderCostRead>;
+};
+
+/**
  * CoverLetterDraftRead
  */
 export type CoverLetterDraftRead = {
@@ -510,6 +547,28 @@ export type CoverLetterRevise = {
      * Instruction
      */
     instruction: string;
+};
+
+/**
+ * DayCostRead
+ */
+export type DayCostRead = {
+    /**
+     * Calls
+     */
+    calls: number;
+    /**
+     * Cost
+     */
+    cost: number | null;
+    /**
+     * Unknown Cost Calls
+     */
+    unknown_cost_calls: number;
+    /**
+     * Day
+     */
+    day: string;
 };
 
 /**
@@ -1024,6 +1083,22 @@ export type ExtractedFields = {
      * Nice To Have Technologies
      */
     nice_to_have_technologies: Array<Technology>;
+};
+
+/**
+ * FirstRunCostRead
+ */
+export type FirstRunCostRead = {
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Label
+     */
+    label: string;
+    month: SpentRead;
+    in_all: SpentRead;
 };
 
 /**
@@ -1607,6 +1682,25 @@ export type PriceSourceRead = {
 export type Provider = 'anthropic' | 'openai' | 'google';
 
 /**
+ * ProviderCostRead
+ */
+export type ProviderCostRead = {
+    /**
+     * Calls
+     */
+    calls: number;
+    /**
+     * Cost
+     */
+    cost: number | null;
+    /**
+     * Unknown Cost Calls
+     */
+    unknown_cost_calls: number;
+    provider: Provider;
+};
+
+/**
  * ProviderKeyRead
  *
  * A stored key, never in full.
@@ -1911,6 +2005,31 @@ export type SearchGroupRead = {
 export type SearchProvider = 'serper' | 'brave';
 
 /**
+ * SearchProviderCostRead
+ *
+ * The requests a Search Provider used in the month, as its Monthly Cap counts them.
+ */
+export type SearchProviderCostRead = {
+    search_provider: SearchProvider;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Requests
+     */
+    requests: number;
+    /**
+     * Held
+     */
+    held: number;
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
+};
+
+/**
  * SearchProviderRead
  *
  * A Search Provider, the owner's key for it, never in full, how often Discovery searches
@@ -2198,7 +2317,38 @@ export type SnapshotIngested = {
     closed: number;
 };
 
+/**
+ * SpentRead
+ *
+ * What a number of calls cost. `cost`, in dollars, is that of the calls whose cost is
+ * known, null when there were calls and none is: an unknown cost, of a call of a model with
+ * no price, is not 0.
+ */
+export type SpentRead = {
+    /**
+     * Calls
+     */
+    calls: number;
+    /**
+     * Cost
+     */
+    cost: number | null;
+    /**
+     * Unknown Cost Calls
+     */
+    unknown_cost_calls: number;
+};
+
 export type Step = 'extraction' | 'evaluation' | 'cover_letter' | 'location_search_words';
+
+/**
+ * StepCostRead
+ */
+export type StepCostRead = {
+    step: CallStep;
+    automatic: SpentRead;
+    user_started: SpentRead;
+};
 
 /**
  * SupportedAts
@@ -4222,6 +4372,38 @@ export type GetLlmUsageResponses = {
 };
 
 export type GetLlmUsageResponse = GetLlmUsageResponses[keyof GetLlmUsageResponses];
+
+export type GetCostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Month
+         *
+         * Any day of the month to show; this month without one
+         */
+        month?: string | null;
+    };
+    url: '/api/costs';
+};
+
+export type GetCostsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetCostsError = GetCostsErrors[keyof GetCostsErrors];
+
+export type GetCostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CostsRead;
+};
+
+export type GetCostsResponse = GetCostsResponses[keyof GetCostsResponses];
 
 export type ListWaitsData = {
     body?: never;

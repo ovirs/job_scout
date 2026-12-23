@@ -4,6 +4,7 @@ import { AddPosting } from './AddPosting'
 import { getSetupOptions } from './api/@tanstack/react-query.gen'
 import { ApplicationPage, ApplicationsPage } from './ApplicationPage'
 import { ClippingPage } from './ClippingPage'
+import { CostsPage } from './CostsPage'
 import { DealBreakersPage } from './DealBreakersPage'
 import { DOCUMENTS, type DocumentKind, DocumentPage } from './DocumentPage'
 import { JobPostingPage } from './JobPostingPage'
@@ -69,7 +70,10 @@ const GROUPS: { label: string; pages: NavPage[] }[] = [
   { label: 'Writing', pages: [documentPage('writing-guide', '✎')] },
   {
     label: 'App',
-    pages: [{ hash: '#/settings', label: 'Settings', glyph: '⚙', page: <SettingsPage /> }],
+    pages: [
+      { hash: '#/costs', label: 'Costs', glyph: '$', page: <CostsPage /> },
+      { hash: '#/settings', label: 'Settings', glyph: '⚙', page: <SettingsPage /> },
+    ],
   },
 ]
 

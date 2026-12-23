@@ -1,0 +1,88 @@
+"""The Costs page in the browser: under App, what this month cost per LLM Provider, step, day
+and First Run and the requests of each Search Provider, and the same of a past month."""
+
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from conftest import set_up_defaults, set_up_provider
+from playwright.async_api import Page, expect
+from test_costs import called
+
+from job_scout.config import Settings
+from job_scout.months import month_of, start
+
+pytestmark = pytest.mark.browser
+
+
+async def test_this_months_costs_are_shown_and_those_of_a_past_month_once_picked(
+    page: Page, api_url: str, settings: Settings
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await client.put(
+            "/api/settings/search-providers/brave/monthly-cap", json={"monthly_cap": None}
+        )
+    this_month = start(month_of(datetime.now(UTC)))
+    last_month = start(month_of(this_month - timedelta(days=1)))
+    called(settings, this_month, 1.25, automatic=True)
+    called(settings, this_month, None, provider="openai", step="cover_letter")
+    called(settings, last_month, 3.5, provider="google", step="screening", automatic=True)
+
+    await page.goto("/#/settings")
+    await page.get_by_role("navigation").get_by_role("link", name="Costs").click()
+
+    providers = page.get_by_role("table", name="Cost per LLM Provider").get_by_role("row")
+    await expect(providers).to_have_text(
+        ["ProviderCallsCost", "Anthropic1$1.25", "OpenAI1unknown", "Total2$1.25 + 1 unknown"]
+    )
+    steps = page.get_by_role("table", name="Cost per step").get_by_role("row")
+    await expect(steps).to_have_text(
+        [
+            "StepAutomaticStarted by you",
+            "Cover Letter–unknown (1 call)",
+            "Evaluation$1.25 (1 call)–",
+        ]
+    )
+    days = page.get_by_role("table", name="Evaluation cost per day").get_by_role("row")
+    await expect(days.nth(1)).to_have_text(f"1 {this_month:%B %Y}1$1.25")
+    await expect(page.get_by_text("No First Run has cost anything yet.")).to_be_visible()
+    searches = page.get_by_role("table", name="Requests per Search Provider").get_by_role("row")
+    await expect(searches).to_have_text(
+        ["Search ProviderRequestsMonthly Cap", "Serper02,000", "Brave0Off"]
+    )
+
+    await page.get_by_role("combobox", name="Month").select_option(f"{last_month:%B %Y}")
+
+    await expect(providers).to_have_text(["ProviderCallsCost", "Google1$3.50", "Total1$3.50"])
+    await expect(page.get_by_text(f"No Evaluations in {last_month:%B %Y}.")).to_be_visible()
+    await expect(searches.first).to_have_text("Search ProviderRequestsMonthly Cap now")
+    await expect(page.get_by_role("combobox", name="Month")).to_have_value(
+        last_month.date().isoformat()
+    )
+
+
+async def test_a_month_that_did_not_load_is_tried_again(
+    page: Page, api_url: str, settings: Settings
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+    this_month = start(month_of(datetime.now(UTC)))
+    last_month = start(month_of(this_month - timedelta(days=1)))
+    called(settings, last_month, 3.5)
+    await page.goto("/#/costs")
+    month = page.get_by_role("combobox", name="Month")
+    await expect(month).to_have_value(this_month.date().isoformat())
+
+    await page.route("**/api/costs?month=*", lambda route: route.fulfill(status=500))
+    await month.select_option(f"{last_month:%B %Y}")
+    # Only once the page's own three retries, over 7 seconds, have failed too
+    await expect(page.get_by_text("Could not load the costs.")).to_be_visible(timeout=20_000)
+    await page.unroute("**/api/costs?month=*")
+    await page.get_by_role("button", name="Try again").click()
+
+    await expect(month).to_have_value(last_month.date().isoformat())
+    providers = page.get_by_role("table", name="Cost per LLM Provider")
+    await expect(providers).to_contain_text("$3.50")

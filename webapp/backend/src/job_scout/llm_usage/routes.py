@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.schemas import LlmUsageRead
+from job_scout.months import month_of, start
 from job_scout.routing import Owner, Session
 
 router = APIRouter(prefix="/api")
@@ -16,4 +17,4 @@ async def get_llm_usage(session: Session, owner: Owner) -> LlmUsageRead:
     retries included. A call of a model with no price has an unknown cost, counted apart."""
     now = datetime.now(UTC)
     tokens = await llm_usage.month_tokens(session, owner_id=owner, now=now)
-    return LlmUsageRead.of(llm_usage.month_start(now), tokens)
+    return LlmUsageRead.of(start(month_of(now)), tokens)
