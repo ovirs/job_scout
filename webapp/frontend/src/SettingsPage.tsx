@@ -31,6 +31,9 @@ import {
   saveProviderKeyMutation,
   saveSearchProviderFrequencyMutation,
   saveSearchProviderKeyMutation,
+  saveSearchProviderPagesMutation,
+  saveSerperFreshnessMutation,
+  saveSerperFullSweepMutation,
   saveShowSnapshotsMutation,
   unhideModelMutation,
 } from './api/@tanstack/react-query.gen'
@@ -39,6 +42,8 @@ import type {
   CallStep,
   DefaultRead,
   DefaultsSave,
+  Freshness,
+  FullSweepFrequency,
   ModelChoiceBody,
   ModelRead,
   OfferedModelRead,
@@ -50,7 +55,7 @@ import type {
   TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
-import { FrequencyPicker } from './FrequencyPicker'
+import { FrequencyPicker, SettingPicker } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
@@ -440,6 +445,15 @@ function SearchProvidersSection() {
         one search, which counts as use on your plan, before it is saved, and is never shown in
         full again.
       </p>
+      <p className="hint">
+        Each Search's first run on an ATS is a Full Sweep, which finds pages however old. After it,
+        Serper runs cheaper Fresh Runs, which ask only for pages published recently (the past week
+        unless you choose otherwise), and a Full Sweep every 4 weeks; when both are due only the
+        Full Sweep runs. A filter shorter than how often a Target Title, an ATS or Serper is
+        searched would miss days, so it is refused. Brave runs Full Sweeps only, as its filter hides
+        most ATS results. Each page read is one request: Serper reads up to 6 pages of 10 results
+        and Brave 2 of 20 unless you choose otherwise.
+      </p>
       {searchProviders.isPending && <Loading />}
       {searchProviders.isError && <p role="alert">Could not load the Search Providers.</p>}
       {searchProviders.data && (
@@ -464,35 +478,123 @@ function SearchProvidersSection() {
   )
 }
 
+/** How old a page a Fresh Run asks for at most, as the user reads it. */
+const FRESHNESS_NAMES: Record<Freshness, string> = {
+  past_day: 'Past day',
+  past_week: 'Past week',
+  past_month: 'Past month',
+  none: 'Any time (no filter)',
+}
+
+/** How often a Full Sweep runs, as the user reads it, from the least often. */
+const FULL_SWEEP_NAMES: Record<FullSweepFrequency, string> = {
+  off: 'Off (first run only)',
+  every_8_weeks: 'Every 8 weeks',
+  every_4_weeks: 'Every 4 weeks',
+  every_2_weeks: 'Every 2 weeks',
+  every_week: 'Every week',
+}
+
+/** The pages a run may read, 1 to 10, as the user reads them. */
+const PAGE_NAMES: Record<string, string> = Object.fromEntries(
+  Array.from({ length: 10 }, (_, index) => [String(index + 1), String(index + 1)]),
+)
+
 function SearchProviderItem({ searchProvider }: { searchProvider: SearchProviderRead }) {
   const queryClient = useQueryClient()
-  const keyChanged = () =>
-    queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
-  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: keyChanged })
-  const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: keyChanged })
-  const often = useMutation({ ...saveSearchProviderFrequencyMutation(), onSuccess: keyChanged })
+  const changed = () => queryClient.invalidateQueries({ queryKey: listSearchProvidersQueryKey() })
+  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: changed })
+  const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: changed })
+  const often = useMutation({ ...saveSearchProviderFrequencyMutation(), onSuccess: changed })
+  const pages = useMutation({ ...saveSearchProviderPagesMutation(), onSuccess: changed })
   const path = { search_provider: searchProvider.search_provider }
+  const name = searchProvider.name
 
   return (
     <KeyItem
-      name={searchProvider.name}
+      name={name}
       storedKey={searchProvider.key}
       saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
       removeKey={() => remove.mutateAsync({ path })}
       removing="Discovery stops searching with it. With no key left, it makes no searches."
       note={
-        <FrequencyPicker
-          label={`Search through ${searchProvider.name}`}
-          value={searchProvider.frequency}
-          onChange={(frequency) => often.mutate({ path, body: { frequency } })}
-          saving={often.isPending}
-          saved={often.isSuccess}
-          failed={
-            often.isError ? (refusal(often.error) ?? 'Could not save how often. Try again.') : null
-          }
-        />
+        <>
+          <FrequencyPicker
+            label={`Search through ${name}`}
+            value={searchProvider.frequency}
+            onChange={(frequency) => often.mutate({ path, body: { frequency } })}
+            saving={often.isPending}
+            saved={often.isSuccess}
+            failed={
+              often.isError
+                ? (refusal(often.error) ?? 'Could not save how often. Try again.')
+                : null
+            }
+          />
+          <SettingPicker
+            label={`Pages read per run on ${name}`}
+            names={PAGE_NAMES}
+            value={String(searchProvider.pages)}
+            onChange={(value) => pages.mutate({ path, body: { pages: Number(value) } })}
+            saving={pages.isPending}
+            saved={pages.isSuccess}
+            failed={
+              pages.isError
+                ? (refusal(pages.error) ?? 'Could not save the pages. Try again.')
+                : null
+            }
+          />
+          {searchProvider.fresh_runs && (
+            <FreshRunPickers name={name} freshRuns={searchProvider.fresh_runs} onSaved={changed} />
+          )}
+        </>
       }
     />
+  )
+}
+
+/** How a Search Provider runs Fresh Runs and Full Sweeps, each saved as soon as it is changed. */
+function FreshRunPickers({
+  name,
+  freshRuns,
+  onSaved,
+}: {
+  name: string
+  freshRuns: NonNullable<SearchProviderRead['fresh_runs']>
+  onSaved: () => void
+}) {
+  const freshness = useMutation({ ...saveSerperFreshnessMutation(), onSuccess: onSaved })
+  const fullSweep = useMutation({ ...saveSerperFullSweepMutation(), onSuccess: onSaved })
+
+  return (
+    <>
+      <SettingPicker
+        label={`Fresh Runs on ${name} ask for pages from`}
+        names={FRESHNESS_NAMES}
+        value={freshRuns.freshness}
+        onChange={(value) => freshness.mutate({ body: { freshness: value } })}
+        saving={freshness.isPending}
+        saved={freshness.isSuccess}
+        failed={
+          freshness.isError
+            ? (refusal(freshness.error) ?? 'Could not save the filter. Try again.')
+            : null
+        }
+      />
+      <SettingPicker
+        label={`Full Sweeps on ${name}`}
+        names={FULL_SWEEP_NAMES}
+        value={freshRuns.full_sweep}
+        onChange={(value) => fullSweep.mutate({ body: { full_sweep: value } })}
+        saving={fullSweep.isPending}
+        saved={fullSweep.isSuccess}
+        failed={
+          fullSweep.isError
+            ? (refusal(fullSweep.error) ?? 'Could not save how often. Try again.')
+            : null
+        }
+      />
+    </>
   )
 }
 

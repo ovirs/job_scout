@@ -1,7 +1,8 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
 recommended Evaluation default kept through setup, a Search Provider's key added, refused and
-removed, Discovery's limit on companies a day's run adds, and this month's LLM tokens."""
+removed, Fresh Runs, Full Sweeps and pages per Search Provider, Discovery's limit on companies
+a day's run adds, and this month's LLM tokens."""
 
 import httpx
 import httpx2
@@ -193,6 +194,52 @@ async def test_how_often_each_ats_and_search_provider_is_searched_is_set(
     await page.reload()
     await expect(icims.get_by_label("Search iCIMS")).to_have_value("weekly")
     await expect(brave.get_by_label("Search through Brave")).to_have_value("off")
+
+
+async def test_fresh_runs_full_sweeps_and_pages_are_set_and_a_filter_that_misses_days_refused(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await report_adapters(client, "lever")  # searched every 3 days
+
+    await page.goto("/#/settings")
+    providers = page.get_by_role("list", name="Search Providers")
+    serper = providers.get_by_role("listitem", name="Serper")
+    brave = providers.get_by_role("listitem", name="Brave")
+    freshness = serper.get_by_label("Fresh Runs on Serper ask for pages from")
+    full_sweep = serper.get_by_label("Full Sweeps on Serper")
+    await expect(freshness).to_have_value("past_week")
+    await expect(full_sweep).to_have_value("every_4_weeks")
+    await expect(serper.get_by_label("Pages read per run on Serper")).to_have_value("6")
+    await expect(brave.get_by_label("Pages read per run on Brave")).to_have_value("2")
+    await expect(brave.get_by_label("Fresh Runs on Brave ask for pages from")).to_have_count(0)
+
+    await freshness.select_option("past_day")
+    await expect(serper.get_by_role("alert")).to_contain_text(
+        "Fresh Runs on Serper look back only the past day, but Discovery would search Lever"
+        " every 3 days: the days in between would be missed."
+    )
+    await expect(freshness).to_have_value("past_week")
+
+    lever = page.get_by_role("region", name="ATSs searched").get_by_role("listitem", name="Lever")
+    await lever.get_by_label("Search Lever").select_option("daily")
+    await expect(lever).to_contain_text("Saved")
+    await freshness.select_option("past_day")
+    await expect(serper).to_contain_text("Saved")
+    await full_sweep.select_option("every_week")
+    await brave.get_by_label("Pages read per run on Brave").select_option("4")
+    await expect(brave).to_contain_text("Saved")
+    # From the other side: searching Lever less often would now miss days
+    await lever.get_by_label("Search Lever").select_option("weekly")
+    await expect(lever.get_by_role("alert")).to_contain_text("would be missed")
+
+    await page.reload()
+    await expect(freshness).to_have_value("past_day")
+    await expect(full_sweep).to_have_value("every_week")
+    await expect(brave.get_by_label("Pages read per run on Brave")).to_have_value("4")
+    await expect(lever.get_by_label("Search Lever")).to_have_value("daily")
 
 
 async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(

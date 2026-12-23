@@ -1832,56 +1832,6 @@
         }
       }
     },
-    "/api/screening-rules/target-titles/{target_title_id}/frequency": {
-      "put": {
-        "summary": "Save Target Title Frequency",
-        "description": "Set how often Discovery searches for a Target Title of the current Screening Rules,\nfrom its next run: off makes no Searches for it, as weekly, every 3 days or daily brings\nthem back. Not a new version, so nothing is screened again. For each Search on each ATS,\nthe least frequent of the Target Title's, the ATS's and the Search Provider's frequencies\nwins, and off always wins. 404 for a title not in the current rules.",
-        "operationId": "save_target_title_frequency",
-        "parameters": [
-          {
-            "name": "target_title_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Target Title Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FrequencySave"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScreeningRulesRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/screening-rules/versions/{version_id}": {
       "get": {
         "summary": "Get Screening Rules Version",
@@ -2453,7 +2403,7 @@
     "/api/settings/search-providers": {
       "get": {
         "summary": "List Search Providers",
-        "description": "Every Search Provider, the owner's key for it, masked, and how often Discovery\nsearches through it (Serper daily and Brave weekly unless the owner set another). Discovery\nruns on the ones that have a key and are not off; with none, it makes no search.",
+        "description": "Every Search Provider, the owner's key for it, masked, how often Discovery searches\nthrough it (Serper daily and Brave weekly unless the owner set another), and the most pages\na run reads on it (6 of 10 results on Serper and 2 of 20 on Brave unless the owner set\nanother). Serper's also says how its Fresh Runs and Full Sweeps run: Fresh Runs ask for\npages of the past week, and a Full Sweep runs every 4 weeks, unless the owner set another.\nDiscovery runs on the ones that have a key and are not off; with none, it makes no\nsearch.",
         "operationId": "list_search_providers",
         "responses": {
           "200": {
@@ -2473,11 +2423,11 @@
         }
       }
     },
-    "/api/settings/search-providers/{search_provider}/frequency": {
+    "/api/settings/search-providers/{search_provider}/pages": {
       "put": {
-        "summary": "Save Search Provider Frequency",
-        "description": "Set how often Discovery searches through the Search Provider, from its next run: off\npauses it, keeping its key. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins.",
-        "operationId": "save_search_provider_frequency",
+        "summary": "Save Search Provider Pages",
+        "description": "Set the most pages of results a run reads on the Search Provider, from its next run:\nfrom 1 to 10, of 10 results each on Serper and 20 on Brave.",
+        "operationId": "save_search_provider_pages",
         "parameters": [
           {
             "name": "search_provider",
@@ -2498,10 +2448,49 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FrequencySave"
+                "$ref": "#/components/schemas/PagesSave"
               }
             }
           }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/serper/full-sweep": {
+      "put": {
+        "summary": "Save Serper Full Sweep",
+        "description": "Set how often Serper runs a Full Sweep of each Search on each ATS, from the next run:\nevery 1, 2, 4 or 8 weeks, counted from its last Full Sweep, or off for only its first\nrun's. A Fresh Run never puts one off, and when both are due only the Full Sweep runs.",
+        "operationId": "save_serper_full_sweep",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FullSweepSave"
+              }
+            }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -2829,7 +2818,7 @@
     "/api/settings/atss/{ats}/frequency": {
       "put": {
         "summary": "Save Ats Frequency",
-        "description": "Set how often Discovery searches the ATS, on every one of its search hosts, from its\nnext run; supported or not. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404\nfor an ATS the registry does not know.",
+        "description": "Set how often Discovery searches the ATS, on every one of its search hosts, from its\nnext run; supported or not. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404\nfor an ATS the registry does not know; 409, with the reason, when it would be longer than\nSerper's freshness filter, so that its Fresh Runs would miss days.",
         "operationId": "save_ats_frequency",
         "parameters": [
           {
@@ -2859,6 +2848,149 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AtsFrequencyRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening-rules/target-titles/{target_title_id}/frequency": {
+      "put": {
+        "summary": "Save Target Title Frequency",
+        "description": "Set how often Discovery searches for a Target Title of the current Screening Rules,\nfrom its next run: off makes no Searches for it, as weekly, every 3 days or daily brings\nthem back. Not a new version, so nothing is screened again. For each Search on each ATS,\nthe least frequent of the Target Title's, the ATS's and the Search Provider's frequencies\nwins, and off always wins. 404 for a title not in the current rules; 409, with the reason,\nwhen it would be longer than Serper's freshness filter, so that its Fresh Runs would miss\ndays, whether or not the title has Searches yet.",
+        "operationId": "save_target_title_frequency",
+        "parameters": [
+          {
+            "name": "target_title_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Target Title Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/{search_provider}/frequency": {
+      "put": {
+        "summary": "Save Search Provider Frequency",
+        "description": "Set how often Discovery searches through the Search Provider, from its next run: off\npauses it, keeping its key. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,\nwith the reason, when it would bring a frequency longer than Serper's freshness filter\ninto use, so that its Fresh Runs would miss days.",
+        "operationId": "save_search_provider_frequency",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/serper/freshness": {
+      "put": {
+        "summary": "Save Serper Freshness",
+        "description": "Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past\nday, week or month, or none for no filter. 409, with the reason, when it is shorter than\nhow often a Target Title, an ATS or Serper is searched, so that days would be missed.",
+        "operationId": "save_serper_freshness",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreshnessSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
                 }
               }
             }
@@ -3274,7 +3406,7 @@
     "/api/etl/searches": {
       "get": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. The ETL runs them, reports each, and asks again\nuntil none is due.",
+        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. Each comes with its kind and the most pages to\nread: a combination's first run is a Full Sweep, with no freshness filter; on Serper the\nlater ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own\nfrequency, which alone runs when both are due; a Fresh Run whose filter would not reach\nback to the last success is a Full Sweep instead. On Brave every run is a Full Sweep. The\nETL runs them, reports each, and asks again until none is due.",
         "operationId": "etl_searches",
         "responses": {
           "200": {
@@ -3298,7 +3430,7 @@
     "/api/etl/searches/results": {
       "post": {
         "summary": "Submit Search Results",
-        "description": "Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,\nknown by its `run_id`, changes nothing.\n404 for no such Search; 422 for a host no known ATS is searched on.",
+        "description": "Endpoint 5: one Search Run's raw results, in the provider's ranking order. Each URL\nis filed: a board on a supported ATS, or a posting on one, joins the Watchlist\nunverified (unless the Watchlist already holds it, watched, removed or rejected; a\nbroken one gets another try), while the day's limit on companies added allows; a posting\non a known unsupported ATS becomes a Lead, titled only from Serper; anything else is\ndropped. Records the run, with its kind and freshness filter, as a success unless\nEndpoint 6 reported it failed. A retry, known by its `run_id`, changes nothing.\n404 for no such Search; 422 for a host no known ATS is searched on, a Full Sweep with a\nfilter, or a Fresh Run on Brave.",
         "operationId": "submit_search_results",
         "requestBody": {
           "content": {
@@ -3342,7 +3474,7 @@
     "/api/etl/searches/failures": {
       "post": {
         "summary": "Report Search Failure",
-        "description": "Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had\nfound something submits those results after, under the same `run_id`, and is still one\nrun. Recorded for a Search the Screening Rules have since dropped too. A retry changes\nnothing. 404 for no such Search; 422 for a host no known ATS is searched on.",
+        "description": "Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had\nfound something submits those results after, under the same `run_id`, and is still one\nrun. Recorded, with its kind and freshness filter, for a Search the Screening Rules have\nsince dropped too. A retry changes nothing. 404 for no such Search; 422 for a host no\nknown ATS is searched on, a Full Sweep with a filter, or a Fresh Run on Brave.",
         "operationId": "report_search_failure",
         "requestBody": {
           "content": {
@@ -4928,8 +5060,18 @@
           },
           "kind": {
             "type": "string",
-            "const": "full",
+            "enum": [
+              "fresh",
+              "full"
+            ],
             "title": "Kind"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/Freshness"
+          },
+          "max_pages": {
+            "type": "integer",
+            "title": "Max Pages"
           }
         },
         "type": "object",
@@ -4939,7 +5081,9 @@
           "location_word",
           "host",
           "provider",
-          "kind"
+          "kind",
+          "freshness",
+          "max_pages"
         ],
         "title": "EtlSearchRun",
         "description": "A Search Run that is due: one Search, on one search host, through one Search\nProvider."
@@ -5605,6 +5749,72 @@
         "title": "FrequencySave",
         "description": "How often Discovery is to search, as a request sets it."
       },
+      "FreshRunsRead": {
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/Freshness"
+          },
+          "full_sweep": {
+            "$ref": "#/components/schemas/FullSweepFrequency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "freshness",
+          "full_sweep"
+        ],
+        "title": "FreshRunsRead",
+        "description": "How a Search Provider runs Fresh Runs and Full Sweeps."
+      },
+      "Freshness": {
+        "type": "string",
+        "enum": [
+          "past_day",
+          "past_week",
+          "past_month",
+          "none"
+        ]
+      },
+      "FreshnessSave": {
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/Freshness",
+            "examples": [
+              "past_week"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "freshness"
+        ],
+        "title": "FreshnessSave"
+      },
+      "FullSweepFrequency": {
+        "type": "string",
+        "enum": [
+          "off",
+          "every_8_weeks",
+          "every_4_weeks",
+          "every_2_weeks",
+          "every_week"
+        ]
+      },
+      "FullSweepSave": {
+        "properties": {
+          "full_sweep": {
+            "$ref": "#/components/schemas/FullSweepFrequency",
+            "examples": [
+              "every_4_weeks"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_sweep"
+        ],
+        "title": "FullSweepSave"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -6220,6 +6430,25 @@
         "title": "OfferedModelRead",
         "description": "A model a picker offers: the owner's Provider lists it for their key, and the owner\nhas not hidden it."
       },
+      "PagesSave": {
+        "properties": {
+          "pages": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Pages",
+            "examples": [
+              6
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "pages"
+        ],
+        "title": "PagesSave",
+        "description": "The most pages of results a run reads: 10 results a page on Serper, 20 on Brave."
+      },
       "PostingCopyRead": {
         "properties": {
           "title": {
@@ -6689,8 +6918,15 @@
           },
           "kind": {
             "type": "string",
-            "const": "full",
+            "enum": [
+              "fresh",
+              "full"
+            ],
             "title": "Kind"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/Freshness",
+            "default": "none"
           },
           "requests": {
             "type": "integer",
@@ -6769,6 +7005,20 @@
           },
           "frequency": {
             "$ref": "#/components/schemas/Frequency"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "fresh_runs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshRunsRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6776,10 +7026,12 @@
           "search_provider",
           "name",
           "key",
-          "frequency"
+          "frequency",
+          "pages",
+          "fresh_runs"
         ],
         "title": "SearchProviderRead",
-        "description": "A Search Provider, the owner's key for it, never in full, and how often Discovery\nsearches through it once it has a key."
+        "description": "A Search Provider, the owner's key for it, never in full, how often Discovery searches\nthrough it once it has a key, and the most pages a run reads on it."
       },
       "SearchRead": {
         "properties": {
@@ -6913,8 +7165,15 @@
           },
           "kind": {
             "type": "string",
-            "const": "full",
+            "enum": [
+              "fresh",
+              "full"
+            ],
             "title": "Kind"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/Freshness",
+            "default": "none"
           },
           "requests": {
             "type": "integer",

@@ -337,7 +337,8 @@ async def set_frequency(
 ) -> ScreeningRulesVersion:
     """Set how often Discovery searches for a Target Title of the current Screening Rules,
     and make the Searches again: no new version, so nothing is screened again. Returns the
-    current version; the caller commits. Raises `NoSuchTitle`, changing nothing."""
+    current version; the caller commits. Raises `NoSuchTitle`, changing nothing. Unchecked:
+    Discovery checks it first against Serper's freshness filter (see `discovery.freshness`)."""
     await _lock(session, owner_id)
     current = await current_version(session, owner_id=owner_id)
     if current is None or all(

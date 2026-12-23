@@ -21,7 +21,11 @@ from pydantic import SecretStr
 
 from job_scout_etl import retries, unstorable
 from job_scout_etl.config import EtlSettings
-from job_scout_etl.search_providers import SearchProviderKey, SearchResult
+from job_scout_etl.search_providers import Freshness, SearchProviderKey, SearchResult
+
+# A Fresh Run, which asks only for pages published recently, or a Full Sweep, which asks for
+# any, whenever they were published
+type RunKind = Literal["fresh", "full"]
 
 # How many times a call is made before the ETL gives up on it
 ATTEMPTS = 3
@@ -49,7 +53,9 @@ class DueRun:
     location_word: str
     host: str
     provider: str
-    kind: Literal["full"]  # no limit on how old a page may be, the only kind yet
+    kind: RunKind
+    freshness: Freshness  # how old a page to ask for at most: none for a Full Sweep
+    max_pages: int  # the most pages of results to read
 
     @property
     def combination(self) -> tuple[int, str, str]:
@@ -75,7 +81,8 @@ class SearchRun:
     search_id: int
     host: str
     provider: str
-    kind: Literal["full"]  # no limit on how old a page may be, the only kind yet
+    kind: RunKind
+    freshness: Freshness  # the filter it ran with: none for a Full Sweep
     requests: int  # those the provider answered, retries included
 
 
@@ -211,6 +218,8 @@ class WebappApi:
                     host=r["host"],
                     provider=r["provider"],
                     kind=r["kind"],
+                    freshness=r["freshness"],
+                    max_pages=r["max_pages"],
                 )
                 for r in answer["search_runs"]
             ],

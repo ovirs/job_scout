@@ -2,10 +2,15 @@ from fastapi import APIRouter, HTTPException
 
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import domain as discovery
-from job_scout.discovery import runs
+from job_scout.discovery import freshness, runs
 from job_scout.discovery.schemas import AtsFrequencyRead, DiscoveryOptionsBody, SearchGroupRead
 from job_scout.frequencies import FrequencySave
 from job_scout.routing import Owner, Session
+from job_scout.screening_rules import domain as screening_rules
+from job_scout.screening_rules.schemas import ScreeningRulesRead
+from job_scout.search_providers import domain as search_providers
+from job_scout.search_providers.models import SearchProvider
+from job_scout.search_providers.schemas import FreshnessSave, SearchProviderRead
 from job_scout.searches import domain as searches
 
 router = APIRouter(prefix="/api")
@@ -46,15 +51,79 @@ async def save_ats_frequency(
     """Set how often Discovery searches the ATS, on every one of its search hosts, from its
     next run; supported or not. For each Search on each ATS, the least frequent of the Target
     Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404
-    for an ATS the registry does not know."""
+    for an ATS the registry does not know; 409, with the reason, when it would be longer than
+    Serper's freshness filter, so that its Fresh Runs would miss days."""
     try:
-        saved = await ats_registry.save_frequency(
+        saved = await freshness.save_ats_frequency(
             session, owner_id=owner, ats=ats, frequency=body.frequency
         )
     except ats_registry.UnknownAts:
         raise HTTPException(status_code=404, detail="No such ATS") from None
+    except freshness.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
     await session.commit()
     return AtsFrequencyRead.of(saved)
+
+
+@router.put("/screening-rules/target-titles/{target_title_id}/frequency")
+async def save_target_title_frequency(
+    target_title_id: int, body: FrequencySave, session: Session, owner: Owner
+) -> ScreeningRulesRead:
+    """Set how often Discovery searches for a Target Title of the current Screening Rules,
+    from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
+    them back. Not a new version, so nothing is screened again. For each Search on each ATS,
+    the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
+    wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
+    when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
+    days, whether or not the title has Searches yet."""
+    try:
+        await freshness.save_title_frequency(
+            session, owner_id=owner, target_title_id=target_title_id, frequency=body.frequency
+        )
+    except screening_rules.NoSuchTitle:
+        raise HTTPException(status_code=404, detail="No such Target Title") from None
+    except freshness.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
+    await session.commit()
+    rules = await screening_rules.current(session, owner_id=owner)
+    assert rules is not None  # it holds the title
+    return ScreeningRulesRead.of(rules)
+
+
+@router.put("/settings/search-providers/{search_provider}/frequency")
+async def save_search_provider_frequency(
+    search_provider: SearchProvider, body: FrequencySave, session: Session, owner: Owner
+) -> SearchProviderRead:
+    """Set how often Discovery searches through the Search Provider, from its next run: off
+    pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
+    Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
+    with the reason, when it would bring a frequency longer than Serper's freshness filter
+    into use, so that its Fresh Runs would miss days."""
+    try:
+        await freshness.save_provider_frequency(
+            session, owner_id=owner, search_provider=search_provider, frequency=body.frequency
+        )
+    except freshness.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
+    await session.commit()
+    setups = await search_providers.setups(session, owner_id=owner)
+    return SearchProviderRead.of(search_provider, setups[search_provider])
+
+
+@router.put("/settings/search-providers/serper/freshness")
+async def save_serper_freshness(
+    body: FreshnessSave, session: Session, owner: Owner
+) -> SearchProviderRead:
+    """Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
+    day, week or month, or none for no filter. 409, with the reason, when it is shorter than
+    how often a Target Title, an ATS or Serper is searched, so that days would be missed."""
+    try:
+        await freshness.save_freshness(session, owner_id=owner, freshness=body.freshness)
+    except freshness.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
+    await session.commit()
+    setups = await search_providers.setups(session, owner_id=owner)
+    return SearchProviderRead.of("serper", setups["serper"])
 
 
 @router.get("/settings/discovery")

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery.models import FirstRun, RunKind, SearchRun
 from job_scout.search_providers import domain as search_providers
-from job_scout.search_providers.models import SearchProvider
+from job_scout.search_providers.models import Freshness, SearchProvider
 from job_scout.searches import domain as searches
 from job_scout.searches.models import RunStatus, Search
 
@@ -33,6 +33,7 @@ class Reported:
     host: str
     search_provider: SearchProvider
     kind: RunKind
+    freshness: Freshness  # none for a Full Sweep
     requests: int  # those the Search Provider answered, retries included
 
 
@@ -63,6 +64,7 @@ async def record(
         host=reported.host,
         search_provider=reported.search_provider,
         kind=reported.kind,
+        freshness=reported.freshness,
         ran_at=datetime.now(UTC),
         requests=reported.requests,
         status=status,

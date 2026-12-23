@@ -1,7 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
 from job_scout import queue
-from job_scout.frequencies import FrequencySave
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.schemas import LlmRunStart
 from job_scout.routing import Lister, Owner, Session, TaskQueue
@@ -39,27 +38,6 @@ async def save_screening_rules(
     await llm_runs.commit_and_enqueue(session, task_queue, lister, SEARCH_WORDS, *saved.runs)
     await queue.screen_soon(task_queue)
     return ScreeningRulesRead.of(await screening_rules.with_runs(session, saved.version))
-
-
-@router.put("/screening-rules/target-titles/{target_title_id}/frequency")
-async def save_target_title_frequency(
-    target_title_id: int, body: FrequencySave, session: Session, owner: Owner
-) -> ScreeningRulesRead:
-    """Set how often Discovery searches for a Target Title of the current Screening Rules,
-    from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
-    them back. Not a new version, so nothing is screened again. For each Search on each ATS,
-    the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
-    wins, and off always wins. 404 for a title not in the current rules."""
-    try:
-        await screening_rules.set_frequency(
-            session, owner_id=owner, target_title_id=target_title_id, frequency=body.frequency
-        )
-    except screening_rules.NoSuchTitle:
-        raise HTTPException(status_code=404, detail="No such Target Title") from None
-    await session.commit()
-    rules = await screening_rules.current(session, owner_id=owner)
-    assert rules is not None  # it holds the title
-    return ScreeningRulesRead.of(rules)
 
 
 @router.get("/screening-rules/versions/{version_id}")

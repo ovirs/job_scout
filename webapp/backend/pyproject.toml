@@ -84,10 +84,11 @@ layers = [
     "posting_view | etl_api",
     # Pipeline postings that screened in go on to extraction and Evaluation, unless acted on
     "notes | cover_letters | pipeline_extraction",
-    # Screening runs on what the Screening Rules hold
-    "clippings | applications | screening",
-    # Discovery files what Searches find into the Watchlist and Leads
-    "triage | evaluations | screening_rules | discovery",
+    # Screening runs on what the Screening Rules hold. Discovery files what Searches find
+    # into the Watchlist and Leads, and keeps a freshness filter from missing days, which
+    # reads the Target Titles' frequencies
+    "clippings | applications | screening | discovery",
+    "triage | evaluations | screening_rules",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
     "posting_text | llm_runs | watchlist | leads | search_providers",
     # What every LLM call used, recorded by the LLM job run

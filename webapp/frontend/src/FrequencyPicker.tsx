@@ -10,8 +10,24 @@ export const FREQUENCY_NAMES: Record<Frequency, string> = {
 
 /** A choice of how often Discovery searches, saved as soon as it is changed: `saving` while the
  * change is on its way, `saved` once it is, `failed` with the reason if it was not. */
-export function FrequencyPicker({
+export function FrequencyPicker(props: {
+  label: string
+  value: Frequency
+  onChange: (frequency: Frequency) => void
+  saving?: boolean
+  saved?: boolean
+  failed?: string | null
+  disabled?: boolean
+}) {
+  return <SettingPicker {...props} names={FREQUENCY_NAMES} />
+}
+
+/** A choice of one of `names`, offered in their order, saved as soon as it is changed:
+ * `saving` while the change is on its way, `saved` once it is, `failed` with the reason if it
+ * was not. */
+export function SettingPicker<T extends string>({
   label,
+  names,
   value,
   onChange,
   saving = false,
@@ -20,8 +36,9 @@ export function FrequencyPicker({
   disabled = false,
 }: {
   label: string
-  value: Frequency
-  onChange: (frequency: Frequency) => void
+  names: Record<T, string>
+  value: T
+  onChange: (value: T) => void
   saving?: boolean
   saved?: boolean
   failed?: string | null
@@ -35,11 +52,11 @@ export function FrequencyPicker({
           value={value}
           disabled={disabled || saving}
           aria-busy={saving}
-          onChange={(event) => onChange(event.target.value as Frequency)}
+          onChange={(event) => onChange(event.target.value as T)}
         >
-          {(Object.keys(FREQUENCY_NAMES) as Frequency[]).map((frequency) => (
-            <option key={frequency} value={frequency}>
-              {FREQUENCY_NAMES[frequency]}
+          {(Object.keys(names) as T[]).map((each) => (
+            <option key={each} value={each}>
+              {names[each]}
             </option>
           ))}
         </select>

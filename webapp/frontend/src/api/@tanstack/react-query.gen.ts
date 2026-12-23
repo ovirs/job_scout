@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlSearches, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getLlmUsage, getScreening, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listAtsFrequencies, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModels, listOfferedModels, listProviders, listSearchedAtss, listSearches, listSearchProviders, listWaits, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, removeSearchProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportPullOutcome, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveAtsFrequency, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveProviderKey, saveScreeningRules, saveSearchProviderFrequency, saveSearchProviderKey, saveShowSnapshots, saveTargetTitleFrequency, setApplicationState, setJobPostingTriage, startApplication, submitBoardSnapshot, submitClipping, submitSearchResults, tryWaitAgain, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
-import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlSearchesData, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetLlmUsageData, GetLlmUsageResponse, GetScreeningData, GetScreeningResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListAtsFrequenciesData, ListAtsFrequenciesResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchedAtssData, ListSearchedAtssResponse, ListSearchesData, ListSearchesResponse, ListSearchProvidersData, ListSearchProvidersResponse, ListWaitsData, ListWaitsResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RemoveSearchProviderKeyData, RemoveSearchProviderKeyError, RemoveSearchProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportPullOutcomeData, ReportPullOutcomeError, ReportPullOutcomeResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveAtsFrequencyData, SaveAtsFrequencyError, SaveAtsFrequencyResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyError, SaveSearchProviderFrequencyResponse, SaveSearchProviderKeyData, SaveSearchProviderKeyError, SaveSearchProviderKeyResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyError, SaveTargetTitleFrequencyResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitBoardSnapshotData, SubmitBoardSnapshotResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, TryWaitAgainData, TryWaitAgainError, TryWaitAgainResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
+import { abandonClipping, addApplicationNote, addDealBreaker, addJobPostingNote, addToWatchlist, closeJobPosting, confirmClipping, deleteApplication, deleteCoverLetterDraft, deleteDealBreaker, deleteNote, editDealBreaker, etlSearches, etlWatchlist, findSimilarJobPostings, generateCoverLetter, getApplication, getClipping, getCoverLetter, getCurrentDealBreakers, getCurrentDocument, getCurrentEvaluation, getCurrentScreeningRules, getDealBreakerSetVersion, getDiscoveryOptions, getDocumentVersion, getJobPosting, getLlmUsage, getScreening, getScreeningRulesVersion, getSetup, hideModel, listApplicationNotes, listApplications, listAtsFrequencies, listDefaults, listEvaluations, listJobPostingNotes, listJobPostings, listLeads, listModels, listOfferedModels, listProviders, listSearchedAtss, listSearches, listSearchProviders, listWaits, listWatchlist, type Options, refreshModels, removeFromWatchlist, removeProviderKey, removeSearchProviderKey, renameWatchlistEntry, reopenJobPosting, reportAdapters, reportPullOutcome, reportSearchFailure, rerunEvaluation, rerunUnactedEvaluations, restoreCoverLetterDraft, retryClipping, reviseCoverLetter, saveAtsFrequency, saveCoverLetterDraft, saveDefaults, saveDiscoveryOptions, saveDocument, saveProviderKey, saveScreeningRules, saveSearchProviderFrequency, saveSearchProviderKey, saveSearchProviderPages, saveSerperFreshness, saveSerperFullSweep, saveShowSnapshots, saveTargetTitleFrequency, setApplicationState, setJobPostingTriage, startApplication, submitBoardSnapshot, submitClipping, submitSearchResults, tryWaitAgain, unhideModel, writeSearchWordsAgain } from '../sdk.gen';
+import type { AbandonClippingData, AbandonClippingError, AbandonClippingResponse, AddApplicationNoteData, AddApplicationNoteError, AddApplicationNoteResponse, AddDealBreakerData, AddDealBreakerError, AddDealBreakerResponse, AddJobPostingNoteData, AddJobPostingNoteError, AddJobPostingNoteResponse, AddToWatchlistData, AddToWatchlistError, AddToWatchlistResponse, CloseJobPostingData, CloseJobPostingError, CloseJobPostingResponse, ConfirmClippingData, ConfirmClippingError, ConfirmClippingResponse, DeleteApplicationData, DeleteApplicationError, DeleteApplicationResponse, DeleteCoverLetterDraftData, DeleteCoverLetterDraftError, DeleteCoverLetterDraftResponse, DeleteDealBreakerData, DeleteDealBreakerError, DeleteDealBreakerResponse, DeleteNoteData, DeleteNoteError, DeleteNoteResponse, EditDealBreakerData, EditDealBreakerError, EditDealBreakerResponse, EtlSearchesData, EtlSearchesResponse, EtlWatchlistData, EtlWatchlistError, EtlWatchlistResponse, FindSimilarJobPostingsData, FindSimilarJobPostingsError, FindSimilarJobPostingsResponse, GenerateCoverLetterData, GenerateCoverLetterError, GenerateCoverLetterResponse, GetApplicationData, GetApplicationError, GetApplicationResponse, GetClippingData, GetClippingError, GetClippingResponse, GetCoverLetterData, GetCoverLetterError, GetCoverLetterResponse, GetCurrentDealBreakersData, GetCurrentDealBreakersResponse, GetCurrentDocumentData, GetCurrentDocumentError, GetCurrentDocumentResponse, GetCurrentEvaluationData, GetCurrentEvaluationError, GetCurrentEvaluationResponse, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponse, GetDealBreakerSetVersionData, GetDealBreakerSetVersionError, GetDealBreakerSetVersionResponse, GetDiscoveryOptionsData, GetDiscoveryOptionsResponse, GetDocumentVersionData, GetDocumentVersionError, GetDocumentVersionResponse, GetJobPostingData, GetJobPostingError, GetJobPostingResponse, GetLlmUsageData, GetLlmUsageResponse, GetScreeningData, GetScreeningResponse, GetScreeningRulesVersionData, GetScreeningRulesVersionError, GetScreeningRulesVersionResponse, GetSetupData, GetSetupResponse, HideModelData, HideModelError, HideModelResponse, ListApplicationNotesData, ListApplicationNotesError, ListApplicationNotesResponse, ListApplicationsData, ListApplicationsError, ListApplicationsResponse, ListAtsFrequenciesData, ListAtsFrequenciesResponse, ListDefaultsData, ListDefaultsResponse, ListEvaluationsData, ListEvaluationsError, ListEvaluationsResponse, ListJobPostingNotesData, ListJobPostingNotesError, ListJobPostingNotesResponse, ListJobPostingsData, ListJobPostingsError, ListJobPostingsResponse, ListLeadsData, ListLeadsResponse, ListModelsData, ListModelsResponse, ListOfferedModelsData, ListOfferedModelsResponse, ListProvidersData, ListProvidersResponse, ListSearchedAtssData, ListSearchedAtssResponse, ListSearchesData, ListSearchesResponse, ListSearchProvidersData, ListSearchProvidersResponse, ListWaitsData, ListWaitsResponse, ListWatchlistData, ListWatchlistResponse, RefreshModelsData, RefreshModelsResponse, RemoveFromWatchlistData, RemoveFromWatchlistError, RemoveFromWatchlistResponse, RemoveProviderKeyData, RemoveProviderKeyError, RemoveProviderKeyResponse, RemoveSearchProviderKeyData, RemoveSearchProviderKeyError, RemoveSearchProviderKeyResponse, RenameWatchlistEntryData, RenameWatchlistEntryError, RenameWatchlistEntryResponse, ReopenJobPostingData, ReopenJobPostingError, ReopenJobPostingResponse, ReportAdaptersData, ReportAdaptersError, ReportAdaptersResponse, ReportPullOutcomeData, ReportPullOutcomeError, ReportPullOutcomeResponse, ReportSearchFailureData, ReportSearchFailureError, ReportSearchFailureResponse, RerunEvaluationData, RerunEvaluationError, RerunEvaluationResponse, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponse, RestoreCoverLetterDraftData, RestoreCoverLetterDraftError, RestoreCoverLetterDraftResponse, RetryClippingData, RetryClippingError, RetryClippingResponse, ReviseCoverLetterData, ReviseCoverLetterError, ReviseCoverLetterResponse, SaveAtsFrequencyData, SaveAtsFrequencyError, SaveAtsFrequencyResponse, SaveCoverLetterDraftData, SaveCoverLetterDraftError, SaveCoverLetterDraftResponse, SaveDefaultsData, SaveDefaultsError, SaveDefaultsResponse, SaveDiscoveryOptionsData, SaveDiscoveryOptionsError, SaveDiscoveryOptionsResponse, SaveDocumentData, SaveDocumentError, SaveDocumentResponse, SaveProviderKeyData, SaveProviderKeyError, SaveProviderKeyResponse, SaveScreeningRulesData, SaveScreeningRulesError, SaveScreeningRulesResponse, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyError, SaveSearchProviderFrequencyResponse, SaveSearchProviderKeyData, SaveSearchProviderKeyError, SaveSearchProviderKeyResponse, SaveSearchProviderPagesData, SaveSearchProviderPagesError, SaveSearchProviderPagesResponse, SaveSerperFreshnessData, SaveSerperFreshnessError, SaveSerperFreshnessResponse, SaveSerperFullSweepData, SaveSerperFullSweepError, SaveSerperFullSweepResponse, SaveShowSnapshotsData, SaveShowSnapshotsError, SaveShowSnapshotsResponse, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyError, SaveTargetTitleFrequencyResponse, SetApplicationStateData, SetApplicationStateError, SetApplicationStateResponse, SetJobPostingTriageData, SetJobPostingTriageError, SetJobPostingTriageResponse, StartApplicationData, StartApplicationError, StartApplicationResponse, SubmitBoardSnapshotData, SubmitBoardSnapshotResponse, SubmitClippingData, SubmitClippingError, SubmitClippingResponse, SubmitSearchResultsData, SubmitSearchResultsError, SubmitSearchResultsResponse, TryWaitAgainData, TryWaitAgainError, TryWaitAgainResponse, UnhideModelData, UnhideModelError, UnhideModelResponse, WriteSearchWordsAgainData, WriteSearchWordsAgainError, WriteSearchWordsAgainResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -858,29 +858,6 @@ export const saveScreeningRulesMutation = (options?: Partial<Options<SaveScreeni
     return mutationOptions;
 };
 
-/**
- * Save Target Title Frequency
- *
- * Set how often Discovery searches for a Target Title of the current Screening Rules,
- * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
- * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
- * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
- * wins, and off always wins. 404 for a title not in the current rules.
- */
-export const saveTargetTitleFrequencyMutation = (options?: Partial<Options<SaveTargetTitleFrequencyData>>): UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> => {
-    const mutationOptions: UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveTargetTitleFrequency({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
 export const getScreeningRulesVersionQueryKey = (options: Options<GetScreeningRulesVersionData>) => createQueryKey('getScreeningRulesVersion', options);
 
 /**
@@ -1260,9 +1237,13 @@ export const listSearchProvidersQueryKey = (options?: Options<ListSearchProvider
 /**
  * List Search Providers
  *
- * Every Search Provider, the owner's key for it, masked, and how often Discovery
- * searches through it (Serper daily and Brave weekly unless the owner set another). Discovery
- * runs on the ones that have a key and are not off; with none, it makes no search.
+ * Every Search Provider, the owner's key for it, masked, how often Discovery searches
+ * through it (Serper daily and Brave weekly unless the owner set another), and the most pages
+ * a run reads on it (6 of 10 results on Serper and 2 of 20 on Brave unless the owner set
+ * another). Serper's also says how its Fresh Runs and Full Sweeps run: Fresh Runs ask for
+ * pages of the past week, and a Full Sweep runs every 4 weeks, unless the owner set another.
+ * Discovery runs on the ones that have a key and are not off; with none, it makes no
+ * search.
  */
 export const listSearchProvidersOptions = (options?: Options<ListSearchProvidersData>) => queryOptions<ListSearchProvidersResponse, DefaultError, ListSearchProvidersResponse, ReturnType<typeof listSearchProvidersQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1278,16 +1259,36 @@ export const listSearchProvidersOptions = (options?: Options<ListSearchProviders
 });
 
 /**
- * Save Search Provider Frequency
+ * Save Search Provider Pages
  *
- * Set how often Discovery searches through the Search Provider, from its next run: off
- * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
- * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins.
+ * Set the most pages of results a run reads on the Search Provider, from its next run:
+ * from 1 to 10, of 10 results each on Serper and 20 on Brave.
  */
-export const saveSearchProviderFrequencyMutation = (options?: Partial<Options<SaveSearchProviderFrequencyData>>): UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> => {
-    const mutationOptions: UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> = {
+export const saveSearchProviderPagesMutation = (options?: Partial<Options<SaveSearchProviderPagesData>>): UseMutationOptions<SaveSearchProviderPagesResponse, SaveSearchProviderPagesError, Options<SaveSearchProviderPagesData>> => {
+    const mutationOptions: UseMutationOptions<SaveSearchProviderPagesResponse, SaveSearchProviderPagesError, Options<SaveSearchProviderPagesData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await saveSearchProviderFrequency({
+            const { data } = await saveSearchProviderPages({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Serper Full Sweep
+ *
+ * Set how often Serper runs a Full Sweep of each Search on each ATS, from the next run:
+ * every 1, 2, 4 or 8 weeks, counted from its last Full Sweep, or off for only its first
+ * run's. A Fresh Run never puts one off, and when both are due only the Full Sweep runs.
+ */
+export const saveSerperFullSweepMutation = (options?: Partial<Options<SaveSerperFullSweepData>>): UseMutationOptions<SaveSerperFullSweepResponse, SaveSerperFullSweepError, Options<SaveSerperFullSweepData>> => {
+    const mutationOptions: UseMutationOptions<SaveSerperFullSweepResponse, SaveSerperFullSweepError, Options<SaveSerperFullSweepData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveSerperFullSweep({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1489,12 +1490,82 @@ export const listAtsFrequenciesOptions = (options?: Options<ListAtsFrequenciesDa
  * Set how often Discovery searches the ATS, on every one of its search hosts, from its
  * next run; supported or not. For each Search on each ATS, the least frequent of the Target
  * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404
- * for an ATS the registry does not know.
+ * for an ATS the registry does not know; 409, with the reason, when it would be longer than
+ * Serper's freshness filter, so that its Fresh Runs would miss days.
  */
 export const saveAtsFrequencyMutation = (options?: Partial<Options<SaveAtsFrequencyData>>): UseMutationOptions<SaveAtsFrequencyResponse, SaveAtsFrequencyError, Options<SaveAtsFrequencyData>> => {
     const mutationOptions: UseMutationOptions<SaveAtsFrequencyResponse, SaveAtsFrequencyError, Options<SaveAtsFrequencyData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await saveAtsFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Target Title Frequency
+ *
+ * Set how often Discovery searches for a Target Title of the current Screening Rules,
+ * from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
+ * them back. Not a new version, so nothing is screened again. For each Search on each ATS,
+ * the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
+ * wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
+ * when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
+ * days, whether or not the title has Searches yet.
+ */
+export const saveTargetTitleFrequencyMutation = (options?: Partial<Options<SaveTargetTitleFrequencyData>>): UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> => {
+    const mutationOptions: UseMutationOptions<SaveTargetTitleFrequencyResponse, SaveTargetTitleFrequencyError, Options<SaveTargetTitleFrequencyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveTargetTitleFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Search Provider Frequency
+ *
+ * Set how often Discovery searches through the Search Provider, from its next run: off
+ * pauses it, keeping its key. For each Search on each ATS, the least frequent of the Target
+ * Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 409,
+ * with the reason, when it would bring a frequency longer than Serper's freshness filter
+ * into use, so that its Fresh Runs would miss days.
+ */
+export const saveSearchProviderFrequencyMutation = (options?: Partial<Options<SaveSearchProviderFrequencyData>>): UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> => {
+    const mutationOptions: UseMutationOptions<SaveSearchProviderFrequencyResponse, SaveSearchProviderFrequencyError, Options<SaveSearchProviderFrequencyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveSearchProviderFrequency({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Save Serper Freshness
+ *
+ * Set how old a page Serper's Fresh Runs ask for at most, from the next run: the past
+ * day, week or month, or none for no filter. 409, with the reason, when it is shorter than
+ * how often a Target Title, an ATS or Serper is searched, so that days would be missed.
+ */
+export const saveSerperFreshnessMutation = (options?: Partial<Options<SaveSerperFreshnessData>>): UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> => {
+    const mutationOptions: UseMutationOptions<SaveSerperFreshnessResponse, SaveSerperFreshnessError, Options<SaveSerperFreshnessData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await saveSerperFreshness({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1669,8 +1740,12 @@ export const etlSearchesQueryKey = (options?: Options<EtlSearchesData>) => creat
  * of an ATS whose frequency is not off, through each Search Provider in use, once the least
  * frequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed
  * since its last success, counted in UTC days. One that never ran is due; one that failed is
- * not handed out again the same UTC day. The ETL runs them, reports each, and asks again
- * until none is due.
+ * not handed out again the same UTC day. Each comes with its kind and the most pages to
+ * read: a combination's first run is a Full Sweep, with no freshness filter; on Serper the
+ * later ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own
+ * frequency, which alone runs when both are due; a Fresh Run whose filter would not reach
+ * back to the last success is a Full Sweep instead. On Brave every run is a Full Sweep. The
+ * ETL runs them, reports each, and asks again until none is due.
  */
 export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryOptions<EtlSearchesResponse, DefaultError, EtlSearchesResponse, ReturnType<typeof etlSearchesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1693,9 +1768,10 @@ export const etlSearchesOptions = (options?: Options<EtlSearchesData>) => queryO
  * unverified (unless the Watchlist already holds it, watched, removed or rejected; a
  * broken one gets another try), while the day's limit on companies added allows; a posting
  * on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
- * dropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,
- * known by its `run_id`, changes nothing.
- * 404 for no such Search; 422 for a host no known ATS is searched on.
+ * dropped. Records the run, with its kind and freshness filter, as a success unless
+ * Endpoint 6 reported it failed. A retry, known by its `run_id`, changes nothing.
+ * 404 for no such Search; 422 for a host no known ATS is searched on, a Full Sweep with a
+ * filter, or a Fresh Run on Brave.
  */
 export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSearchResultsData>>): UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> => {
     const mutationOptions: UseMutationOptions<SubmitSearchResultsResponse, SubmitSearchResultsError, Options<SubmitSearchResultsData>> = {
@@ -1716,8 +1792,9 @@ export const submitSearchResultsMutation = (options?: Partial<Options<SubmitSear
  *
  * Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
  * found something submits those results after, under the same `run_id`, and is still one
- * run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
- * nothing. 404 for no such Search; 422 for a host no known ATS is searched on.
+ * run. Recorded, with its kind and freshness filter, for a Search the Screening Rules have
+ * since dropped too. A retry changes nothing. 404 for no such Search; 422 for a host no
+ * known ATS is searched on, a Full Sweep with a filter, or a Fresh Run on Brave.
  */
 export const reportSearchFailureMutation = (options?: Partial<Options<ReportSearchFailureData>>): UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> => {
     const mutationOptions: UseMutationOptions<ReportSearchFailureResponse, ReportSearchFailureError, Options<ReportSearchFailureData>> = {
