@@ -3,7 +3,8 @@ its answers come to.
 
 The wordings are the app's, not the user's: the user writes only the Screening Rules they
 name. They were chosen on labelled real postings with gemini-decision-2 (#98, #108), and the
-thresholds with them, so they change only with a new check.
+thresholds shipped for each model with them (see `settings.screening`), so they change only
+with a new check.
 
 Screening makes one or two requests. The first asks about the posting's title and location:
 whether the title is the same role as a Target Title, whether the location is acceptable,
@@ -12,6 +13,11 @@ The second runs only when title and location pass, the posting has a description
 Target Title has Focuses: one question per Focus, over the description; one Focus fitting is
 enough. A title passing with no Target Title matched (`other`) screens in with no Focus
 check, so that a match is never lost to the attribution.
+
+What the scores come to is one rule, `judge`, by whichever thresholds: a posting whose title
+and location pass, and whose Target Title has Focuses, never screens in without their scores.
+Loosened thresholds can leave one in that place, its Focuses never asked while its title or
+location failed; so can a posting with no description to ask them about.
 """
 
 import hashlib
@@ -30,6 +36,7 @@ from job_scout.llm.decisions import (
     NoulAnswer,
     NoulQuestion,
 )
+from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 
 # The version of these wordings, recorded on every Screening run
 WORDING_VERSION = "screening-v3"
@@ -39,8 +46,9 @@ LOCATION = "location"
 TARGET_TITLE = "target_title"
 OTHER = "other"
 
-# The questions that gate: a posting screens in when it passes each that was asked
-type ScreeningQuestion = Literal["title", "location", "focus"]
+# What a posting's scores come to: it screens in or out; or its title and location pass, but
+# its Target Title has Focuses that were never asked, for want of the check or of a description
+type Verdict = Literal["in", "out", "needs_focus_check", "needs_description"]
 
 # The title question's general wording (v3), which holds for any user's Target Titles
 TITLE_TRUE = (
@@ -72,34 +80,6 @@ OTHER_DESCRIPTION = "None of the target titles: different work or a different le
 
 
 @dataclass(frozen=True)
-class Thresholds:
-    """The score each question must reach to pass."""
-
-    title: float
-    location: float
-    focus: float
-
-    def of(self, question: ScreeningQuestion) -> float:
-        match question:
-            case "title":
-                return self.title
-            case "location":
-                return self.location
-            case "focus":
-                return self.focus
-
-
-# Measured for gemini-decision-2 on the labelled sets (#108); a model without its own
-# thresholds takes these
-DEFAULT_THRESHOLDS = Thresholds(title=0.5, location=0.4, focus=0.2)
-THRESHOLDS: dict[str, Thresholds] = {"gemini-decision-2": DEFAULT_THRESHOLDS}
-
-
-def thresholds(model: str) -> Thresholds:
-    return THRESHOLDS.get(model, DEFAULT_THRESHOLDS)
-
-
-@dataclass(frozen=True)
 class Focus:
     centres_on: str
     is_not: str | None
@@ -123,6 +103,10 @@ class Rules:
     def usable(self) -> bool:
         """Whether there is something to screen against: a Target Title and a location."""
         return bool(self.target_titles) and bool(self.acceptable_locations)
+
+    def focuses_of(self, target_title: str | None) -> Sequence[Focus]:
+        """The Focuses of the Target Title matched: none when none was."""
+        return next((each.focuses for each in self.target_titles if each.title == target_title), ())
 
     def hash(self) -> str:
         """A hash of what Screening reads, the same for versions that differ only in what
@@ -247,12 +231,13 @@ class ScreeningScores(BaseModel):
     # description
     focuses: list[FocusScore] | None
 
-    def screened_in(self, thresholds: Thresholds) -> bool:
-        return not self.failed(thresholds)
+    def passes_title_and_location(self, thresholds: PostingThresholds) -> bool:
+        return self.title >= thresholds.title and self.location >= thresholds.location
 
-    def failed(self, thresholds: Thresholds) -> dict[ScreeningQuestion, float]:
+    def failed(self, thresholds: PostingThresholds) -> dict[ScreeningQuestion, float]:
         """The score of each question asked that failed, below its threshold, in the order
-        asked, the Focuses by the one that scored best; none when the posting screens in."""
+        asked, the Focuses by the one that scored best; none when the posting screens in, or
+        its Focuses are still to be asked."""
         found: dict[ScreeningQuestion, float] = {}
         if self.title < thresholds.title:
             found["title"] = self.title
@@ -264,9 +249,9 @@ class ScreeningScores(BaseModel):
                 found["focus"] = best
         return found
 
-    def shortfall(self, thresholds: Thresholds) -> float:
+    def shortfall(self, thresholds: PostingThresholds) -> float:
         """How far the posting is from screening in: by how much, in all, the questions
-        that failed scored below their thresholds; 0 when it screens in."""
+        that failed scored below their thresholds; 0 when none did."""
         return sum(
             thresholds.of(question) - score for question, score in self.failed(thresholds).items()
         )
@@ -276,60 +261,51 @@ class ScreeningScores(BaseModel):
         return None if self.target_title == OTHER else self.target_title
 
 
-@dataclass(frozen=True)
-class FirstAnswers:
-    """Request 1's answers: the scores, and the Target Title matched, if one was."""
-
-    title: float
-    location: float
-    matched: TargetTitle | None
-    probabilities: dict[str, float]
-
-    def focuses_to_ask(self, posting: Posting, thresholds: Thresholds) -> Sequence[Focus]:
-        """The Focuses request 2 asks about: none unless title and location passed, a
-        Target Title with Focuses matched, and the posting has a description."""
-        if self.title < thresholds.title or self.location < thresholds.location:
-            return ()
-        if self.matched is None or not posting.description:
-            return ()
-        return self.matched.focuses
-
-    def scores(self, focus_scores: Sequence[float] | None = None) -> ScreeningScores:
-        focuses = None
-        if focus_scores is not None:
-            assert self.matched is not None  # only a matched title's Focuses are asked
-            focuses = [
-                FocusScore(centres_on=focus.centres_on, is_not=focus.is_not, score=score)
-                for focus, score in zip(self.matched.focuses, focus_scores, strict=True)
-            ]
-        return ScreeningScores(
-            title=self.title,
-            location=self.location,
-            target_title=OTHER if self.matched is None else self.matched.title,
-            target_title_probabilities=self.probabilities,
-            focuses=focuses,
-        )
+def judge(
+    rules: Rules, scores: ScreeningScores, thresholds: PostingThresholds, *, has_description: bool
+) -> Verdict:
+    """What the scores, given against these rules, come to by the thresholds."""
+    if scores.failed(thresholds):
+        return "out"
+    if scores.focuses is None and rules.focuses_of(scores.matched_target_title()):
+        return "needs_focus_check" if has_description else "needs_description"
+    return "in"
 
 
-def first_answers(rules: Rules, answers: Answers) -> FirstAnswers:
-    """Request 1's answers, read; the adapter checked each is there, and of its kind."""
+def first_scores(rules: Rules, answers: Answers) -> ScreeningScores:
+    """Request 1's answers as scores, the Focuses not asked yet; the adapter checked each is
+    there, and of its kind."""
     title, location, target = answers[TITLE], answers[LOCATION], answers[TARGET_TITLE]
     assert isinstance(title, NoulAnswer) and isinstance(location, NoulAnswer)
     assert isinstance(target, ChoiceAnswer)
-    by_option = {_option(position): each for position, each in enumerate(rules.target_titles)}
     named = {
         **{_option(position): each.title for position, each in enumerate(rules.target_titles)},
         OTHER: OTHER,
     }
-    return FirstAnswers(
+    return ScreeningScores(
         title=title.noul,
         location=location.noul,
-        matched=by_option.get(target.choice),
-        probabilities={
+        target_title=named[target.choice],
+        target_title_probabilities={
             named[option]: probability
             for option, probability in target.probabilities.items()
             if option in named
         },
+        focuses=None,
+    )
+
+
+def with_focuses(
+    first: ScreeningScores, focuses: Sequence[Focus], answers: Answers
+) -> ScreeningScores:
+    """Request 1's scores, with those of the Focuses request 2 asked about."""
+    return first.model_copy(
+        update={
+            "focuses": [
+                FocusScore(centres_on=focus.centres_on, is_not=focus.is_not, score=score)
+                for focus, score in zip(focuses, focus_scores(focuses, answers), strict=True)
+            ]
+        }
     )
 
 

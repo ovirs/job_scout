@@ -271,6 +271,11 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
   const scores = posting.screening_scores
   const needs = (question: ScreeningQuestion) =>
     posting.screening_failed.find((failed) => failed.question === question)?.threshold
+  const noFocusToCheck =
+    scores !== null &&
+    posting.screening_failed.length === 0 &&
+    !posting.focus_check_due &&
+    posting.description.trim() === ''
   return (
     <div className="hint">
       <Badge>Screened out</Badge>{' '}
@@ -288,6 +293,8 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
           ))}
         </ul>
       )}{' '}
+      {posting.focus_check_due && <Badge tone="accent">Waiting for a Focus check</Badge>}
+      {noFocusToCheck && 'No description yet to check a Focus against.'}{' '}
       <button
         type="button"
         disabled={evaluate.isPending}

@@ -356,7 +356,7 @@ async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(
         await set_up_defaults(client)
 
     await page.goto("/#/settings")
-    form = page.get_by_role("form", name="Discovery")
+    form = page.get_by_role("form", name="Discovery", exact=True)
     limited = form.get_by_label("Limit companies added per run")
     per_run = form.get_by_label("Companies per run")
     await expect(limited).to_be_checked()

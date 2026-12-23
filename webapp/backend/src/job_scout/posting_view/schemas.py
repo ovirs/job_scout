@@ -11,7 +11,8 @@ from job_scout.job_postings.extraction import ExtractedFields, WorkplaceType
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
-from job_scout.screening.questions import ScreeningQuestion, ScreeningScores, Thresholds
+from job_scout.screening.questions import ScreeningScores
+from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage.models import Triage
 from job_scout.triage.schemas import TriageRead
 
@@ -86,9 +87,12 @@ class JobPostingRead(BaseModel):
     screening_scores: ScreeningScores | None
     matched_target_title: str | None  # null too when the title matched no Target Title
     screening_rules_version_id: int | None
-    # The questions its latest Screening failed, by the thresholds of the owner's Screening
-    # model, in the order asked; none when it screened in, or is not screened
+    # The questions its latest Screening failed, by the owner's thresholds, in the order
+    # asked; none when it screened in, or is not screened
     screening_failed: list[ScreeningFailureRead]
+    # Whether it waits for a Focus check, its title and location passing only since the
+    # thresholds were loosened: screened out until it passes it
+    focus_check_due: bool
     # Whether the user asked to evaluate it whatever its Screening
     evaluate_anyway: bool
     evaluation_status: RunStatus | None  # the latest Evaluation's; null before any
@@ -106,7 +110,7 @@ class JobPostingRead(BaseModel):
         current_evaluation: Evaluation | None = None,
         triage: Triage | None = None,
         application: Application | None = None,
-        thresholds: Thresholds | None = None,
+        thresholds: PostingThresholds | None = None,
     ) -> "JobPostingRead":
         latest = latest_evaluation
         scores = (
@@ -141,6 +145,7 @@ class JobPostingRead(BaseModel):
                 for question, score in failed.items()
                 if thresholds is not None
             ],
+            focus_check_due=posting.focus_check_due,
             evaluate_anyway=posting.evaluate_anyway,
             evaluation_status=None if latest is None else latest.status,
             evaluation_failure=None if latest is None else LlmRunFailureRead.of(latest),

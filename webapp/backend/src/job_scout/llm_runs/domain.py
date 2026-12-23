@@ -1060,6 +1060,23 @@ async def give_up_on_stuck(
         await give_up_if_stuck(session, run)
 
 
+async def skip_not_started(
+    session: AsyncSession, run_type: type[LlmRun], unwanted: ColumnElement[bool]
+) -> None:
+    """Skip the automatic runs of the table that match `unwanted` and wait their turn, in the
+    queue or held by a wait, which may never be lifted for a model no longer used. For what
+    queues automatic runs by itself, so that their work is queued again as it is wanted now.
+    One another transaction is at, its worker starting it, say, is left as it is."""
+    runs = await session.scalars(
+        select(run_type)
+        .where(unwanted, run_type.automatic, run_type.status.in_(("queued", "waiting")))
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    for run in runs:
+        _skip(run)
+
+
 async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:
     """Fail the run if it is stuck, so that the work it was for can be queued again; whether
     it was. One its worker is at, or that is not under way, is left as it is."""

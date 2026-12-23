@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,7 +14,7 @@ class ScreeningRun(Base, LlmRun):
 
     What it screens is recorded as it is queued, and again as it starts, when it reads the
     posting and the current Screening Rules afresh. Once done, its scores are stored on the
-    posting as its latest Screening.
+    posting as its latest Screening, unless what it read has changed since.
     """
 
     __tablename__ = "screening_runs"
@@ -32,6 +32,9 @@ class ScreeningRun(Base, LlmRun):
         ForeignKey("screening_rules_versions.id")
     )
     rules_hash: Mapped[str]
+    # Whether it asks only the Focuses, the title and location scores the posting has being
+    # still good: a Focus check that loosened thresholds called for
+    focus_only: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     # Once done: its Screening Scores (a `ScreeningScores`), and what they came to
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

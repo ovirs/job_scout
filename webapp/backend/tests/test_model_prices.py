@@ -37,7 +37,8 @@ from job_scout.model_prices.domain import Prices
 from job_scout.model_prices.shipped import SHIPPED
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.runtime import Runtime
-from job_scout.settings.domain import RECOMMENDED, SCREENING_MODEL, SCREENING_PROVIDER
+from job_scout.settings.domain import RECOMMENDED, SCREENING_PROVIDER
+from job_scout.settings.screening import SCREENING_MODEL
 
 RunTasks = Callable[[], Awaitable[None]]
 

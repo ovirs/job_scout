@@ -78,11 +78,19 @@ class StepDefault(Base):
 
 
 class ScreeningModel(Base):
-    """The model Screening calls on Google's Gemini Decisions API, when the owner chose one;
-    without a row, the app's default."""
+    """The model Screening and the Discovery board check call on Google's Gemini Decisions
+    API, and the owner's thresholds for its scores (see `settings.screening`), once the owner
+    changed either; without a row, the app's defaults."""
 
     __tablename__ = "screening_models"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
     model: Mapped[str]
+    # Posting Screening
+    title_threshold: Mapped[float]
+    location_threshold: Mapped[float]
+    focus_threshold: Mapped[float]
+    # Discovery filtering
+    aggregator_threshold: Mapped[float]
+    it_services_threshold: Mapped[float]

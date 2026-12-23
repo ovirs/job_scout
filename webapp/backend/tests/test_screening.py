@@ -475,13 +475,9 @@ async def test_without_a_google_key_postings_wait_unscreened_until_one_is_saved(
     # No keyword rule stands in
     assert fake_decisions.calls == []
     assert {each["screened_in"] for each in (await board_postings(client)).values()} == {None}
-    assert await screening(client) == {
-        "model": "gemini-decision-2",
-        "has_google_key": False,
-        "has_rules": True,
-        "waiting": 2,
-        "unscreened": 2,
-    }
+    status = await screening(client)
+    assert (status["has_google_key"], status["has_rules"]) == (False, True)
+    assert (status["waiting"], status["unscreened"]) == (2, 2)
 
     await add_google_key(client)
     await run_queued_tasks()

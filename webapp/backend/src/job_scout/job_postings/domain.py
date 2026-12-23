@@ -144,6 +144,7 @@ def set_text(
         if posting.ats is not None:
             posting.extracted_fields = None
             posting.screened_content_hash = None
+            posting.focus_check_due = False
 
 
 def _content_hash(title: str, location_text: str | None, description: str) -> str:

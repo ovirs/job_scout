@@ -78,6 +78,11 @@ class JobPosting(Base):
     )
     screened_content_hash: Mapped[str | None]
     screened_rules_hash: Mapped[str | None]
+    # The model that gave the scores, which mean something only by that model's thresholds
+    screened_model: Mapped[str | None]
+    # Whether it passes title and location only since the thresholds were loosened, so that
+    # the Focus check it needs was never made: it is not screened in until it passes it
+    focus_check_due: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Whether the user asked to evaluate it whatever its Screening: it then goes on to its
     # extraction and Evaluation as if it screened in, through every later Screening and edit
     evaluate_anyway: Mapped[bool] = mapped_column(default=False, server_default=false())
