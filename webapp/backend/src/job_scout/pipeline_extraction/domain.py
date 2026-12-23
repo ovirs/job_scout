@@ -136,7 +136,7 @@ async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[
             owner_id=owner_id,
             job_posting_id=posting.id,
             status="queued",
-            automatic=True,  # every Pipeline Extraction is the app's own work
+            automatic=True,  # the app's own work, unless the user asked to evaluate anyway
             content_hash=posting.content_hash,
             content_version=posting.content_version,
         )
@@ -212,6 +212,10 @@ async def _due(
     return list(found)
 
 
+class NotScreened(Exception):
+    """A Manual Entry is never screened, so it is always evaluated."""
+
+
 async def evaluate_anyway(
     session: AsyncSession, posting: JobPosting
 ) -> tuple[PipelineExtraction | None, Evaluation | None]:
@@ -220,9 +224,13 @@ async def evaluate_anyway(
     user started, which goes ahead of every automatic run; returns them for the caller to
     give their model choice, commit and enqueue. Both are queued at once, rather than one
     after the other, since the Evaluation never reads the facts (ADR 0003). Each only while
-    none has read the current text and none is under way, so asking again queues nothing
-    more; one automatic and still waiting, or stuck, is replaced. Its later text, once
-    changed, is extracted and evaluated as automatic work, as a posting that screened in."""
+    none is done on the current text and none is under way, so asking again queues nothing
+    more, but one that failed is tried again; one automatic and still waiting, or stuck, is
+    replaced, and an automatic one for an earlier text, which no longer counts, is left to
+    be skipped or to end. Its later text, once changed, is extracted and evaluated as
+    automatic work, as a posting that screened in. Raises `NotScreened` for a Manual Entry."""
+    if posting.ats is None:
+        raise NotScreened
     await job_postings.lock(session, posting)
     posting.evaluate_anyway = True
     extraction = None
@@ -250,28 +258,20 @@ async def _clear_for_the_user[R: (PipelineExtraction, Evaluation)](
     session: AsyncSession, posting: JobPosting, run_type: type[R]
 ) -> bool:
     """Whether a run of the table the user starts can be queued for the posting's current
-    text: none read it, and none is under way, but an automatic one still waiting, or a
-    stuck one, which is replaced."""
+    text: none is done on it, and none is under way, but an automatic one still waiting, or
+    a stuck one, which is replaced. An automatic run for an earlier text never counts (see
+    `_under_way`): it is skipped as its turn comes, or its result is of a text the posting
+    no longer has."""
     found = await session.scalars(
         select(run_type).where(run_type.job_posting_id == posting.id).order_by(run_type.id.desc())
     )
-    runs = found.all()
+    runs = [run for run in found if not run.automatic or _reads_its_text(run, posting)]
     try:
         await llm_runs.clear_the_way(session, runs)
     except llm_runs.RunUnderWay:
         return False
     # Read again by `clear_the_way` when under way: one may have finished since
-    return not any(_has_read(run, posting) for run in runs)
-
-
-def _has_read(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:
-    """Whether the run ended on the posting's current text, done or failed (see
-    `_read_its_text`)."""
-    return (
-        _reads_its_text(run, posting)
-        and run.status in ("done", "failed")
-        and run.failure_kind != "stuck"
-    )
+    return not any(run.status == "done" and _reads_its_text(run, posting) for run in runs)
 
 
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:

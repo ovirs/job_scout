@@ -21,15 +21,16 @@ async def evaluate_anyway(
     Screening and edit, it goes on to its extraction and Evaluation as if it screened in.
     Its extraction and Evaluation of its current text are queued at once, as work the user
     started, ahead of every automatic run, on each step's default model choice; asked again,
-    nothing more is queued while they are under way or once they have run. Refused for a
-    Manual Entry, which is never screened."""
+    nothing more is queued while they are under way or once they are done, but one that
+    failed is tried again. Refused for a Manual Entry, which is never screened."""
     posting = await job_posting_or_404(session, owner, job_posting_id)
-    if posting.ats is None:
+    try:
+        extraction, evaluation = await pipeline_extraction.evaluate_anyway(session, posting)
+    except pipeline_extraction.NotScreened:
         raise HTTPException(
             status_code=409,
             detail="A Manual Entry is never screened, so it is always evaluated",
-        )
-    extraction, evaluation = await pipeline_extraction.evaluate_anyway(session, posting)
+        ) from None
     with run_choice_refusals():
         if extraction is not None:
             await llm_runs.choose(session, lister, PIPELINE_EXTRACTION, extraction, None)

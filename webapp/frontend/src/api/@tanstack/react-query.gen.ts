@@ -449,8 +449,8 @@ export const getCurrentEvaluationOptions = (options: Options<GetCurrentEvaluatio
  * Screening and edit, it goes on to its extraction and Evaluation as if it screened in.
  * Its extraction and Evaluation of its current text are queued at once, as work the user
  * started, ahead of every automatic run, on each step's default model choice; asked again,
- * nothing more is queued while they are under way or once they have run. Refused for a
- * Manual Entry, which is never screened.
+ * nothing more is queued while they are under way or once they are done, but one that
+ * failed is tried again. Refused for a Manual Entry, which is never screened.
  */
 export const evaluateAnywayMutation = (options?: Partial<Options<EvaluateAnywayData>>): UseMutationOptions<EvaluateAnywayResponse, EvaluateAnywayError, Options<EvaluateAnywayData>> => {
     const mutationOptions: UseMutationOptions<EvaluateAnywayResponse, EvaluateAnywayError, Options<EvaluateAnywayData>> = {

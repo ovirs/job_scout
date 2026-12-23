@@ -1,5 +1,5 @@
 """The background task that reads a Pipeline posting with the LLM: an LLM run (see
-`llm_runs`), always automatic.
+`llm_runs`), automatic unless the user asked to evaluate the posting anyway.
 
 Each attempt reads the posting afresh. The facts are the same as a Manual Entry's, without
 its Envelope, which the ATS gave, nor the lines its description runs between.

@@ -214,8 +214,8 @@ export const getCurrentEvaluation = <ThrowOnError extends boolean = false>(optio
  * Screening and edit, it goes on to its extraction and Evaluation as if it screened in.
  * Its extraction and Evaluation of its current text are queued at once, as work the user
  * started, ahead of every automatic run, on each step's default model choice; asked again,
- * nothing more is queued while they are under way or once they have run. Refused for a
- * Manual Entry, which is never screened.
+ * nothing more is queued while they are under way or once they are done, but one that
+ * failed is tried again. Refused for a Manual Entry, which is never screened.
  */
 export const evaluateAnyway = <ThrowOnError extends boolean = false>(options: Options<EvaluateAnywayData, ThrowOnError>): RequestResult<EvaluateAnywayResponses, EvaluateAnywayErrors, ThrowOnError> => (options.client ?? client).post<EvaluateAnywayResponses, EvaluateAnywayErrors, ThrowOnError>({ url: '/api/job-postings/{job_posting_id}/evaluate-anyway', ...options });
 

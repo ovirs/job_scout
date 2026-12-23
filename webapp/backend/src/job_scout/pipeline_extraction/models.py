@@ -10,7 +10,8 @@ from job_scout.llm_runs.models import LlmRun, RunStatus, failure_complete
 
 class PipelineExtraction(Base, LlmRun):
     """One Pipeline Extraction of a Pipeline posting that screened in: an LLM run (see
-    `llm_runs`), always automatic, a row per run, kept as history.
+    `llm_runs`), automatic unless the user asked to evaluate the posting anyway, a row per run,
+    kept as history.
 
     The text it reads is recorded as it is queued, and again as it starts, when it reads the
     posting afresh. Once done, the facts it read are stored on the posting too, as long as

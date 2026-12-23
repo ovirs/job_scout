@@ -289,3 +289,88 @@ async def test_evaluate_anyway_is_refused_for_a_manual_entry_and_an_unknown_post
     assert refused.status_code == 409
     assert "never screened" in refused.json()["detail"]
     assert (await evaluate_anyway(api, 999_999)).status_code == 404
+
+
+async def test_an_evaluated_posting_that_screens_out_moves_to_the_screened_out_list_alone(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm
+) -> None:
+    await ingested(api, pulled("p1", title=CHEF))
+    await run_queued_tasks()
+    assert await listed(api, "inbox") == [CHEF]
+
+    # Tightened Screening Rules screen its unchanged text out
+    fake_llm.decisions.decide_with(screen_out(CHEF))
+    await rules(api, [title(STAFF)])
+    await run_queued_tasks()
+
+    [out] = await screened_out(api)
+    assert out["title"] == CHEF
+    assert out["evaluation"] is not None  # its Evaluation is kept, and shown
+    for name in ("inbox", "skip", "not-evaluated"):
+        assert CHEF not in await listed(api, name)
+
+    # Its Evaluation was done on its current text: back to the inbox with it, nothing run
+    found = await evaluated_anyway(api, "p1")
+    await run_queued_tasks()
+    assert found["evaluate_anyway"] is True
+    assert await screened_out(api) == []
+    assert await listed(api, "inbox") == [CHEF]
+    assert extracted(fake_llm) == evaluated(fake_llm) == [CHEF]
+
+
+async def test_evaluate_anyway_tries_again_what_failed_on_the_current_text(
+    client: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm, settings: Settings
+) -> None:
+    await report_adapters(client, *WAVE_1)
+    await watched(client, "https://jobs.lever.co/acme")
+    await add_google_key(client)
+    await rules(client)  # but no Career Profile to judge postings against
+    await ingested(client, pulled("p1", title=CHEF))
+    await run_queued_tasks()
+    [failed] = await evaluations(client, (await posting(client, "p1"))["id"])
+    assert (failed["status"], failed["failure"]["kind"]) == ("failed", "missing_input")
+
+    await write_career_profile(client)
+    fake_llm.decisions.decide_with(screen_out(CHEF))
+    await rules(client, [title(STAFF)])  # its unchanged text now screens out
+    await run_queued_tasks()
+    assert [entry["title"] for entry in await screened_out(client)] == [CHEF]
+
+    found = await evaluated_anyway(client, "p1")
+    await run_queued_tasks()
+
+    assert found["evaluation_status"] == "queued"
+    latest, earlier = await evaluations(client, found["id"])
+    assert (latest["status"], earlier["status"]) == ("done", "failed")
+    assert extracted(fake_llm) == [CHEF]  # its extraction was done: not run again
+    assert [call["automatic"] for call in calls(settings, "evaluation")] == [False]
+    assert await listed(client, "inbox") == [CHEF]
+
+
+async def test_an_automatic_run_of_an_earlier_text_never_holds_back_evaluate_anyway(
+    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_llm: FakeLlm, settings: Settings
+) -> None:
+    """While its first text is extracted, as automatic work, the posting is edited and the
+    user asks to evaluate it anyway: the edited text is extracted and evaluated at once, as
+    the user's work."""
+    asked: list[int] = []  # asserted here, since the worker would retry a failed hook
+
+    async def while_extracting(posting_text: str) -> None:
+        if not asked:
+            await ingested(api, pulled("p1", title=CHEF, description="Bake bread."))
+            response = await evaluate_anyway(api, (await posting(api, "p1"))["id"])
+            asked.append(response.status_code)
+
+    fake_llm.pipeline_extraction.while_answering(while_extracting)
+    fake_llm.decisions.decide_with(screen_out(CHEF))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    assert asked == [200]
+    assert "Bake bread." in fake_llm.pipeline_extraction.calls[-1]
+    assert [call["automatic"] for call in calls(settings, "extraction")] == [True, False]
+    assert [call["automatic"] for call in calls(settings, "evaluation")] == [False]
+    assert evaluated(fake_llm) == [CHEF]
+    found = await posting(api, "p1")
+    assert (found["screened_in"], found["evaluate_anyway"]) == (False, True)
+    assert found["evaluation"]["outdated"] is False

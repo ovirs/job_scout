@@ -2,10 +2,12 @@
 its live Application, and the Screening questions it failed.
 
 The lists are views over the user's postings, decided by the Triage, whether the
-posting is closed, its Evaluations and its Screening. A Pipeline posting that screened out,
-unless the user asked to evaluate it anyway, is on the Screened out list rather than
-waiting to be evaluated: near misses first, by how far below the thresholds of the owner's
-Screening model it scored.
+posting is closed, its Evaluations and its Screening. An untriaged Pipeline posting that
+screened out, unless the user asked to evaluate it anyway, is on the Screened out list
+alone, rather than waiting to be evaluated or on the inbox or skip list by an Evaluation
+of a text, or Screening Rules, it no longer screens in on: near misses first, by how far
+below the thresholds of the owner's Screening model it scored. A triaged one stays on its
+Triage's list.
 """
 
 import uuid
@@ -126,11 +128,16 @@ def in_list(entry: Entry, name: ListName) -> bool:
     open_ = entry.posting.closed_at is None
     match name:
         case "inbox":
-            return triage is None and open_ and routed(entry) in ("apply", "maybe")
+            return (
+                triage is None
+                and open_
+                and not entry.screened_out()
+                and routed(entry) in ("apply", "maybe")
+            )
         case "screened-out":
             return triage is None and open_ and entry.screened_out()
         case "skip":
-            return triage is None and open_ and routed(entry) == "skip"
+            return triage is None and open_ and not entry.screened_out() and routed(entry) == "skip"
         case "not-evaluated":
             return (
                 triage is None
