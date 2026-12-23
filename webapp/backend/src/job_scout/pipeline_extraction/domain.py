@@ -3,7 +3,9 @@ to the Triage inbox: its extraction, then its Evaluation.
 
 A Pipeline posting is due this work while it is open, screened in on its current text
 (ADR 0002) and unacted (see `applications`). Screened-out and unscreened postings never are,
-nor Manual Entries, which are extracted from their Clipping. An acted-on posting gets no
+nor Manual Entries, which are extracted from their Clipping; except that the user can ask to
+evaluate a posting anyway, whatever its Screening (see `evaluate_anyway`): it is then due
+this work as if it screened in, through every later Screening and edit. An acted-on posting gets no
 more automatic work: it keeps the Evaluation it has, outdated once its text changed, so that
 past Triage and Applications stay anchored to what the user judged, and a re-run is the
 user's to ask for. Its facts, like any Pipeline posting's, go as its text changes; its
@@ -45,6 +47,7 @@ from job_scout import queue
 from job_scout.applications import domain as applications
 from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.models import Evaluation
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.extraction import ExtractedFields
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import ModelLister
@@ -63,12 +66,12 @@ LOOK_CRON = "* * * * *"
 
 def _due_work(owner_id: uuid.UUID | None = None) -> ColumnElement[bool]:
     """The open Pipeline postings, of the owner if given, that screened in on their current
-    text and are unacted: the only ones automatic extraction and Evaluation are for."""
+    text, or that the user asked to evaluate anyway, and are unacted: the only ones automatic
+    extraction and Evaluation are for."""
     clauses = [
         JobPosting.ats.is_not(None),
         JobPosting.closed_at.is_(None),
-        JobPosting.screened_in.is_(True),
-        JobPosting.screened_content_hash == JobPosting.content_hash,
+        job_postings.cleared_for_evaluation(),
         applications.unacted(),
     ]
     if owner_id is not None:
@@ -209,6 +212,68 @@ async def _due(
     return list(found)
 
 
+async def evaluate_anyway(
+    session: AsyncSession, posting: JobPosting
+) -> tuple[PipelineExtraction | None, Evaluation | None]:
+    """Mark the Pipeline posting to be evaluated whatever its Screening, from now on, and
+    queue its extraction and its Evaluation of its current text in the session, as work the
+    user started, which goes ahead of every automatic run; returns them for the caller to
+    give their model choice, commit and enqueue. Both are queued at once, rather than one
+    after the other, since the Evaluation never reads the facts (ADR 0003). Each only while
+    none has read the current text and none is under way, so asking again queues nothing
+    more; one automatic and still waiting, or stuck, is replaced. Its later text, once
+    changed, is extracted and evaluated as automatic work, as a posting that screened in."""
+    await job_postings.lock(session, posting)
+    posting.evaluate_anyway = True
+    extraction = None
+    if await _clear_for_the_user(session, posting, PipelineExtraction):
+        extraction = PipelineExtraction(
+            owner_id=posting.owner_id,
+            job_posting_id=posting.id,
+            status="queued",
+            automatic=False,
+            content_hash=posting.content_hash,
+            content_version=posting.content_version,
+        )
+        session.add(extraction)
+    evaluation = None
+    if await _clear_for_the_user(session, posting, Evaluation):
+        evaluation = evaluations.queued(posting)
+        # The text it is queued for, as an automatic one's (see `automatic_evaluation`)
+        evaluation.content_hash = posting.content_hash
+        evaluation.content_version = posting.content_version
+        session.add(evaluation)
+    return extraction, evaluation
+
+
+async def _clear_for_the_user[R: (PipelineExtraction, Evaluation)](
+    session: AsyncSession, posting: JobPosting, run_type: type[R]
+) -> bool:
+    """Whether a run of the table the user starts can be queued for the posting's current
+    text: none read it, and none is under way, but an automatic one still waiting, or a
+    stuck one, which is replaced."""
+    found = await session.scalars(
+        select(run_type).where(run_type.job_posting_id == posting.id).order_by(run_type.id.desc())
+    )
+    runs = found.all()
+    try:
+        await llm_runs.clear_the_way(session, runs)
+    except llm_runs.RunUnderWay:
+        return False
+    # Read again by `clear_the_way` when under way: one may have finished since
+    return not any(_has_read(run, posting) for run in runs)
+
+
+def _has_read(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:
+    """Whether the run ended on the posting's current text, done or failed (see
+    `_read_its_text`)."""
+    return (
+        _reads_its_text(run, posting)
+        and run.status in ("done", "failed")
+        and run.failure_kind != "stuck"
+    )
+
+
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
     """Lock the owner's look until the transaction ends, so that two looks never queue the
     same posting twice."""
@@ -261,7 +326,8 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     """Whether an extraction or Evaluation of a Pipeline posting is still wanted as its turn
     comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
-    that text screened in, and the user has not acted on it. A user-started one always is,
+    that text screened in, or the user asked to evaluate the posting anyway, and the user has
+    not acted on it. A user-started one always is,
     the user having asked for it, unless it was asked for only with the rest, for the text
     that screened in (see `applications.rerun_unacted`): that one only while its text is the
     current one, and still screens in."""
@@ -270,16 +336,11 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
         return True  # a Manual Entry's
     if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):
         return True
-    if not _reads_its_text(run, posting) or not _screened_in_as_it_is(posting):
+    if not _reads_its_text(run, posting) or not job_postings.is_cleared_for_evaluation(posting):
         return False
     if not run.automatic:
         return True  # the user's, acted on or not
     return not await applications.acted_on(session, posting)
-
-
-def _screened_in_as_it_is(posting: JobPosting) -> bool:
-    """Whether the posting's current text screened in."""
-    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
 
 
 def _reads_its_text(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:

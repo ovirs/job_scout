@@ -1187,6 +1187,14 @@ export type JobPostingRead = {
      */
     screening_rules_version_id: number | null;
     /**
+     * Screening Failed
+     */
+    screening_failed: Array<ScreeningFailureRead>;
+    /**
+     * Evaluate Anyway
+     */
+    evaluate_anyway: boolean;
+    /**
      * Evaluation Status
      */
     evaluation_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
@@ -1593,6 +1601,26 @@ export type SalaryRange = {
      */
     applies_to: string | null;
 };
+
+/**
+ * ScreeningFailureRead
+ *
+ * A Screening question the posting failed: its score, below the threshold it needed;
+ * a Focus's, the best of the Focuses asked.
+ */
+export type ScreeningFailureRead = {
+    question: ScreeningQuestion;
+    /**
+     * Score
+     */
+    score: number;
+    /**
+     * Threshold
+     */
+    threshold: number;
+};
+
+export type ScreeningQuestion = 'title' | 'location' | 'focus';
 
 /**
  * ScreeningRead
@@ -2346,11 +2374,15 @@ export type ListJobPostingsData = {
         /**
          * List
          */
-        list?: 'inbox' | 'skip' | 'not-evaluated' | 'shortlist' | 'later' | 'ignored' | null;
+        list?: 'inbox' | 'screened-out' | 'skip' | 'not-evaluated' | 'shortlist' | 'later' | 'ignored' | null;
         /**
          * Sort
          */
-        sort?: 'score' | 'age' | null;
+        sort?: 'score' | 'age' | 'near-miss' | null;
+        /**
+         * Failing
+         */
+        failing?: ScreeningQuestion | null;
     };
     url: '/api/job-postings';
 };
@@ -2951,6 +2983,36 @@ export type GetCurrentEvaluationResponses = {
 };
 
 export type GetCurrentEvaluationResponse = GetCurrentEvaluationResponses[keyof GetCurrentEvaluationResponses];
+
+export type EvaluateAnywayData = {
+    body?: never;
+    path: {
+        /**
+         * Job Posting Id
+         */
+        job_posting_id: number;
+    };
+    query?: never;
+    url: '/api/job-postings/{job_posting_id}/evaluate-anyway';
+};
+
+export type EvaluateAnywayErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EvaluateAnywayError = EvaluateAnywayErrors[keyof EvaluateAnywayErrors];
+
+export type EvaluateAnywayResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobPostingRead;
+};
+
+export type EvaluateAnywayResponse = EvaluateAnywayResponses[keyof EvaluateAnywayResponses];
 
 export type GetCoverLetterData = {
     body?: never;

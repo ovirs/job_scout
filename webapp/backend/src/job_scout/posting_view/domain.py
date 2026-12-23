@@ -1,8 +1,11 @@
-"""How a Job Posting appears in lists and on its page: with its Triage, its Evaluations
-and its live Application.
+"""How a Job Posting appears in lists and on its page: with its Triage, its Evaluations,
+its live Application, and the Screening questions it failed.
 
 The lists are views over the user's postings, decided by the Triage, whether the
-posting is closed and its Evaluations.
+posting is closed, its Evaluations and its Screening. A Pipeline posting that screened out,
+unless the user asked to evaluate it anyway, is on the Screened out list rather than
+waiting to be evaluated: near misses first, by how far below the thresholds of the owner's
+Screening model it scored.
 """
 
 import uuid
@@ -18,11 +21,15 @@ from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.prompt import Recommendation
 from job_scout.job_postings.models import JobPosting
 from job_scout.posting_view.schemas import JobPostingRead
+from job_scout.screening.questions import ScreeningQuestion, ScreeningScores, Thresholds, thresholds
+from job_scout.settings import domain as provider_settings
 from job_scout.triage import domain as triage
 from job_scout.triage.models import Triage
 
-ListName = Literal["inbox", "skip", "not-evaluated", "shortlist", "later", "ignored"]
-Sort = Literal["score", "age"]
+ListName = Literal[
+    "inbox", "screened-out", "skip", "not-evaluated", "shortlist", "later", "ignored"
+]
+Sort = Literal["score", "age", "near-miss"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +41,25 @@ class Entry:
     latest_evaluation: Evaluation | None  # done or not
     current_evaluation: Evaluation | None  # the latest done one
     application: Application | None  # the live one
+    thresholds: Thresholds  # of the owner's Screening model, which it is shown against
+
+    def screening_scores(self) -> ScreeningScores | None:
+        scores = self.posting.screening_scores
+        return None if scores is None else ScreeningScores.model_validate(scores)
+
+    def screening_failed(self) -> dict[ScreeningQuestion, float]:
+        """The score of each Screening question the posting failed; none before it is
+        screened."""
+        scores = self.screening_scores()
+        return {} if scores is None else scores.failed(self.thresholds)
+
+    def screened_out(self) -> bool:
+        """Whether it is a Pipeline posting that screened out, which the user has not asked
+        to evaluate anyway."""
+        posting = self.posting
+        return (
+            posting.ats is not None and posting.screened_in is False and not posting.evaluate_anyway
+        )
 
 
 async def entries(
@@ -46,6 +72,7 @@ async def entries(
     live_applications = await applications.live_by_posting(
         session, owner_id=owner_id, job_posting_ids=ids
     )
+    shown_against = thresholds(await provider_settings.screening_model(session, owner_id=owner_id))
     return [
         Entry(
             posting,
@@ -53,6 +80,7 @@ async def entries(
             latest.get(posting.id),
             current.get(posting.id),
             live_applications.get(posting.id),
+            shown_against,
         )
         for posting in postings
     ]
@@ -78,6 +106,7 @@ def read_of(entry: Entry) -> JobPostingRead:
         current_evaluation=entry.current_evaluation,
         triage=entry.triage,
         application=entry.application,
+        thresholds=entry.thresholds,
     )
 
 
@@ -98,10 +127,17 @@ def in_list(entry: Entry, name: ListName) -> bool:
     match name:
         case "inbox":
             return triage is None and open_ and routed(entry) in ("apply", "maybe")
+        case "screened-out":
+            return triage is None and open_ and entry.screened_out()
         case "skip":
             return triage is None and open_ and routed(entry) == "skip"
         case "not-evaluated":
-            return triage is None and open_ and entry.current_evaluation is None
+            return (
+                triage is None
+                and open_
+                and entry.current_evaluation is None
+                and not entry.screened_out()
+            )
         case "shortlist":
             return triage == "interested"
         case "later":
@@ -112,6 +148,7 @@ def in_list(entry: Entry, name: ListName) -> bool:
 
 DEFAULT_SORT: dict[ListName, Sort] = {
     "inbox": "score",
+    "screened-out": "near-miss",
     "skip": "score",
     "not-evaluated": "age",
     "shortlist": "age",
@@ -120,14 +157,33 @@ DEFAULT_SORT: dict[ListName, Sort] = {
 }
 
 
-def listing(all_entries: list[Entry], name: ListName, sort: Sort | None) -> list[Entry]:
-    """The entries on a list: by score, highest first and unscored last, or by age,
-    newest first. Equal ones keep the newest first."""
+def listing(
+    all_entries: list[Entry],
+    name: ListName,
+    sort: Sort | None,
+    failing: ScreeningQuestion | None = None,
+) -> list[Entry]:
+    """The entries on a list, only those that failed the Screening question `failing` if
+    given: by score, highest first and unscored last; by age, newest first; or near misses
+    first, by how far below the thresholds they scored, unscreened last. Equal ones keep the
+    newest first."""
     members = [entry for entry in all_entries if in_list(entry, name)]
+    if failing is not None:
+        members = [entry for entry in members if failing in entry.screening_failed()]
     members.sort(key=lambda e: (e.posting.created_at, e.posting.id), reverse=True)
-    if (sort or DEFAULT_SORT[name]) == "score":
-        members.sort(key=_score_desc)
+    match sort or DEFAULT_SORT[name]:
+        case "score":
+            members.sort(key=_score_desc)
+        case "near-miss":
+            members.sort(key=_shortfall)
+        case "age":
+            pass
     return members
+
+
+def _shortfall(entry: Entry) -> tuple[bool, float]:
+    scores = entry.screening_scores()
+    return (scores is None, 0.0 if scores is None else scores.shortfall(entry.thresholds))
 
 
 def _score_desc(entry: Entry) -> tuple[bool, int]:

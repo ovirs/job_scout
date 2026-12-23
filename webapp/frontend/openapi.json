@@ -8,7 +8,7 @@
     "/api/job-postings": {
       "get": {
         "summary": "List Job Postings",
-        "description": "Every posting, the newest first; or one of the lists: inbox, skip, not-evaluated,\nshortlist, later or ignored. A list is sorted by `sort` (score or age), by default as\nits own use suits: the inbox and skip list by score, the others by age.",
+        "description": "Every posting, the newest first; or one of the lists: inbox, screened-out (the\nopen, untriaged Pipeline postings that screened out, unless asked to be evaluated\nanyway), skip, not-evaluated, shortlist, later or ignored. A list is sorted by `sort`\n(score, age, or near-miss: by how far below the Screening thresholds it scored), by\ndefault as its own use suits: the inbox and skip list by score, the screened-out list\nnear misses first, the others by age; and holds only the postings that failed the\nScreening question `failing` (title, location or focus), if given.",
         "operationId": "list_job_postings",
         "parameters": [
           {
@@ -20,6 +20,7 @@
                 {
                   "enum": [
                     "inbox",
+                    "screened-out",
                     "skip",
                     "not-evaluated",
                     "shortlist",
@@ -44,7 +45,8 @@
                 {
                   "enum": [
                     "score",
-                    "age"
+                    "age",
+                    "near-miss"
                   ],
                   "type": "string"
                 },
@@ -53,6 +55,22 @@
                 }
               ],
               "title": "Sort"
+            }
+          },
+          {
+            "name": "failing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ScreeningQuestion"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Failing"
             }
           }
         ],
@@ -885,6 +903,46 @@
                     }
                   ],
                   "title": "Response Get Current Evaluation"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/job-postings/{job_posting_id}/evaluate-anyway": {
+      "post": {
+        "summary": "Evaluate Anyway",
+        "description": "Evaluate a Pipeline posting whatever its Screening: from now on, through every later\nScreening and edit, it goes on to its extraction and Evaluation as if it screened in.\nIts extraction and Evaluation of its current text are queued at once, as work the user\nstarted, ahead of every automatic run, on each step's default model choice; asked again,\nnothing more is queued while they are under way or once they have run. Refused for a\nManual Entry, which is never screened.",
+        "operationId": "evaluate_anyway",
+        "parameters": [
+          {
+            "name": "job_posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Posting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPostingRead"
                 }
               }
             }
@@ -6214,6 +6272,17 @@
             ],
             "title": "Screening Rules Version Id"
           },
+          "screening_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ScreeningFailureRead"
+            },
+            "type": "array",
+            "title": "Screening Failed"
+          },
+          "evaluate_anyway": {
+            "type": "boolean",
+            "title": "Evaluate Anyway"
+          },
           "evaluation_status": {
             "anyOf": [
               {
@@ -6294,6 +6363,8 @@
           "screening_scores",
           "matched_target_title",
           "screening_rules_version_id",
+          "screening_failed",
+          "evaluate_anyway",
           "evaluation_status",
           "evaluation_failure",
           "evaluation",
@@ -6996,6 +7067,37 @@
           "applies_to"
         ],
         "title": "SalaryRange"
+      },
+      "ScreeningFailureRead": {
+        "properties": {
+          "question": {
+            "$ref": "#/components/schemas/ScreeningQuestion"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "score",
+          "threshold"
+        ],
+        "title": "ScreeningFailureRead",
+        "description": "A Screening question the posting failed: its score, below the threshold it needed;\na Focus's, the best of the Focuses asked."
+      },
+      "ScreeningQuestion": {
+        "type": "string",
+        "enum": [
+          "title",
+          "location",
+          "focus"
+        ]
       },
       "ScreeningRead": {
         "properties": {

@@ -78,6 +78,9 @@ class JobPosting(Base):
     )
     screened_content_hash: Mapped[str | None]
     screened_rules_hash: Mapped[str | None]
+    # Whether the user asked to evaluate it whatever its Screening: it then goes on to its
+    # extraction and Evaluation as if it screened in, through every later Screening and edit
+    evaluate_anyway: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Whether a Pipeline pulled it in the first pull of a company Discovery found during its
     # ATS's First Run: the automatic work on it belongs to that First Run
     in_first_run: Mapped[bool] = mapped_column(default=False, server_default=false())
