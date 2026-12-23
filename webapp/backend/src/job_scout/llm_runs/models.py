@@ -76,6 +76,10 @@ class LlmRun:
         its answer, so it starts before every other automatic run."""
         return None
 
+    def let_go(self) -> None:
+        """Called as the run ends, however it does: a run that keeps something only until then
+        drops it."""
+
     @property
     def requested(self) -> ModelChoice | None:
         """The model choice it was queued with, if it had one."""

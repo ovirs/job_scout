@@ -234,6 +234,11 @@ async def lock_board(
     return list(found)
 
 
+def distinct(pulled: Iterable[PulledPosting]) -> list[PulledPosting]:
+    """The postings a pull read, each once: the last of any the ATS listed more than once."""
+    return list({posting.ats_posting_id: posting for posting in pulled}.values())
+
+
 def store_pulled(
     session: AsyncSession,
     stored: Iterable[JobPosting],
@@ -253,7 +258,7 @@ def store_pulled(
     Screening (ADR 0002). The caller commits."""
     by_id = {posting.ats_posting_id: posting for posting in stored}
     new = changed = unchanged = reopened = 0
-    for seen in {posting.ats_posting_id: posting for posting in pulled}.values():
+    for seen in distinct(pulled):
         posting = by_id.get(seen.ats_posting_id)
         if posting is None:
             posting = JobPosting(

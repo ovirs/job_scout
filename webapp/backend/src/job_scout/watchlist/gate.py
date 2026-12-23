@@ -133,6 +133,8 @@ def decide(entry: WatchlistEntry, made: BoardDecision) -> None:
 
 
 def rejected_on(entry: WatchlistEntry, pull_id: str) -> bool:
-    """Whether the company was rejected on this pull, and is still."""
-    made = decision(entry) if entry.status == "rejected_by_discovery" else None
-    return made is not None and made.pull_id == pull_id
+    """Whether the company was rejected on this pull, so that nothing of it is ever stored:
+    not even when it is sent again after the user added the company anyway, which is for the
+    pulls that follow."""
+    made = decision(entry)
+    return made is not None and made.outcome == "rejected" and made.pull_id == pull_id

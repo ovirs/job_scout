@@ -268,6 +268,8 @@ async def add_anyway(
         raise NotRejected
     found.status = "active"
     found.gate_waived = True
+    found.consecutive_failures = 0
+    found.consecutive_empty_snapshots = 0
     return found
 
 

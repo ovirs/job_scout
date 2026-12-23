@@ -6,7 +6,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,17 +16,25 @@ import pytest
 from board_helpers import board_postings, ingested, many, pulled, report, snapshot
 from board_helpers import submit as submit_snapshot
 from psycopg.rows import dict_row
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_costs import costs, spent
 from test_discovery import a_search, filed, result
 from test_etl_api import etl_watchlist, report_adapters
 from test_evaluations import write_career_profile
 from test_llm_usage import queue_automatic
 from test_screening import GOOGLE_KEY, add_google_key, noul
+from test_screening_rules import location, saved, title
 from test_search_runs import LEVER
-from test_waits import fifteen_minutes_pass, waiting
+from test_waits import (
+    fifteen_minutes_pass,
+    the_look_every_minute,
+    tries_come_due,
+    waiting,
+)
 from test_watchlist import WAVE_1, paste, watched, watchlist
 
 from job_scout.board_checks import domain as board_checks
+from job_scout.board_checks.models import BoardCheckRun
 from job_scout.config import Settings
 from job_scout.llm.decisions import DecisionRequest
 from job_scout.llm.fake import FakeDecisions, FakeLlm
@@ -34,6 +42,7 @@ from job_scout.llm.interface import Failure
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.model_prices.shipped import SHIPPED
 from job_scout.runtime import Runtime
+from job_scout.waits.models import Wait
 
 RunTasks = Callable[[], Awaitable[None]]
 type Pull = Callable[..., Awaitable[dict[str, Any]]]
@@ -132,9 +141,20 @@ async def check_queued(settings: Settings) -> None:
     """Wait until a snapshot being submitted has queued its board's check."""
     async with asyncio.timeout(10):
         while not rows(
-            settings, "SELECT id FROM procrastinate_jobs WHERE task_name = 'check_board'"
+            settings,
+            "SELECT id FROM procrastinate_jobs WHERE task_name = 'check_board' AND status = 'todo'",
         ):
             await asyncio.sleep(0.01)
+
+
+async def given_up_on(api: httpx.AsyncClient, settings: Settings) -> None:
+    """Submit a snapshot whose request ends once its board's check is queued, as when the webapp
+    restarts."""
+    submitted = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
+    await check_queued(settings)
+    submitted.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await submitted
 
 
 def undecided(checked: dict[str, Any]) -> tuple[bool, bool, str]:
@@ -378,6 +398,33 @@ async def test_a_board_short_of_the_agency_rule_is_left_to_its_scores(
     assert len(board_calls(fake_decisions)) == 1
 
 
+async def test_a_posting_the_ats_lists_more_than_once_counts_once(
+    api: httpx.AsyncClient, pull: Pull, fake_decisions: FakeDecisions
+) -> None:
+    await found(api)
+    same = pulled("p1", description="Our client is a bank.")
+
+    assert (await pull(same, same, same))["board"] == "ingested"
+
+    (call,) = board_calls(fake_decisions)
+    read = json.loads(call.input)
+    assert (read["posting_count"], read["top_titles"]) == (1, ["Data Engineer (x1)"])
+
+
+@pytest.mark.parametrize("departments", [5, "Data", None, [None, {"name": 5}], {"name": "Data"}])
+async def test_departments_of_an_unknown_shape_count_as_none(
+    api: httpx.AsyncClient, pull: Pull, fake_decisions: FakeDecisions, departments: Any
+) -> None:
+    await filed(api, await a_search(api), result("https://job-boards.greenhouse.io/acme"))
+    raw = {"departments": departments}
+
+    came_to = await pull(pulled("p1", raw_payload=raw), ats="greenhouse")
+
+    assert came_to["board"] == "ingested"
+    (call,) = board_calls(fake_decisions)
+    assert json.loads(call.input)["department_count"] == 0
+
+
 # Which boards are checked
 
 
@@ -470,6 +517,7 @@ async def test_decided_boards_keep_their_decisions_and_evidence_whatever_setting
     await run_queued_tasks()
     assert fake_decisions.calls == []
     assert await board_postings(api) == postings
+    await saved(api, [title("Baker")], [location("on-site in Rome", search_words=["Rome"])])
     await switch_model(api, D1)
     await run_queued_tasks()
 
@@ -534,6 +582,25 @@ async def test_a_company_a_rule_rejected_can_be_added_anyway(api: httpx.AsyncCli
     assert (await add_anyway(api, (await entry(api, "acme-demo"))["id"])).status_code == 200
 
     await ingested(api, pulled("p1"), ats_board="acme-demo")
+
+
+async def test_a_company_added_anyway_starts_its_count_of_failures_over(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await found(api)
+    for _ in range(6):
+        await report(api)
+    scoring(fake_decisions, 0.9, 0.9)
+    await given_up_on(api, settings)
+    await run_queued_tasks()
+    assert (await add_anyway(api, (await entry(api))["id"])).status_code == 200
+
+    await report(api)
+
+    assert (await entry(api))["status"] == "active"
 
 
 async def test_pasting_a_rejected_company_adds_it_anyway_too(
@@ -702,6 +769,92 @@ async def test_while_google_refuses_the_account_a_board_stays_undecided_and_noth
     assert len(board_calls(fake_decisions)) == 2
 
 
+def try_as_it_is_seen_waiting(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, runtime: Runtime, fake_llm: FakeLlm
+) -> asyncio.Event:
+    """Have the worker's look queue the next board's check as the call tried for its wait, just
+    after the snapshot's request saw that wait holding it, and once the event is set."""
+    ready = asyncio.Event()
+    read_wait = board_checks._wait_of
+    looked = False
+
+    async def raced(session: AsyncSession, run: BoardCheckRun) -> Wait | None:
+        nonlocal looked
+        if run.status == "waiting" and not looked:
+            looked = True
+            await ready.wait()
+            tries_come_due(settings)
+            await the_look_every_minute(runtime, fake_llm)()
+        return await read_wait(session, run)
+
+    monkeypatch.setattr(board_checks, "_wait_of", raced)
+    return ready
+
+
+async def test_a_check_queued_as_the_call_tried_for_its_wait_is_not_given_up_on(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    runtime: Runtime,
+    pull: Pull,
+    fake_llm: FakeLlm,
+    fake_decisions: FakeDecisions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await found(api)
+    fake_decisions.respond_with(NO_CREDIT)
+    await pull()
+    scoring(fake_decisions, 0.1, 0.1)
+    try_as_it_is_seen_waiting(monkeypatch, settings, runtime, fake_llm).set()
+
+    assert (await pull())["board"] == "ingested"
+
+    assert await waiting(api) == []
+
+
+async def test_a_check_given_up_on_before_its_try_was_made_leaves_the_try_due(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    runtime: Runtime,
+    pull: Pull,
+    fake_llm: FakeLlm,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await found(api)
+    fake_decisions.respond_with(NO_CREDIT)
+    await pull()
+    worker_gone = try_as_it_is_seen_waiting(monkeypatch, settings, runtime, fake_llm)
+    monkeypatch.setattr(board_checks, "ANSWER_WITHIN", timedelta(seconds=2))
+    submitted = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
+    await check_queued(settings)
+
+    await run_queued_tasks()  # held by the wait
+    worker_gone.set()
+    assert (await submitted).json()["board"] == "undecided"
+
+    (wait,) = rows(settings, "SELECT * FROM waits")
+    assert wait["next_try_at"] <= datetime.now(UTC)
+    assert len(board_calls(fake_decisions)) == 1
+
+
+async def test_a_wait_is_tried_with_a_boards_check_before_the_postings_it_holds(
+    api: httpx.AsyncClient, settings: Settings, pull: Pull, fake_decisions: FakeDecisions
+) -> None:
+    await found(api)
+    await watched(api, "https://jobs.lever.co/pasted")
+    fake_decisions.respond_with(NO_CREDIT)
+    await pull(pulled("held"), ats_board="pasted")  # its Screening is refused
+    assert [wait["reason"] for wait in await waiting(api)] == ["account"]
+    tries_come_due(settings)
+    scoring(fake_decisions, 0.1, 0.1)
+    fake_decisions.calls.clear()
+
+    assert (await pull())["board"] == "ingested"
+
+    assert "aggregator" in fake_decisions.calls[0].questions
+
+
 async def test_with_no_price_for_the_model_a_board_stays_undecided(
     api: httpx.AsyncClient,
     pull: Pull,
@@ -822,6 +975,39 @@ async def test_a_retried_pull_left_unchecked_changes_nothing(
     assert board_calls(fake_decisions) == []
 
 
+async def test_a_rejected_pull_sent_again_after_the_company_was_added_anyway_stores_nothing(
+    api: httpx.AsyncClient, pull: Pull, fake_decisions: FakeDecisions
+) -> None:
+    await found(api)
+    scoring(fake_decisions, 0.9, 0.1)
+    pull_id = str(uuid.uuid4())
+    await pull(pulled("p1"), pull_id=pull_id)  # its answer is lost
+    await add_anyway(api, (await entry(api))["id"])
+    before = await entry(api)
+
+    assert await pull(pulled("p1"), pull_id=pull_id) == {"board": "rejected", **NOTHING_STORED}
+
+    assert await entry(api) == before
+    assert await board_postings(api) == {}
+    await ingested(api, pulled("p1"))  # the next pull
+
+
+async def test_an_unchecked_pull_sent_again_after_the_company_was_pasted_stores_nothing(
+    api: httpx.AsyncClient,
+) -> None:
+    await found(api)
+    empty = snapshot()
+    await submit_snapshot(api, empty)  # its answer is lost
+    await watched(api, "https://jobs.lever.co/acme")
+    before = await entry(api)
+
+    again = await submit_snapshot(api, empty)
+
+    assert again.json() == {"board": "undecided", **NOTHING_STORED}
+    assert await entry(api) == before
+    await ingested(api, pulled("p1"))
+
+
 async def test_a_snapshot_sent_again_while_its_check_is_under_way_waits_for_the_same_one(
     api: httpx.AsyncClient, settings: Settings, pull: Pull, fake_decisions: FakeDecisions
 ) -> None:
@@ -847,11 +1033,7 @@ async def test_an_answer_whose_snapshot_was_given_up_on_still_decides(
     run_queued_tasks: RunTasks,
 ) -> None:
     await found(api)
-    submitted = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
-    await check_queued(settings)
-    submitted.cancel()  # the webapp restarts, say
-    with pytest.raises(asyncio.CancelledError):
-        await submitted
+    await given_up_on(api, settings)
     await run_queued_tasks()
     assert (await entry(api))["board_decision"]["outcome"] == "accepted"
     assert await board_postings(api) == {}
@@ -859,6 +1041,47 @@ async def test_an_answer_whose_snapshot_was_given_up_on_still_decides(
     assert (await pull(*many(2)))["new"] == 2
 
     assert len(board_calls(fake_decisions)) == 1
+
+
+async def test_a_check_that_fails_with_no_request_waiting_keeps_nothing_of_the_board(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await found(api)
+    fake_decisions.respond_with(Failure("error", "The Gemini API call failed: 500"))
+    await given_up_on(api, settings)
+    assert runs(settings)[0]["summary"] is not None
+
+    await run_queued_tasks()
+
+    assert [(run["status"], run["summary"]) for run in runs(settings)] == [("failed", None)]
+
+
+@pytest.mark.parametrize("held", [True, False])
+async def test_a_check_left_with_no_request_waiting_is_ended_once_its_time_is_up(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    runtime: Runtime,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    held: bool,
+) -> None:
+    await found(api)
+    fake_decisions.respond_with(NO_CREDIT)
+    await given_up_on(api, settings)
+    if held:
+        await run_queued_tasks()
+    await board_checks.let_go_of_expired(runtime.sessions)
+    (run,) = runs(settings)
+    assert (run["status"], run["summary"] is None) == ("waiting" if held else "queued", False)
+
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE board_check_runs SET wanted_until = now()")
+    await board_checks.let_go_of_expired(runtime.sessions)
+
+    assert [(run["status"], run["summary"]) for run in runs(settings)] == [("skipped", None)]
 
 
 # Its place among other work, and the record of its use

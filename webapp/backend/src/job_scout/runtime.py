@@ -8,6 +8,7 @@ import procrastinate
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import db, queue
+from job_scout.board_checks import domain as board_checks
 from job_scout.board_checks.tasks import BOARD_CHECK
 from job_scout.clippings.tasks import EXTRACTION
 from job_scout.config import Settings
@@ -44,6 +45,7 @@ async def open_runtime(settings: Settings) -> AsyncIterator[Runtime]:
     task_queue = queue.build(settings)
     llm_runs.register(task_queue, settings, LLM_TASKS)
     screening.register(task_queue, SCREENING)
+    board_checks.register(task_queue)
     pipeline_extraction.register(task_queue, PIPELINE_EXTRACTION, WORKER_EVALUATION)
     try:
         async with task_queue.open_async():

@@ -31,6 +31,9 @@ class BoardCheckRun(Base, LlmRun):
     # When the pull stops waiting for it
     wanted_until: Mapped[datetime]
 
+    def let_go(self) -> None:
+        self.summary = None
+
     @property
     def board(self) -> CheckedBoard:
         return CheckedBoard(self.watchlist_entry_id, self.in_first_run)

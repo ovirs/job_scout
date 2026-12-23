@@ -64,7 +64,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import procrastinate
 from sqlalchemy import ColumnElement, func, or_, select
@@ -660,10 +660,8 @@ async def _store[R: LlmRun, I, T](
     if refusal is not None:
         _fail(run, refusal.kind, refusal.reason)
         return
-    run.status = "done"
-    run.finished_at = _now()
+    _end(run, "done")
     run.failure_kind = run.failure_reason = None
-    run.wait_id = None
 
 
 def _refused_for_the_account(result: object) -> Failure | None:
@@ -772,12 +770,13 @@ async def _try(
 ) -> None:
     """Try a call for the wait, if its try is still due: queue one run it covers as the call
     tried, ahead of every other automatic run, and try again `TRY_EVERY` later. The run is
-    the newest published of those it holds and of the automatic work it covers still waiting
-    its turn on the queue, which it would hold as it starts; one of those is taken off its
-    task, which then finds it queued again since, and does nothing. One whose model has no price
-    is passed over, and one of those the wait holds, from before models needed a price, queued
-    again in its place, to wait for that instead as it starts. While the call tried last is
-    under way, and not stuck, the try stays due, for once that call is refused.
+    the first in order (see `_in_order`) of those it holds and of the automatic work it covers
+    still waiting its turn on the queue, which it would hold as it starts; one of those is
+    taken off its task, which then finds it queued again since, and does nothing. One whose
+    model has no price is passed over, and one of those the wait holds, from before models
+    needed a price, queued again in its place, to wait for that instead as it starts. While
+    the call tried last is under way, and not stuck, the try stays due, for once that call is
+    refused.
 
     A wait that covers nothing stays in place, its try due, for the next look to try what
     has come by then: a try never lifts a wait. Only `_lift` does, once a call sent after
@@ -944,10 +943,10 @@ async def _resume(
 async def _held_in_order(
     session: AsyncSession, every: Sequence[AnyTask], wait: Wait, *, queued_too: bool = False
 ) -> list[_Held]:
-    """The runs the locked wait holds, locked, in the order they start: the newest published
-    posting first; and with `queued_too`, the automatic work on the wait's Provider still
-    waiting its turn on the queue as well, which the wait would hold as it starts. One whose
-    posting closed meanwhile, or that its task no longer wants, is skipped, and left out."""
+    """The runs the locked wait holds, locked, in the order they start (see `_in_order`); and
+    with `queued_too`, the automatic work on the wait's Provider still waiting its turn on the
+    queue as well, which the wait would hold as it starts. One whose posting closed meanwhile,
+    or that its task no longer wants, is skipped, and left out."""
     tasks = {task.run_type: task for task in every}
     found: list[_Held] = []
     for run_type, task in tasks.items():
@@ -978,11 +977,14 @@ async def _held_in_order(
 
 
 def _in_order(runs: list[_Held]) -> list[_Held]:
-    """Automatic runs in the order they start: the newest published posting first, and in
-    the order given among equals."""
+    """Automatic runs in the order they start: the checks of boards, then the newest published
+    posting first, and in the order given among equals."""
     return sorted(
         runs,
-        key=lambda each: each.published_at or datetime.min.replace(tzinfo=UTC),
+        key=lambda each: (
+            each.run.board is not None,
+            each.published_at or datetime.min.replace(tzinfo=UTC),
+        ),
         reverse=True,
     )
 
@@ -1164,19 +1166,22 @@ def _refuse(run: LlmRun, refusal: Refusal) -> None:
 
 
 def _fail(run: LlmRun, kind: RunFailureKind, reason: str) -> None:
-    run.status = "failed"
-    run.finished_at = _now()
+    _end(run, "failed")
     run.failure_kind = kind
     run.failure_reason = reason
-    run.wait_id = None
 
 
 def _skip(run: LlmRun) -> None:
     """End an automatic run no longer wanted, without a failure."""
-    run.status = "skipped"
+    _end(run, "skipped")
     run.started_at = None
+
+
+def _end(run: LlmRun, status: Literal["done", "failed", "skipped"]) -> None:
+    run.status = status
     run.finished_at = _now()
     run.wait_id = None
+    run.let_go()
 
 
 def _hold(run: LlmRun, wait: Wait) -> None:

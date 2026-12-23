@@ -110,7 +110,8 @@ def _department(ats: str, raw: dict[str, Any]) -> str:
     names: list[Any] = []
     if ats == "greenhouse":
         given = raw.get("departments")
-        names = [each.get("name") for each in given or [] if isinstance(each, dict)]
+        if isinstance(given, list):
+            names = [each.get("name") for each in given if isinstance(each, dict)]
     elif ats == "ashby":
         names = [raw.get("department"), raw.get("team")]
     elif ats == "lever":

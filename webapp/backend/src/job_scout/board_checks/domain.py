@@ -11,7 +11,8 @@ The questions are asked by the worker, like every call to a Provider, as an auto
 ahead of the others, with their pacing, waits, prices and record of use. Only the pull has the
 board, which is not stored, so its snapshot waits for the answer: up to `ANSWER_WITHIN`. The
 worker keeps the decision on the entry itself, so an answer is never lost with the snapshot's
-request.
+request. What a run holds of the board goes as the run ends, and a look every minute ends those
+no request is left to wait for (see `register`).
 
 A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
 tries again: with no Google key, while Google refuses calls for the account or the model has no
@@ -22,16 +23,18 @@ leaves nothing to judge.
 import asyncio
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import procrastinate
 from sqlalchemy import ColumnElement, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from job_scout import queue
 from job_scout.board_checks import questions, rules
 from job_scout.board_checks.models import BoardCheckRun
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.domain import PulledPosting
 from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import ModelChoice
@@ -49,6 +52,9 @@ from job_scout.watchlist.models import WatchlistEntry
 # answer to a snapshot.
 ANSWER_WITHIN = timedelta(seconds=120)
 LOOK_EVERY_SECONDS = 0.2
+
+# The task that ends the checks no pull waits for any longer
+EXPIRED_TASK = "end_expired_board_checks"
 
 NO_KEY = "Checking the board needs a Google key: add one in Settings"
 NO_POSTINGS = "The board lists no postings yet, so there is nothing to check"
@@ -83,12 +89,11 @@ async def check(
     committed; if they may, the entry is left locked, for the caller to store them before
     anything about it changes.
     Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
+    board = replace(board, postings=job_postings.distinct(board.postings))
     entry = await _entry(session, owner_id, pull_id, board)
     settled = await _settled(session, entry, pull_id, board)
     if settled is not None:
         return settled
-    if entry.last_unchecked_pull_id == pull_id:
-        return "undecided"  # a retry, which changes nothing
     broken = rules.broken_by(board.ats_board, board.postings)
     if broken is not None:
         made = BoardDecision.by_rule(
@@ -122,9 +127,13 @@ async def _entry(
 async def _settled(
     session: AsyncSession, entry: WatchlistEntry, pull_id: str, board: Board
 ) -> Verdict | None:
-    """What the board comes to with no check to make; None while it is still to be checked."""
+    """What the board comes to with no check to make; None while it is still to be checked.
+    A pull that came to something already comes to the same when sent again, even if the user
+    asked for the company since: only a pull made after that is taken in."""
     if gate.rejected_on(entry, pull_id):
         return await _rejected(session, entry, board)
+    if entry.last_unchecked_pull_id == pull_id:
+        return "undecided"
     return None if gate.applies(entry) else "take_in"
 
 
@@ -164,8 +173,8 @@ async def _queue(
     board: Board,
 ) -> BoardCheckRun:
     """Queue a check of the board, in place of any an earlier pull left behind; committed."""
-    # The worker may be at one, and wait for the entry, locked here: that one is left to it
-    await _let_go(session, BoardCheckRun.watchlist_entry_id == entry.id, skip_locked=True)
+    # The worker may be at one, and wait for the entry, locked here
+    await _let_go(session, BoardCheckRun.watchlist_entry_id == entry.id)
     settings = await screening_settings.read(session, owner_id=entry.owner_id)
     run = BoardCheckRun(
         owner_id=entry.owner_id,
@@ -193,31 +202,56 @@ async def _queue(
 async def _wait_for(
     session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
 ) -> str:
-    """Wait until the run ends, or can bring no answer in time, and let go of it. Returns why
-    it came to no decision, if it did not."""
+    """Wait until the run ends, or can bring no answer in time, which ends it. Returns why it
+    came to no decision, if it did not."""
     asked = False
     while True:
         await session.refresh(run)
-        reason = NO_ANSWER
         if not llm_runs.under_way(run):
-            reason = run.failure_reason or NO_ANSWER
-            break
-        if run.status == "waiting" and run.wait_id is not None:
-            wait = await session.get(Wait, run.wait_id, populate_existing=True)
-            if wait is not None and not waits.due_by(wait, _now()):
-                reason = _why(wait)
-                break
-            if wait is not None and not asked:
-                # Its try may be this very run, when nothing else is left to try: a board
-                # check only waits this long, so a later look would find none
-                await waits.try_soon(task_queue)
-                asked = True
-        if _now() >= run.wanted_until:
-            break
+            return run.failure_reason or NO_ANSWER
+        wait = await _wait_of(session, run)
+        if _now() >= run.wanted_until or (wait is not None and not waits.due_by(wait, _now())):
+            given_up = await _give_up(session, task_queue, run)
+            if given_up is not None:
+                return given_up
+        elif wait is not None and not asked:
+            # Its try may be this very run, when nothing else is left to try: a board check
+            # only waits this long, so a later look would find none
+            await waits.try_soon(task_queue)
+            asked = True
         await session.commit()
         await asyncio.sleep(LOOK_EVERY_SECONDS)
-    await _let_go(session, BoardCheckRun.id == run.id)
+
+
+async def _wait_of(session: AsyncSession, run: BoardCheckRun) -> Wait | None:
+    """The wait holding the run, if one does."""
+    if run.status != "waiting" or run.wait_id is None:
+        return None
+    return await session.get(Wait, run.wait_id, populate_existing=True)
+
+
+async def _give_up(
+    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
+) -> str | None:
+    """End the run, committed, and return why it brings no answer; None when, once locked, it
+    turns out to have ended, or to be the call its wait is tried with, which may bring one."""
+    await session.refresh(run, with_for_update=True)
+    if not llm_runs.under_way(run):
+        return None
+    late = _now() >= run.wanted_until
+    wait = await _wait_of(session, run)
+    if not late and (wait is None or waits.due_by(wait, _now())):
+        return None
+    untried = run.wait_id if run.status == "queued" else None
+    owner_id = run.owner_id
+    llm_runs.withdraw(run)
+    reason = NO_ANSWER if wait is None else _why(wait)
     await session.commit()
+    if untried is not None:
+        # It was to be the call tried for this wait, and never was: another is, at once
+        tried_for = await waits.owned(session, owner_id=owner_id, wait_id=untried)
+        if tried_for is not None:
+            await waits.try_again(session, task_queue, tried_for)
     return reason
 
 
@@ -233,29 +267,42 @@ def _why(wait: Wait) -> str:
             return "First Runs used up the First Run Budget"
 
 
-async def _let_go(
-    session: AsyncSession, which: ColumnElement[bool], *, skip_locked: bool = False
-) -> None:
-    """End the runs, if they have not ended, and drop what they hold of their boards."""
+async def _let_go(session: AsyncSession, which: ColumnElement[bool]) -> None:
+    """End the checks, if they have not ended; but one another transaction is at is left to
+    it."""
     runs = await session.scalars(
         select(BoardCheckRun)
-        .where(which, BoardCheckRun.summary.is_not(None))
-        .with_for_update(skip_locked=skip_locked)
+        .where(which, BoardCheckRun.finished_at.is_(None))
+        .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
     )
     for run in runs:
         llm_runs.withdraw(run)
-        run.summary = None
+
+
+def register(task_queue: procrastinate.App) -> None:
+    """Register the look that ends the checks no pull waits for any longer, every minute."""
+
+    async def look(context: procrastinate.JobContext, timestamp: int) -> None:
+        await let_go_of_expired(context.additional_context["sessions"])
+
+    task_queue.periodic(cron=llm_runs.EVERY_MINUTE, priority=queue.USER_STARTED_PRIORITY)(
+        task_queue.task(name=EXPIRED_TASK, pass_context=True, queueing_lock=EXPIRED_TASK)(look)
+    )
+
+
+async def let_go_of_expired(sessions: async_sessionmaker[AsyncSession]) -> None:
+    """End the checks whose pull no longer waits for them, wherever they are: its request ends
+    its own, unless the webapp stopped meanwhile."""
+    async with sessions.begin() as session:
+        await _let_go(session, BoardCheckRun.wanted_until < _now())
 
 
 async def still_wanted(session: AsyncSession, run: BoardCheckRun) -> bool:
     """Whether the run's pull still waits for it, and its board is still to be checked: not once
     the user pasted or removed the company, say."""
     entry = await session.get_one(WatchlistEntry, run.watchlist_entry_id, populate_existing=True)
-    if _now() < run.wanted_until and gate.applies(entry):
-        return True
-    run.summary = None
-    return False
+    return _now() < run.wanted_until and gate.applies(entry)
 
 
 async def record(session: AsyncSession, run: BoardCheckRun, answers: Answers) -> None:
@@ -273,7 +320,6 @@ async def record(session: AsyncSession, run: BoardCheckRun, answers: Answers) ->
         it_services_threshold=run.it_services_threshold,
     )
     gate.decide(entry, BoardDecision.by_scores(scores, pull_id=run.pull_id, decided_at=_now()))
-    run.summary = None
 
 
 def _now() -> datetime:
