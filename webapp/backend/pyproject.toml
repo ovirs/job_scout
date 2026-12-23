@@ -94,7 +94,7 @@ layers = [
     "user_inputs | job_postings | settings | ats_registry | searches | llm_usage",
     # Why automatic work waits, which the LLM job run and saving a key act on
     "waits",
-    "queue : routing : fields : owners : llm.interface : llm.decisions : prompts : migrations : db : config",
+    "queue : routing : fields : frequencies : owners : llm.interface : llm.decisions : prompts : migrations : db : config",
 ]
 ignore_imports = [
     # A route may build its response from the posting view: no domain module imports a

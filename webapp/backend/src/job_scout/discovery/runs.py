@@ -10,7 +10,7 @@ failed: it never passes for a success in between.
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
@@ -91,8 +91,9 @@ async def last_runs(
     """How each of the Searches last ran, by Search id: its latest run on each host through
     each Search Provider. Those on a host or Search Provider Discovery no longer uses are left
     out while it has any other, so that a failure there does not show for ever."""
-    hosts = {host for ats in await ats_registry.searched(session) for host in ats.search_hosts}
-    providers = await search_providers.keys(session, owner_id=owner_id)
+    searched = await ats_registry.searched(session, owner_id=owner_id)
+    hosts = {host for each in searched for host in each.ats.search_hosts}
+    providers = await search_providers.in_use(session, owner_id=owner_id)
     latest: dict[int, list[SearchRun]] = {search.id: [] for search in of}
     for run in await session.scalars(
         select(SearchRun)
@@ -140,10 +141,11 @@ async def update_first_runs(
     """Take a run whose results were just filed into account, on its UTC day. The limit leaving
     out companies on the ATSs `left_out` keeps those ATSs' First Runs going past that day. The
     First Run of the ATS searched ends that day if nothing is left to find there: every active
-    Search ran on each of its hosts, through any Search Provider, without failing, and no
-    company was left out. A failed run says nothing of that, having found only a part. A later
-    run of the same day may undo an end; no later day does. The caller holds Discovery's lock,
-    and commits."""
+    Search ran on each of its hosts without failing while the ATS was supported, through any
+    Search Provider and on any day, and no company was left out that day. A run while the ATS
+    is not supported found Leads, not companies, so it counts toward nothing; a failed one says
+    nothing either, having found only a part. A later run of the same day may undo an end; no
+    later day does. The caller holds Discovery's lock, and commits."""
     owner_id, day = run.owner_id, utc_day(run)
     not_ended_before = FirstRun.ended_on.is_(None) | (FirstRun.ended_on == day)
     for ats_name in left_out:
@@ -157,17 +159,13 @@ async def update_first_runs(
                 where=not_ended_before,
             )
         )
-    if run.status == "failed":
-        return
     ats = ats_registry.on_search_host(run.host)
+    if run.status == "failed" or ats.name not in supported:
+        return
     left_out_on = await session.scalar(
         select(FirstRun.left_out_on).where(FirstRun.owner_id == owner_id, FirstRun.ats == ats.name)
     )
-    ended = (
-        ats.name in supported  # else every company found is left out
-        and left_out_on != day
-        and await _every_search_ran(session, owner_id, ats.search_hosts, day)
-    )
+    ended = left_out_on != day and await _every_search_ran(session, owner_id, ats.search_hosts)
     ended_on = day if ended else None
     await session.execute(
         insert(FirstRun)
@@ -186,18 +184,16 @@ def utc_day(run: SearchRun) -> date:
 
 
 async def _every_search_ran(
-    session: AsyncSession, owner_id: uuid.UUID, hosts: Sequence[str], day: date
+    session: AsyncSession, owner_id: uuid.UUID, hosts: Sequence[str]
 ) -> bool:
-    """Whether every active Search had a run on each of the hosts that day that did not
-    fail."""
-    start = datetime.combine(day, time.min, UTC)
+    """Whether every active Search had a run on each of the hosts that did not fail, while
+    their ATS was supported, on whatever day."""
     rows = await session.execute(
         select(SearchRun.search_id, SearchRun.host).where(
             SearchRun.owner_id == owner_id,
             SearchRun.host.in_(hosts),
-            SearchRun.ran_at >= start,
-            SearchRun.ran_at < start + timedelta(days=1),
             SearchRun.status == "ok",
+            SearchRun.ats_supported,
         )
     )
     ran = {(search_id, host) for search_id, host in rows}

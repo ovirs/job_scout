@@ -6,6 +6,7 @@ from sqlalchemy import String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
+from job_scout.frequencies import Frequency
 
 # How a run of a Search ended: its results submitted, or a failure reported
 RunStatus = Literal["ok", "failed"]
@@ -28,6 +29,9 @@ class Search(Base):
     target_title: Mapped[str]
     location_word: Mapped[str]
     position: Mapped[int]  # its place in the order the Screening Rules make it, from 0
+    # How often its Target Title is searched for; never off, since a title that is off makes
+    # no Searches
+    frequency: Mapped[Frequency] = mapped_column(String, default="daily", server_default="daily")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     deleted_at: Mapped[datetime | None]
     # How it last ran before its Search Runs were recorded, None if it had not: no longer

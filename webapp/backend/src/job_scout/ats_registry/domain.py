@@ -1,11 +1,14 @@
-"""Which ATS a URL is on, and which ATSs are supported and searched.
+"""Which ATS a URL is on, which ATSs are supported, and how often each is searched.
 
 A URL is recognised from the registry (`registry.py`). An ATS is supported iff the ETL's
-latest adapter report names it; before the first report none is. Discovery searches the
-supported ATSs, and no other.
+latest adapter report names it; before the first report none is. Each ATS has a frequency,
+which the owner may set: a supported one is searched every 3 days unless they say, and any
+other not at all until they turn it on, when what Discovery finds there becomes Leads. An ATS
+with several search hosts (Greenhouse) has one frequency for all of them.
 """
 
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -14,8 +17,12 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_scout.ats_registry.models import AdapterReport
+from job_scout.ats_registry.models import AdapterReport, AtsFrequency
 from job_scout.ats_registry.registry import BY_NAME, KNOWN_ATS, REGIONAL_HOSTS, UUID, KnownAts
+from job_scout.frequencies import Frequency
+
+# How often Discovery searches a supported ATS, unless the owner says
+SUPPORTED_FREQUENCY: Frequency = "every_3_days"
 
 
 @dataclass(frozen=True)
@@ -100,6 +107,7 @@ def company_name(slug: str) -> str:
 class UnknownAts(Exception):
     def __init__(self, names: list[str]) -> None:
         super().__init__(f"Not a known ATS: {', '.join(names)}")
+        self.names = names
 
 
 class UnknownSearchHost(Exception):
@@ -137,8 +145,55 @@ async def supported(session: AsyncSession) -> frozenset[str] | None:
     return None if adapters is None else frozenset(adapters)
 
 
-async def searched(session: AsyncSession) -> list[KnownAts]:
-    """The ATSs Discovery searches, in the registry's order: the supported ones, so none before
-    the ETL first reported its adapters."""
+@dataclass(frozen=True)
+class AtsSearched:
+    """A known ATS, whether it is supported, and how often Discovery searches it."""
+
+    ats: KnownAts
+    supported: bool
+    frequency: Frequency
+
+
+async def frequencies(session: AsyncSession, *, owner_id: uuid.UUID) -> list[AtsSearched]:
+    """Every known ATS, in the registry's order, with how often Discovery searches it: as the
+    owner set it, else every 3 days while it is supported and never while it is not."""
     names = await supported(session) or frozenset()
-    return [ats for ats in KNOWN_ATS if ats.name in names]
+    rows = await session.execute(
+        select(AtsFrequency.ats, AtsFrequency.frequency).where(AtsFrequency.owner_id == owner_id)
+    )
+    chosen = {name: frequency for name, frequency in rows}
+    return [
+        AtsSearched(
+            ats=ats,
+            supported=ats.name in names,
+            frequency=chosen.get(ats.name, SUPPORTED_FREQUENCY if ats.name in names else "off"),
+        )
+        for ats in KNOWN_ATS
+    ]
+
+
+async def searched(session: AsyncSession, *, owner_id: uuid.UUID) -> list[AtsSearched]:
+    """The ATSs Discovery searches, in the registry's order: those whose frequency is not
+    off."""
+    return [
+        each for each in await frequencies(session, owner_id=owner_id) if each.frequency != "off"
+    ]
+
+
+async def save_frequency(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, frequency: Frequency
+) -> AtsSearched:
+    """Set how often Discovery searches the ATS, from its next run; the caller commits.
+    Raises `UnknownAts`, changing nothing."""
+    if ats not in BY_NAME:
+        raise UnknownAts([ats])
+    await session.execute(
+        insert(AtsFrequency)
+        .values(owner_id=owner_id, ats=ats, frequency=frequency)
+        .on_conflict_do_update(
+            index_elements=[AtsFrequency.owner_id, AtsFrequency.ats],
+            set_={"frequency": frequency},
+        )
+    )
+    names = await supported(session) or frozenset()
+    return AtsSearched(ats=BY_NAME[ats], supported=ats in names, frequency=frequency)

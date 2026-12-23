@@ -1832,6 +1832,56 @@
         }
       }
     },
+    "/api/screening-rules/target-titles/{target_title_id}/frequency": {
+      "put": {
+        "summary": "Save Target Title Frequency",
+        "description": "Set how often Discovery searches for a Target Title of the current Screening Rules,\nfrom its next run: off makes no Searches for it, as weekly, every 3 days or daily brings\nthem back. Not a new version, so nothing is screened again. For each Search on each ATS,\nthe least frequent of the Target Title's, the ATS's and the Search Provider's frequencies\nwins, and off always wins. 404 for a title not in the current rules.",
+        "operationId": "save_target_title_frequency",
+        "parameters": [
+          {
+            "name": "target_title_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Target Title Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRulesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/screening-rules/versions/{version_id}": {
       "get": {
         "summary": "Get Screening Rules Version",
@@ -2403,7 +2453,7 @@
     "/api/settings/search-providers": {
       "get": {
         "summary": "List Search Providers",
-        "description": "Every Search Provider, and the owner's key for it, masked. Discovery runs on the ones\nthat have a key; with none, it makes no search.",
+        "description": "Every Search Provider, the owner's key for it, masked, and how often Discovery\nsearches through it (Serper daily and Brave weekly unless the owner set another). Discovery\nruns on the ones that have a key and are not off; with none, it makes no search.",
         "operationId": "list_search_providers",
         "responses": {
           "200": {
@@ -2416,6 +2466,60 @@
                   },
                   "type": "array",
                   "title": "Response List Search Providers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/search-providers/{search_provider}/frequency": {
+      "put": {
+        "summary": "Save Search Provider Frequency",
+        "description": "Set how often Discovery searches through the Search Provider, from its next run: off\npauses it, keeping its key. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins.",
+        "operationId": "save_search_provider_frequency",
+        "parameters": [
+          {
+            "name": "search_provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serper",
+                "brave"
+              ],
+              "type": "string",
+              "title": "Search Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2679,7 +2783,7 @@
     "/api/searches/atss": {
       "get": {
         "summary": "List Searched Atss",
-        "description": "The ATSs Discovery runs the Searches on: the supported ones, those the ETL's latest\nreport has an adapter for. Empty while there is none, when Discovery makes no searches.",
+        "description": "The ATSs Discovery runs the Searches on, with how often: those whose frequency is not\noff. Empty while there is none, when Discovery makes no searches.",
         "operationId": "list_searched_atss",
         "responses": {
           "200": {
@@ -2688,10 +2792,83 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/SearchedAtsRead"
+                    "$ref": "#/components/schemas/AtsFrequencyRead"
                   },
                   "type": "array",
                   "title": "Response List Searched Atss"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/atss": {
+      "get": {
+        "summary": "List Ats Frequencies",
+        "description": "Every known ATS, whether it is supported (a Pipeline pulls its boards), and how often\nDiscovery searches it: every 3 days for a supported one and never for another, unless\nthe owner set another. What Discovery finds on an ATS that is not supported are Leads.",
+        "operationId": "list_ats_frequencies",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AtsFrequencyRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Ats Frequencies"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/atss/{ats}/frequency": {
+      "put": {
+        "summary": "Save Ats Frequency",
+        "description": "Set how often Discovery searches the ATS, on every one of its search hosts, from its\nnext run; supported or not. For each Search on each ATS, the least frequent of the Target\nTitle's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404\nfor an ATS the registry does not know.",
+        "operationId": "save_ats_frequency",
+        "parameters": [
+          {
+            "name": "ats",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ats"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrequencySave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtsFrequencyRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3097,7 +3274,7 @@
     "/api/etl/searches": {
       "get": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the Search Providers that have a key, with the key in full; the active\nSearches; and the search hosts of the supported ATSs, none while no ATS is supported.\nDiscovery runs each Search on each host through each of those Search Providers, and no\nother.",
+        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. The ETL runs them, reports each, and asks again\nuntil none is due.",
         "operationId": "etl_searches",
         "responses": {
           "200": {
@@ -3500,6 +3677,34 @@
           "state"
         ],
         "title": "ApplicationStateSet"
+      },
+      "AtsFrequencyRead": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "supported": {
+            "type": "boolean",
+            "title": "Supported"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "supported",
+          "frequency"
+        ],
+        "title": "AtsFrequencyRead",
+        "description": "A known ATS, and how often Discovery searches it."
       },
       "CallStep": {
         "anyOf": [
@@ -4682,29 +4887,6 @@
         ],
         "title": "DocumentVersionRead"
       },
-      "EtlSearch": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "target_title": {
-            "type": "string",
-            "title": "Target Title"
-          },
-          "location_word": {
-            "type": "string",
-            "title": "Location Word"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "target_title",
-          "location_word"
-        ],
-        "title": "EtlSearch"
-      },
       "EtlSearchProvider": {
         "properties": {
           "provider": {
@@ -4723,6 +4905,45 @@
         "title": "EtlSearchProvider",
         "description": "A Search Provider in use. The one place its key leaves the backend in full (ADR 0006):\nthe ETL makes the searches."
       },
+      "EtlSearchRun": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "target_title": {
+            "type": "string",
+            "title": "Target Title"
+          },
+          "location_word": {
+            "type": "string",
+            "title": "Location Word"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "kind": {
+            "type": "string",
+            "const": "full",
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "target_title",
+          "location_word",
+          "host",
+          "provider",
+          "kind"
+        ],
+        "title": "EtlSearchRun",
+        "description": "A Search Run that is due: one Search, on one search host, through one Search\nProvider."
+      },
       "EtlSearches": {
         "properties": {
           "search_providers": {
@@ -4732,29 +4953,21 @@
             "type": "array",
             "title": "Search Providers"
           },
-          "searches": {
+          "search_runs": {
             "items": {
-              "$ref": "#/components/schemas/EtlSearch"
+              "$ref": "#/components/schemas/EtlSearchRun"
             },
             "type": "array",
-            "title": "Searches"
-          },
-          "search_hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Search Hosts"
+            "title": "Search Runs"
           }
         },
         "type": "object",
         "required": [
           "search_providers",
-          "searches",
-          "search_hosts"
+          "search_runs"
         ],
         "title": "EtlSearches",
-        "description": "What Discovery runs: each active Search on each search host, through each Search\nProvider that has a key."
+        "description": "What Discovery is to run now: the Search Providers in use, with their keys, and the\nSearch Runs that are due."
       },
       "EtlWatchlistEntry": {
         "properties": {
@@ -5366,6 +5579,31 @@
           "score"
         ],
         "title": "FocusScore"
+      },
+      "Frequency": {
+        "type": "string",
+        "enum": [
+          "off",
+          "weekly",
+          "every_3_days",
+          "daily"
+        ]
+      },
+      "FrequencySave": {
+        "properties": {
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency",
+            "examples": [
+              "daily"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency"
+        ],
+        "title": "FrequencySave",
+        "description": "How often Discovery is to search, as a request sets it."
       },
       "HTTPValidationError": {
         "properties": {
@@ -6528,16 +6766,20 @@
                 "type": "null"
               }
             ]
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency"
           }
         },
         "type": "object",
         "required": [
           "search_provider",
           "name",
-          "key"
+          "key",
+          "frequency"
         ],
         "title": "SearchProviderRead",
-        "description": "A Search Provider, and the owner's key for it, never in full."
+        "description": "A Search Provider, the owner's key for it, never in full, and how often Discovery\nsearches through it once it has a key."
       },
       "SearchRead": {
         "properties": {
@@ -6548,6 +6790,9 @@
           "location_word": {
             "type": "string",
             "title": "Location Word"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency"
           },
           "last_run_at": {
             "anyOf": [
@@ -6604,6 +6849,7 @@
         "required": [
           "id",
           "location_word",
+          "frequency",
           "last_run_at",
           "last_run_status",
           "last_run_error",
@@ -6759,25 +7005,6 @@
         "title": "SearchWordsRunRead",
         "description": "The latest run writing a location's search words: under way, done, or failed and why."
       },
-      "SearchedAtsRead": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "label"
-        ],
-        "title": "SearchedAtsRead",
-        "description": "An ATS Discovery searches."
-      },
       "SentCoverLetterRead": {
         "properties": {
           "applied_at": {
@@ -6905,9 +7132,8 @@
             "type": "string",
             "title": "Title"
           },
-          "search": {
-            "type": "boolean",
-            "title": "Search"
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency"
           },
           "focuses": {
             "items": {
@@ -6921,7 +7147,7 @@
         "required": [
           "id",
           "title",
-          "search",
+          "frequency",
           "focuses"
         ],
         "title": "TargetTitleRead"
@@ -6946,11 +7172,6 @@
             "examples": [
               "Staff Software Engineer"
             ]
-          },
-          "search": {
-            "type": "boolean",
-            "title": "Search",
-            "default": true
           },
           "focuses": {
             "items": {

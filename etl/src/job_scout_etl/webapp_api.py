@@ -40,23 +40,30 @@ class WebappRefused(Exception):
 
 
 @dataclass(frozen=True)
-class Search:
-    """One Target Title paired with one search word, which Discovery runs on every search
-    host."""
+class DueRun:
+    """A Search Run the webapp says is due: one Target Title paired with one search word, run
+    on one search host through one search provider."""
 
-    id: int
+    search_id: int
     target_title: str
     location_word: str
+    host: str
+    provider: str
+    kind: Literal["full"]  # no limit on how old a page may be, the only kind yet
+
+    @property
+    def combination(self) -> tuple[int, str, str]:
+        """What it is a run of: its Search, host and provider."""
+        return self.search_id, self.host, self.provider
 
 
 @dataclass(frozen=True)
-class Searches:
-    """What Discovery runs: each active Search on each search host, through each search
-    provider the user has given a key for."""
+class Due:
+    """What Discovery is to run now: the search providers in use with their keys, and the
+    Search Runs that are due, in order."""
 
     search_providers: list[SearchProviderKey]
-    searches: list[Search]
-    search_hosts: list[str]  # the supported ATSs'; empty while there is none
+    search_runs: list[DueRun]
 
 
 @dataclass(frozen=True)
@@ -187,20 +194,26 @@ class WebappApi:
             },
         )
 
-    async def searches(self) -> Searches:
-        """Endpoint 4: the search providers to run with their keys, the active Searches, and
-        the supported ATSs' search hosts."""
+    async def due(self) -> Due:
+        """Endpoint 4: the search providers in use with their keys, and the Search Runs that
+        are due, in the order to run them."""
         answer = await self._call("GET", "/api/etl/searches")
-        return Searches(
+        return Due(
             search_providers=[
                 SearchProviderKey(provider=p["provider"], api_key=SecretStr(p["api_key"]))
                 for p in answer["search_providers"]
             ],
-            searches=[
-                Search(id=s["id"], target_title=s["target_title"], location_word=s["location_word"])
-                for s in answer["searches"]
+            search_runs=[
+                DueRun(
+                    search_id=r["search_id"],
+                    target_title=r["target_title"],
+                    location_word=r["location_word"],
+                    host=r["host"],
+                    provider=r["provider"],
+                    kind=r["kind"],
+                )
+                for r in answer["search_runs"]
             ],
-            search_hosts=list(answer["search_hosts"]),
         )
 
     async def submit_search_results(self, run: SearchRun, results: Sequence[SearchResult]) -> None:

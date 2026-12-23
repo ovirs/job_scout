@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, expect
+from test_etl_api import report_adapters
 
 from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, SONNET_5_5, FakeModelLister
@@ -163,6 +164,35 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
     await serper.get_by_role("button", name="Remove key").click()
     await expect(serper).to_contain_text("No key")
     await expect(no_key).to_be_visible()
+
+
+async def test_how_often_each_ats_and_search_provider_is_searched_is_set(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+        await report_adapters(client, "lever")
+
+    await page.goto("/#/settings")
+    atss = page.get_by_role("region", name="ATSs searched")
+    lever = atss.get_by_role("listitem", name="Lever")
+    icims = atss.get_by_role("listitem", name="iCIMS")
+    await expect(lever).to_contain_text("Supported")
+    await expect(lever.get_by_label("Search Lever")).to_have_value("every_3_days")
+    await expect(icims).to_contain_text("Leads only")
+    await expect(icims.get_by_label("Search iCIMS")).to_have_value("off")
+
+    await icims.get_by_label("Search iCIMS").select_option("weekly")
+    await expect(icims).to_contain_text("Saved")
+    brave = page.get_by_role("list", name="Search Providers").get_by_role("listitem", name="Brave")
+    await expect(brave.get_by_label("Search through Brave")).to_have_value("weekly")
+    await brave.get_by_label("Search through Brave").select_option("off")
+    await expect(brave).to_contain_text("Saved")
+
+    await page.reload()
+    await expect(icims.get_by_label("Search iCIMS")).to_have_value("weekly")
+    await expect(brave.get_by_label("Search through Brave")).to_have_value("off")
 
 
 async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(

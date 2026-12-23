@@ -10,7 +10,9 @@ from clipping_helpers import PASTED_TEXT, save_manual_entry
 from test_applications import move
 from test_cover_letter_drafts import delete_draft, generated_application, save_draft
 from test_cover_letters import RunTasks, cover_letter
-from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, title
+from test_etl_api import ETL, report_adapters
+from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, set_frequency, title
+from test_searches import search_run
 
 from job_scout import migrations
 from job_scout.config import Settings
@@ -160,13 +162,14 @@ async def test_screening_rules_saved_before_there_were_searches_make_their_searc
     await saved(client, [title("Old Title")], [location(REMOTE_US, search_words=["remote"])])
     current = await saved(
         client,
-        [title(STAFF), title("Data Engineer"), title("Platform Engineer", search=False)],
+        [title(STAFF), title("Data Engineer"), title("Platform Engineer")],
         [
             location(REMOTE_US, search_words=["remote", "United States"]),
             location(NYC, search_words=["Remote", "New York"]),
         ],
     )
     assert current["number"] == 2
+    await set_frequency(client, current["target_titles"][2]["id"], "off")
     before = await client.get("/api/searches")
     assert before.json()  # some Searches to compare
 
@@ -181,6 +184,76 @@ def without_ids(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {**group, "searches": [{**s, "id": None} for s in group["searches"]]} for group in groups
     ]
+
+
+async def test_each_titles_search_switch_becomes_its_frequency(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    # Saved with the switch, before frequencies: the latest version holding a title decides
+    first = await saved(client, [title(STAFF), title("Data Engineer"), title("Old Title")])
+    staff, data, old = first["target_titles"]
+    await saved(client, [staff, data])
+    migrations.downgrade(settings.database_url, "0031")
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "UPDATE screening_rules_titles AS t SET search = false"
+            " FROM screening_rules_versions AS v"
+            " WHERE v.id = t.version_id AND t.target_title_id = %(data)s AND v.number = 2",
+            {"data": data["id"]},
+        )
+        conn.execute(
+            "UPDATE screening_rules_titles SET search = false WHERE target_title_id = %(old)s",
+            {"old": old["id"]},
+        )
+
+    migrations.upgrade(settings.database_url)
+
+    rules = (await client.get("/api/screening-rules")).json()
+    assert [(each["title"], each["frequency"]) for each in rules["target_titles"]] == [
+        (STAFF, "daily"),  # on searches daily
+        ("Data Engineer", "off"),  # off stays off
+    ]
+    with psycopg.connect(settings.database_url) as conn:
+        columns = conn.execute(
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_name = 'screening_rules_titles'"
+        ).fetchall()
+    assert ("search",) not in columns
+
+
+async def test_search_runs_recorded_before_count_toward_ending_a_first_run(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "lever")
+    await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote", "US"])])
+    (group,) = (await client.get("/api/searches")).json()
+    before, after = group["searches"]
+    migrations.downgrade(settings.database_url, "0031")
+    # Recorded before it was known whether a run's ATS was supported: all were
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "INSERT INTO search_runs (owner_id, run_id, search_id, host, search_provider, kind,"
+            " requests, results, companies_added, companies_over_limit, status)"
+            " SELECT owner_id, 'before', id, 'jobs.lever.co', 'serper', 'full', 1, 0, 0, 0, 'ok'"
+            " FROM searches WHERE id = %(id)s",
+            {"id": before["id"]},
+        )
+
+    migrations.upgrade(settings.database_url)
+
+    with psycopg.connect(settings.database_url) as conn:
+        assert conn.execute("SELECT ats_supported FROM search_runs").fetchall() == [(True,)]
+    # So the other Search's success ends the First Run, as it would have before
+    response = await client.post(
+        "/api/etl/searches/results",
+        json={**search_run(after["id"], host="jobs.lever.co"), "results": []},
+        headers=ETL,
+    )
+    assert response.status_code == 200, response.text
+    with psycopg.connect(settings.database_url) as conn:
+        assert conn.execute("SELECT ats, ended_on IS NOT NULL FROM first_runs").fetchall() == [
+            ("lever", True)
+        ]
 
 
 def clippings_and_tasks(settings: Settings) -> list[tuple[Any, ...]]:
