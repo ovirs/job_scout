@@ -9,13 +9,21 @@ import httpx2
 from job_scout_etl import board_pulls, search_providers
 from job_scout_etl import discovery as discovery_run
 from job_scout_etl.adapters import ADAPTERS
-from job_scout_etl.board_pulls import BoardPulls
+from job_scout_etl.ashby import Ashby
+from job_scout_etl.board_pulls import BoardPulls, MakeAdapter
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.discovery import Discovered
 from job_scout_etl.greenhouse import Greenhouse
 from job_scout_etl.webapp_api import WebappApi
 
-__all__ = ["BoardPulls", "Discovered", "discovery", "pull_greenhouse", "report_adapters"]
+__all__ = [
+    "BoardPulls",
+    "Discovered",
+    "discovery",
+    "pull_ashby",
+    "pull_greenhouse",
+    "report_adapters",
+]
 
 
 async def report_adapters(
@@ -50,9 +58,30 @@ async def pull_greenhouse(
     each as a complete snapshot, descriptions included (Endpoint 2), or report its failed pull
     (Endpoint 3). A board that fails does not stop the others, nor fail the task: only the
     webapp's not answering does."""
+    return await _pull_boards(settings, Greenhouse, transport=transport)
+
+
+async def pull_ashby(
+    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+) -> BoardPulls:
+    """Pull every watched Ashby board (from Endpoint 1) in one request each, pay included, and
+    submit each as a complete snapshot, descriptions included (Endpoint 2), or report its
+    failed pull (Endpoint 3). A board that fails does not stop the others, nor fail the task:
+    only the webapp's not answering does."""
+    return await _pull_boards(settings, Ashby, transport=transport)
+
+
+async def _pull_boards(
+    settings: EtlSettings,
+    make_adapter: MakeAdapter,
+    *,
+    transport: httpx2.AsyncBaseTransport | None,
+) -> BoardPulls:
+    """Pull every watched board on the ATS of the adapter `make_adapter` makes, through the
+    board-pull flow every adapter shares."""
     async with (
         WebappApi.open(settings, transport=transport) as webapp,
         board_pulls.connect(transport=transport) as http,
     ):
-        adapter = Greenhouse(http, retry_wait_seconds=settings.board_retry_wait_seconds)
+        adapter = make_adapter(http, retry_wait_seconds=settings.board_retry_wait_seconds)
         return await board_pulls.run(webapp, adapter)

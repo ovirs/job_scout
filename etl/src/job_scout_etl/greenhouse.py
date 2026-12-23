@@ -16,7 +16,6 @@ board itself asked (`GET /v1/boards/{token}`), and failing to get it fails nothi
 
 import html
 import logging
-from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -122,18 +121,6 @@ def _posting(job: dict[str, Any]) -> SnapshotPosting | None:
         # The HTML is sent entity-escaped (`&lt;p&gt;`): unescaped, it is HTML again
         description=plain_text.from_html(html.unescape(content)),
         url=(url.strip() or None) if isinstance(url, str) else None,
-        ats_published_at=_published_at(job.get("first_published")),
+        ats_published_at=board_pulls.published_at(job.get("first_published")),
         raw_payload=job,
     )
-
-
-def _published_at(value: object) -> datetime | None:
-    """When the job was first published, with its time zone, or None when Greenhouse gives
-    no such time."""
-    if not isinstance(value, str):
-        return None
-    try:
-        published = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return published if published.tzinfo is not None else None

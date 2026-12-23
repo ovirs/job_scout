@@ -51,7 +51,14 @@ def daily() -> None:
         the task."""
         return asdict(asyncio.run(tasks.pull_greenhouse(EtlSettings())))
 
-    report_adapters() >> discovery() >> [pull_greenhouse()]
+    @task
+    def pull_ashby() -> dict[str, int]:
+        """Pull every watched Ashby board in one request each, pay included, and submit it as
+        a complete snapshot (Endpoints 1 to 3). A failed pull is reported to the webapp and
+        does not fail the task."""
+        return asdict(asyncio.run(tasks.pull_ashby(EtlSettings())))
+
+    report_adapters() >> discovery() >> [pull_greenhouse(), pull_ashby()]
 
 
 daily()

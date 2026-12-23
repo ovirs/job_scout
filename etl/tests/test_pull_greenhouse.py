@@ -8,40 +8,12 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import ETL_TOKEN, Etl
+from conftest import Etl, postings, support, watch, watchlist
 
 from job_scout_etl import tasks
 from job_scout_etl.webapp_api import WebappRefused
 
-ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
-
 GREENHOUSE_API = "boards-api.greenhouse.io"
-
-
-# The webapp, set up as the user (and, for what the ETL would report, the ETL) would
-
-
-async def support(user: httpx2.AsyncClient, *ats: str) -> None:
-    """Report adapters for `ats`, as an ETL with those adapters would."""
-    response = await user.post("/api/etl/adapters", json={"adapters": list(ats)}, headers=ETL)
-    assert response.status_code == 200, response.text
-
-
-async def watch(user: httpx2.AsyncClient, url: str) -> None:
-    response = await user.post("/api/watchlist", json={"url": url})
-    assert response.status_code == 201, response.text
-
-
-async def watchlist(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
-    """The Watchlist entries, by board."""
-    response = await user.get("/api/watchlist")
-    return {entry["ats_board"]: entry for entry in response.json()}
-
-
-async def postings(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
-    """The stored Job Postings, by title."""
-    response = await user.get("/api/job-postings")
-    return {posting["title"]: posting for posting in response.json()}
 
 
 # Greenhouse's Job Board API, faked
