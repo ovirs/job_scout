@@ -341,10 +341,13 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     not acted on it. A user-started one always is,
     the user having asked for it, unless it was asked for only with the rest, for the text
     that screened in (see `applications.rerun_unacted`): that one only while its text is the
-    current one, and still screens in."""
+    current one, and still screens in. None is, on any attempt, once a later run of the same
+    step is under way for the posting's current text, or done on it (see `_superseded`)."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
         return True  # a Manual Entry's
+    if await _superseded(session, run, posting):
+        return False
     if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):
         return True
     if not _reads_its_text(run, posting) or not job_postings.is_cleared_for_evaluation(posting):
@@ -352,6 +355,23 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     if not run.automatic:
         return True  # the user's, acted on or not
     return not await applications.acted_on(session, posting)
+
+
+async def _superseded(
+    session: AsyncSession, run: PipelineExtraction | Evaluation, posting: JobPosting
+) -> bool:
+    """Whether a later run of the same step is under way for the posting's current text, or
+    done on it (see `_of_its_text`), such as the user's Evaluate anyway beside an earlier
+    run that is retried: the run would only do that one's work again, and be paid twice."""
+    run_type = type(run)
+    later = await session.scalars(
+        select(run_type).where(
+            run_type.job_posting_id == run.job_posting_id,
+            run_type.id > run.id,
+            run_type.status.in_((*llm_runs.UNDER_WAY, "done")),
+        )
+    )
+    return any(isinstance(each, run_type) and _of_its_text(each, posting) for each in later.all())
 
 
 def _reads_its_text(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:

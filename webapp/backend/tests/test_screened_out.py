@@ -30,7 +30,8 @@ from test_screening_rules import title
 from test_watchlist import WAVE_1, watched
 
 from job_scout.config import Settings
-from job_scout.llm.fake import FakeLlm
+from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm
+from job_scout.llm.interface import Failure
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -376,6 +377,7 @@ async def test_an_automatic_run_of_an_earlier_text_never_holds_back_evaluate_any
     assert found["evaluation"]["outdated"] is False
 
 
+@pytest.mark.parametrize("retried", [False, True], ids=["answered", "retried"])
 @pytest.mark.parametrize(
     "rerun",
     ["/api/job-postings/{id}/evaluations", "/api/evaluations/rerun-unacted"],
@@ -387,10 +389,11 @@ async def test_an_evaluation_the_user_started_of_an_earlier_text_never_holds_it_
     fake_llm: FakeLlm,
     settings: Settings,
     rerun: str,
+    retried: bool,
 ) -> None:
     """While the user's re-run of the posting's Evaluation reads its first text, the posting
     is edited and the user asks to evaluate it anyway: the edited text is evaluated at once,
-    as the user's work."""
+    as the user's work, and only once, even when the re-run's call fails and is retried."""
     asked: list[int] = []  # asserted here, since the worker would retry a failed hook
 
     async def while_evaluating(_: Any) -> None:
@@ -404,13 +407,21 @@ async def test_an_evaluation_the_user_started_of_an_earlier_text_never_holds_it_
     await run_queued_tasks()
     posting_id = (await posting(api, "p1"))["id"]
     fake_llm.evaluation.while_answering(while_evaluating)
+    if retried:
+        fake_llm.evaluation.respond_with(
+            Failure("error", "temporary error"), NO_DEAL_BREAKERS_JUDGED
+        )
 
     assert (await api.post(rerun.format(id=posting_id))).status_code == 201
     await run_queued_tasks()
 
     assert asked == [200]
-    assert [call["automatic"] for call in calls(settings, "evaluation")] == [True, False, False]
+    # A call that failed for no reason of its own got no answer to record
+    answered = [True, False] if retried else [True, False, False]
+    assert [call["automatic"] for call in calls(settings, "evaluation")] == answered
     assert evaluated(fake_llm) == [DATA, DATA, CHEF]
+    runs = await evaluations(api, posting_id)
+    assert [run["status"] for run in runs] == ["done", "skipped" if retried else "done", "done"]
     found = await posting(api, "p1")
     assert found["evaluation"]["outdated"] is False
     assert await listed(api, "inbox") == [CHEF]
