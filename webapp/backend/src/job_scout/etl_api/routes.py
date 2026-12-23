@@ -177,8 +177,9 @@ async def etl_searches(body: DueAsk, session: Session, owner: Owner) -> EtlSearc
     report of that `run_id`; the others wait for the next month or a higher cap. A
     combination handed out to another `batch_id` and not reported is left to it for 6 hours.
     Asked again under the same `batch_id`, as on a retry, a run that batch holds, not
-    reported and still due, is handed out again under the same `run_id`. The ETL runs them,
-    reports each under its `run_id`, and asks again until none is due."""
+    reported and still due, is handed out again under the same `run_id`, and one it reported
+    is not handed out to it again, though due again. The ETL runs them, reports each under
+    its `run_id`, and asks again until none is due."""
     handed = await caps.hand_out(session, owner_id=owner, batch_id=body.batch_id)
     await session.commit()
     return EtlSearches.of(handed)

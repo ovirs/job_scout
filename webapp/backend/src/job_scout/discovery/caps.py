@@ -190,7 +190,9 @@ async def hand_out(
     order, each held, under a new run id, as handed out to the ETL's Discovery run `batch_id`;
     the caller commits. Asked again under the same batch, a run it holds and has not reported
     is handed out again under the same run id, holding nothing more, so a retry hands out
-    nothing twice. A combination another Discovery run holds is left to it until reported, or
+    nothing twice; and a combination it reported is not handed out to it again, though due
+    again, as on a new UTC day, since a Discovery run runs each once. A combination another
+    Discovery run holds is left to it until reported, or
     for `LEASE_TIME`. Runs whose pages do not fit wait, while those of the other Search
     Provider go on. Asks are handed out one at a time, and reports recorded, under
     Discovery's lock, so two asks never share the last of a cap."""
@@ -198,15 +200,22 @@ async def hand_out(
     await runs.lock(session, owner_id)
     found = await due.due(session, owner_id=owner_id, now=now)
     held_by_batch: dict[tuple[int, str, str], SearchRunLease] = {}
+    ran_by_batch: set[tuple[int, str, str]] = set()
     held_elsewhere: set[tuple[int, str, str]] = set()
-    for lease in await session.scalars(
-        select(SearchRunLease)
-        .where(SearchRunLease.owner_id == owner_id, _not_reported())
+    for lease, still_held in await session.execute(
+        select(SearchRunLease, _not_reported())
+        .where(
+            SearchRunLease.owner_id == owner_id,
+            (SearchRunLease.batch_id == batch_id) | _not_reported(),
+        )
         .order_by(SearchRunLease.handed_out_at, SearchRunLease.id)
     ):
         combination = (lease.search_id, lease.host, lease.search_provider)
         if lease.batch_id == batch_id:
-            held_by_batch[combination] = lease
+            if still_held:
+                held_by_batch[combination] = lease
+            else:
+                ran_by_batch.add(combination)
         elif lease.handed_out_at > now - LEASE_TIME:
             held_elsewhere.add(combination)
     left = {
@@ -220,7 +229,7 @@ async def hand_out(
             pages = min(run.max_pages, held.max_requests)
             handed.append(HandedOut(replace(run, max_pages=pages), held.run_id, held.max_requests))
             continue
-        if combination in held_elsewhere:
+        if combination in ran_by_batch or combination in held_elsewhere:
             continue
         room = left[run.search_provider]
         if room is not None:

@@ -301,6 +301,23 @@ async def test_asked_again_under_the_same_batch_hands_out_what_it_holds_under_th
     assert (await usage(client))["serper"]["held"] == 6
 
 
+async def test_a_batch_is_never_handed_again_what_it_ran_though_it_is_due_again(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    search_id = await lever_on_serper(client)
+    (run,) = await due(client, "batch")
+    reported = search_run(search_id, run_id=run["run_id"], host=LEVER)
+    await report(client, "results", {**reported, "results": []})
+    # A new UTC day while it runs: the daily run is due again
+    run_sql(settings, "UPDATE search_runs SET ran_at = ran_at - interval '1 day'")
+
+    # Not to the batch that ran it, which would not run it again, holding its pages for
+    # nothing; to the next Discovery run
+    assert await due(client, "batch") == []
+    assert (await usage(client))["serper"]["held"] == 0
+    assert runs_of(await due(client, "next")) == [("serper", LEVER)]
+
+
 async def test_a_run_another_batch_holds_is_left_to_it_until_reported(
     client: httpx.AsyncClient,
 ) -> None:

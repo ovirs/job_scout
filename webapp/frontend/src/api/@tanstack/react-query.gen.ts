@@ -1821,8 +1821,9 @@ export const reportPullOutcomeMutation = (options?: Partial<Options<ReportPullOu
  * report of that `run_id`; the others wait for the next month or a higher cap. A
  * combination handed out to another `batch_id` and not reported is left to it for 6 hours.
  * Asked again under the same `batch_id`, as on a retry, a run that batch holds, not
- * reported and still due, is handed out again under the same `run_id`. The ETL runs them,
- * reports each under its `run_id`, and asks again until none is due.
+ * reported and still due, is handed out again under the same `run_id`, and one it reported
+ * is not handed out to it again, though due again. The ETL runs them, reports each under
+ * its `run_id`, and asks again until none is due.
  */
 export const etlSearchesMutation = (options?: Partial<Options<EtlSearchesData>>): UseMutationOptions<EtlSearchesResponse, EtlSearchesError, Options<EtlSearchesData>> => {
     const mutationOptions: UseMutationOptions<EtlSearchesResponse, EtlSearchesError, Options<EtlSearchesData>> = {

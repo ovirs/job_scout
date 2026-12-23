@@ -147,9 +147,10 @@ class Serper:
         try:
             for page in range(1, pages + 1):
                 organic = await self._page(q, page, tbs, answered)
-                if page == 1 and not organic:
+                if page == 1 and not organic and not answered.used_up:
                     # Serper now and then answers a first page with nothing; asked again, it
-                    # answers it properly
+                    # answers it properly. With no request left for it, nothing is what it
+                    # found
                     organic = await self._page(q, page, tbs, answered)
                 results += _serper_results(organic)
                 answered.pages += 1

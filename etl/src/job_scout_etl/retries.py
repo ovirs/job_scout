@@ -55,6 +55,8 @@ async def request(
         else:
             if response.status_code not in RETRIED_STATUSES:
                 return response
+        if answered.used_up:
+            raise AllowanceUsed  # with no attempt left, without waiting for one
         await asyncio.sleep(wait_seconds * 2**attempt)
     return await _attempt(http, method, url, answered, kwargs)
 

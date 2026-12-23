@@ -178,3 +178,20 @@ async def test_a_run_makes_no_more_requests_than_it_holds_retries_included(
     ((_, _, _, requests, status, _),) = recorded(webapp_settings)
     assert (requests, status) == (pages, "failed")
     assert (await usage(user))["serper"]["held"] == 0
+
+
+async def test_an_empty_first_page_with_no_request_left_to_ask_again_is_what_the_run_found(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, webapp_settings: Settings
+) -> None:
+    await support(user, "lever")
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key")
+    await set_pages(user, "serper", 1)
+    q = query("remote", "jobs.lever.co")
+    serper.answer_next(q, httpx2.Response(200, json={"organic": []}))
+
+    assert await discover(etl) == tasks.Discovered(searches=1, failed=0)
+
+    assert len(serper.asked) == 1
+    ((_, _, _, requests, status, pages),) = recorded(webapp_settings)
+    assert (requests, status, pages) == (1, "ok", 1)
