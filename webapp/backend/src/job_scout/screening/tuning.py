@@ -42,6 +42,7 @@ from job_scout.llm.decisions import about_tokens
 from job_scout.llm.interface import Usage
 from job_scout.model_prices import domain as model_prices
 from job_scout.screening.domain import rules_of, screenable, up_to_date
+from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import (
     Posting,
     Rules,
@@ -251,6 +252,15 @@ async def save_posting_thresholds(
             changed.append({"id": each.id, "screened_in": now[0], "focus_check_due": now[1]})
     if changed:
         await session.execute(update(JobPosting), changed)
+    due = [each.id for each in judged if each.newly_due]
+    if due:
+        # Confirmed now, each is made even if an earlier one, for the same request, failed
+        await session.execute(
+            update(ScreeningRun)
+            .where(ScreeningRun.job_posting_id.in_(due), ScreeningRun.status == "failed")
+            .values(screening_version=None)
+            .execution_options(synchronize_session=False)
+        )
     await session.commit()
     if any(each["focus_check_due"] for each in changed):
         await queue.screen_soon(task_queue)

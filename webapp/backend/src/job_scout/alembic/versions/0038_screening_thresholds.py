@@ -14,6 +14,9 @@ again before they go on: one by Screening Rules changed since, which used to cle
 until the next; and one whose `other` may be a Target Title of that name with Focuses to ask,
 rather than none matched, which the scores did not tell apart.
 
+A posting whose Screening failed is tried again once: earlier runs do not say whether its
+first request was answered, whose scores were not kept then.
+
 Revision ID: 0038
 Revises: 0037
 Create Date: 2026-12-24 02:00:00.000000
@@ -54,13 +57,11 @@ def upgrade() -> None:
         "screening_runs",
         sa.Column("focus_only", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
-    for table in ("job_postings", "screening_runs"):
-        op.add_column(
-            table,
-            sa.Column(
-                "screening_version", sa.Integer(), server_default=sa.text("0"), nullable=False
-            ),
-        )
+    op.add_column(
+        "job_postings",
+        sa.Column("screening_version", sa.Integer(), server_default=sa.text("0"), nullable=False),
+    )
+    op.add_column("screening_runs", sa.Column("screening_version", sa.Integer(), nullable=True))
     op.add_column("job_postings", sa.Column("screened_model", sa.String(), nullable=True))
     op.add_column(
         "job_postings",

@@ -1077,10 +1077,11 @@ async def test_a_failure_before_the_model_was_switched_and_back_holds_nothing_ba
     assert (await posting(api, FITS))["screened_in"] is True
 
 
-async def test_a_posting_whose_focuses_failed_is_screened_once_thresholds_no_longer_ask_them(
+async def test_a_posting_whose_focuses_failed_is_judged_on_the_scores_it_has(
     api: httpx.AsyncClient,
     run_queued_tasks: RunTasks,
     fake_decisions: FakeDecisions,
+    fake_llm: FakeLlm,
     settings: Settings,
 ) -> None:
     def decide(request: DecisionRequest) -> Any:
@@ -1093,15 +1094,24 @@ async def test_a_posting_whose_focuses_failed_is_screened_once_thresholds_no_lon
     await run_queued_tasks()
     await screen_now(settings)
     await run_queued_tasks()
-    assert asked(fake_decisions) == [(NEAR, FIRST), (NEAR, FOCUS_ONLY)]
+    first = [(NEAR, FIRST), (NEAR, FOCUS_ONLY)]
+    assert asked(fake_decisions) == first
+    found = await posting(api, NEAR)
+    assert (found["screened_in"], found["focus_check_due"]) == (False, True)
+    assert found["screening_scores"]["title"] == 0.6
+    looked = await preview(api, title=0.7)
+    assert (looked["to_screen"], looked["focus_checks_waiting"]) == (0, 0)
+    assert (await preview(api, location=0.3))["focus_checks_waiting"] == 1
 
     assert (await save(api, title=0.7)).status_code == 204
     await screen_now(settings)
     await run_queued_tasks()
 
-    assert asked(fake_decisions)[2:] == [(NEAR, FIRST)]
-    assert (await posting(api, NEAR))["screened_in"] is False
+    assert asked(fake_decisions) == first  # the scores it has are enough
+    found = await posting(api, NEAR)
+    assert (found["screened_in"], found["focus_check_due"]) == (False, False)
     assert (await screening(api))["waiting"] == 0
+    assert extracted(fake_llm) == []
 
 
 async def test_a_target_title_called_other_has_its_focuses_asked(
@@ -1241,7 +1251,7 @@ async def test_scores_that_may_be_of_a_target_title_called_other_are_asked_for_a
     assert len((await preview(api, title=0.4))["focus_checks"]) == 1
 
 
-async def test_a_kept_first_answer_is_never_used_for_another_posting(
+async def test_a_posting_never_goes_on_from_the_first_answer_of_another_like_it(
     api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
 ) -> None:
     put_off = [Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)]
@@ -1292,3 +1302,43 @@ async def test_a_posting_changed_while_its_run_waits_for_a_save_is_read_again(
     else:
         assert asked(fake_decisions) == [(NEAR, FIRST), (NEAR, FOCUS_ONLY)]
         assert "Bake bread." in fake_decisions.calls[1].input
+
+
+async def test_a_screening_that_failed_before_the_upgrade_is_tried_once_more(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    fake_decisions.respond_with(Failure("rejected", "Google rejected the request"))
+    await ingested(api, pulled(FITS, title=FITS))
+    await run_queued_tasks()
+    migrations.downgrade(settings.database_url, "0037")
+    migrations.upgrade(settings.database_url)
+
+    for _ in range(2):
+        await screen_now(settings)
+        await run_queued_tasks()
+
+    assert asked(fake_decisions) == [(FITS, FIRST)] * 2
+
+
+async def test_a_focus_check_confirmed_again_is_made_though_an_earlier_one_was_rejected(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    settings: Settings,
+) -> None:
+    await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    fake_decisions.respond_with(Failure("rejected", "Google rejected the request"))
+    await confirm(api, title=0.4)
+    await run_queued_tasks()
+    assert (await save(api)).status_code == 204
+    fake_decisions.respond_with({})
+
+    checks = await confirm(api, title=0.4)
+    await run_queued_tasks()
+
+    assert len(checks) == 1
+    assert asked(fake_decisions) == [(NEAR, FOCUS_ONLY)] * 2
+    assert (await posting(api, NEAR))["screened_in"] is True

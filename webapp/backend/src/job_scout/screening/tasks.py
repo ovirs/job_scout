@@ -3,27 +3,23 @@ an LLM run (see `llm_runs`), with one or two Decisions requests (see `questions`
 
 Each attempt reads the posting and the Screening Rules afresh. The second request is made
 only when the first passes title and location for a Target Title with Focuses, and nothing
-it depends on changed meanwhile; each request answered is recorded as a call of its own. A
-posting whose title and location scores are still good, and which only thresholds loosened
-since made pass, is asked the second request alone. When the pacing puts the second request
-off, the first one's answers are kept, so that the run, queued again, goes on from the second rather
-than asking and paying for the first again: kept by the worker process, which a run put off
-is almost always taken up by again; in another, the first request is asked again.
+it depends on changed meanwhile; each request answered is recorded as a call of its own.
+The first one's scores are stored on the posting before the second is made. So a posting
+whose title and location scores are still good is asked the second request alone: once
+thresholds loosened since make it pass, or when its second request was put off, refused or
+failed.
 """
 
-import hashlib
-import json
 import logging
-from collections import OrderedDict
 from collections.abc import Sequence
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout import queue
 from job_scout.job_postings.models import JobPosting
-from job_scout.llm.decisions import Answers, DecisionRequest
+from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import AnsweredCall, Failure, Llm, Outcome
 from job_scout.llm_runs.domain import Refusal
 from job_scout.llm_usage.models import CallStep
@@ -60,10 +56,8 @@ class ScreeningTask:
         if inputs.scored is not None:
             focuses = inputs.rules.focuses_of(inputs.scored.matched_target_title())
             return await _ask_focuses(llm, inputs, inputs.scored, focuses)
-        first_request = questions.first_request(inputs.rules, inputs.posting)
-        kept = ANSWERED_FIRST.take(inputs, first_request)
         first_at = datetime.now(UTC)
-        first = kept or await llm.decide(first_request)
+        first = await llm.decide(questions.first_request(inputs.rules, inputs.posting))
         if isinstance(first.result, Failure):
             return _worded(first, first.result)
         try:
@@ -74,7 +68,7 @@ class ScreeningTask:
                 inputs.thresholds,
                 has_description=inputs.posting.description is not None,
             )
-            if verdict != "needs_focus_check" or not await inputs.focuses_still_wanted(scores):
+            if verdict != "needs_focus_check" or not await inputs.keep_first(scores):
                 return _worded(first, scores)
             focuses = inputs.rules.focuses_of(scores.matched_target_title())
         except Exception as error:
@@ -85,8 +79,6 @@ class ScreeningTask:
             second = await _ask_focuses(llm, inputs, scores, focuses)
         except Exception as error:
             return replace(_worded(first, _unexpected(error)), usage=None, earlier_calls=earlier)
-        if isinstance(second.result, Failure) and second.result.put_off_for is not None:
-            ANSWERED_FIRST.keep(inputs, first_request, first)
         return replace(second, earlier_calls=earlier)
 
     async def record(
@@ -113,41 +105,6 @@ async def _ask_focuses(
     except Exception as error:
         result = _unexpected(error)
     return replace(_worded(outcome, result), called_at=called_at)
-
-
-class AnsweredFirst:
-    """The answered first requests of runs whose second request was put off, until each run
-    goes on: the oldest forgotten past `KEPT_AT_MOST`. Kept by the run and what
-    it asked, with which model and for which version of its posting's Screening, so that one is
-    only ever used for the very same request, and for none once that Screening was withdrawn."""
-
-    KEPT_AT_MOST = 1_000
-
-    def __init__(self) -> None:
-        self._kept: OrderedDict[str, Outcome[Answers]] = OrderedDict()
-
-    def keep(self, inputs: Inputs, request: DecisionRequest, outcome: Outcome[Answers]) -> None:
-        # Its tokens are recorded with the attempt that asked it
-        self._kept[_asked(inputs, request)] = replace(outcome, usage=None, earlier_calls=())
-        while len(self._kept) > self.KEPT_AT_MOST:
-            self._kept.popitem(last=False)
-
-    def take(self, inputs: Inputs, request: DecisionRequest) -> Outcome[Answers] | None:
-        return self._kept.pop(_asked(inputs, request), None)
-
-    def forget(self) -> None:
-        self._kept.clear()
-
-
-def _asked(inputs: Inputs, request: DecisionRequest) -> str:
-    asked = json.dumps(
-        [inputs.run_id, inputs.version, inputs.model, asdict(request)], sort_keys=True
-    )
-    return hashlib.sha256(asked.encode()).hexdigest()
-
-
-# The worker process's: every Screening run it takes up shares them
-ANSWERED_FIRST = AnsweredFirst()
 
 
 def _unexpected(error: Exception) -> Failure:

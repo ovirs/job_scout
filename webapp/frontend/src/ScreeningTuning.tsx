@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   saveDiscoveryThresholdsMutation,
   savePostingThresholdsMutation,
@@ -90,8 +90,17 @@ function useSettled(value: string | null): string | null {
   return settled
 }
 
-/** What the user is asked to confirm: thresholds, and what saving them would do. */
-type Asked = { thresholds: PostingThresholdsBody; preview: ThresholdsPreviewRead }
+/** What the user is asked to confirm: thresholds, over those saved then, and what saving them
+ * would do. */
+type Asked = {
+  saved: PostingThresholdsBody
+  thresholds: PostingThresholdsBody
+  preview: ThresholdsPreviewRead
+}
+
+function same(a: PostingThresholdsBody, b: PostingThresholdsBody): boolean {
+  return a.title === b.title && a.location === b.location && a.focus === b.focus
+}
 
 function previewOptions(thresholds: PostingThresholdsBody) {
   return {
@@ -116,8 +125,21 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
     enabled: form.changed && settledValues !== null,
     placeholderData: (previous) => previous,
   })
+  // What the form shows now, for a save that waited for its look
+  const shown = useRef(form.values)
+  useEffect(() => {
+    shown.current = form.values
+  })
   // The Focus checks the user is asked about, until confirmed or cancelled
-  const [asking, setAsking] = useState<Asked | null>(null)
+  const [asked, setAsking] = useState<Asked | null>(null)
+  // The question stands only while it is about what the form shows: thresholds saved elsewhere
+  // meanwhile, in another tab, change the fields not typed in, and what a save would do
+  const asking =
+    asked !== null &&
+    same(asked.thresholds, form.values) &&
+    same(asked.saved, screening.posting_thresholds)
+      ? asked
+      : null
   // Whether a save was refused because it would do more than was shown
   const [outdated, setOutdated] = useState(false)
   const save = useMutation(savePostingThresholdsMutation())
@@ -156,7 +178,11 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
       await queryClient.invalidateQueries()
       return true
     }
-    setAsking(now.focus_checks.length > 0 ? { thresholds, preview: now } : null)
+    setAsking(
+      now.focus_checks.length > 0
+        ? { saved: screening.posting_thresholds, thresholds, preview: now }
+        : null,
+    )
     return now.focus_checks.length > 0
   }
 
@@ -184,7 +210,9 @@ function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
     setOutdated(false)
     const thresholds = form.values
     try {
-      if (!(await askAbout(thresholds))) await saveConfirmed(thresholds, [])
+      if (await askAbout(thresholds)) return
+      if (same(shown.current, thresholds)) await saveConfirmed(thresholds, [])
+      else setOutdated(true)
     } catch {
       // Said below, from the mutation that failed
     }

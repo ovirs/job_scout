@@ -223,6 +223,36 @@ async def test_nothing_typed_while_the_save_looks_afresh_is_saved_unseen(
     assert (await saved_thresholds(client))["title"] == 0.5
 
 
+async def test_thresholds_saved_in_another_tab_take_the_question_back(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    await form.get_by_label("Title").fill("0.4")
+    await form.get_by_role("button", name="Save", exact=True).click()
+    confirm = form.get_by_role("button", name="Save and screen 1 posting")
+    await expect(confirm).to_be_visible()
+    elsewhere = {"title": 0.5, "location": 0.4, "focus": 0.99, "model": "gemini-decision-2"}
+    response = await client.put("/api/screening/posting-thresholds", json=elsewhere)
+    assert response.status_code == 204, response.text
+
+    # Saving the other form refreshes what is saved
+    discovery = page.get_by_role("form", name="Discovery filtering")
+    await discovery.get_by_label("Aggregator").fill("0.6")
+    await discovery.get_by_role("button", name="Save").click()
+
+    await expect(form.get_by_role("spinbutton", name="Focus")).to_have_value("0.99")
+    await expect(confirm).to_be_hidden()
+    await form.get_by_role("button", name="Save", exact=True).click()
+    await confirm.click()
+    await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
+    assert await saved_thresholds(client) == {"title": 0.4, "location": 0.4, "focus": 0.99}
+
+
 async def test_a_save_that_would_check_more_than_was_shown_asks_again(
     page: Page,
     client: httpx.AsyncClient,
