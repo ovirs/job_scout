@@ -26,6 +26,7 @@ import uuid  # noqa: E402
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from pathlib import Path  # noqa: E402
+from typing import Any  # noqa: E402
 
 import httpx2  # noqa: E402
 import psycopg  # noqa: E402
@@ -447,3 +448,34 @@ def etl(webapp_app: FastAPI) -> Etl:
         board_retry_wait_seconds=0,
     )
     return Etl(settings, EtlTransport(webapp, outside), webapp, outside)
+
+
+# The webapp, set up as the user (and, for what the ETL would report, the ETL) would, and
+# what it stores, as the user reads it
+
+
+async def support(user: httpx2.AsyncClient, *ats: str) -> None:
+    """Report adapters for `ats`, as an ETL with those adapters would."""
+    response = await user.post(
+        "/api/etl/adapters",
+        json={"adapters": list(ats)},
+        headers={"Authorization": f"Bearer {ETL_TOKEN}"},
+    )
+    assert response.status_code == 200, response.text
+
+
+async def watch(user: httpx2.AsyncClient, url: str) -> None:
+    response = await user.post("/api/watchlist", json={"url": url})
+    assert response.status_code == 201, response.text
+
+
+async def watchlist(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
+    """The Watchlist entries, by board."""
+    response = await user.get("/api/watchlist")
+    return {entry["ats_board"]: entry for entry in response.json()}
+
+
+async def postings(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
+    """The stored Job Postings, by title."""
+    response = await user.get("/api/job-postings")
+    return {posting["title"]: posting for posting in response.json()}

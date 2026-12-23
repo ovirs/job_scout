@@ -9,25 +9,32 @@ from job_scout_etl import tasks
 from job_scout_etl.webapp_api import ATTEMPTS, WebappRefused
 
 GREENHOUSE_BOARD = "https://job-boards.greenhouse.io/acme"
+ASHBY_BOARD = "https://jobs.ashbyhq.com/acme"
 LEVER_BOARD = "https://jobs.lever.co/acme"
+
+# The ATSs the webapp supports once the ETL reports its adapters, as it lists them
+SUPPORTED = ["ashby", "greenhouse"]
 
 
 async def watch(user: httpx2.AsyncClient, url: str) -> httpx2.Response:
     return await user.post("/api/watchlist", json={"url": url})
 
 
-async def test_the_etl_reports_its_greenhouse_adapter(etl: Etl, user: httpx2.AsyncClient) -> None:
+async def test_the_etl_reports_its_greenhouse_and_ashby_adapters(
+    etl: Etl, user: httpx2.AsyncClient
+) -> None:
     before = await watch(user, GREENHOUSE_BOARD)
     assert "have not reported" in before.json()["detail"]
 
     supported = await tasks.report_adapters(etl.settings, transport=etl.transport)
 
-    assert supported == ["greenhouse"]
+    assert supported == SUPPORTED
     assert (await watch(user, GREENHOUSE_BOARD)).status_code == 201
+    assert (await watch(user, ASHBY_BOARD)).status_code == 201
     other = await watch(user, LEVER_BOARD)
     assert other.status_code == 422
     assert other.json()["detail"].startswith("Lever boards are not supported yet")
-    assert other.json()["detail"].endswith("Supported: Greenhouse.")
+    assert other.json()["detail"].endswith("Supported: Ashby, Greenhouse.")
 
 
 @pytest.mark.parametrize(
@@ -48,7 +55,7 @@ async def test_a_call_the_webapp_could_not_answer_is_retried(
 
     supported = await tasks.report_adapters(etl.settings, transport=etl.transport)
 
-    assert supported == ["greenhouse"]
+    assert supported == SUPPORTED
     assert len(etl.webapp.requests) == 2
     assert (await watch(user, GREENHOUSE_BOARD)).status_code == 201
 

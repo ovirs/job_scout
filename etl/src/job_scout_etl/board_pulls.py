@@ -19,6 +19,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Literal, Protocol
 
 import httpx2
@@ -217,3 +218,15 @@ def first_text(values: Sequence[object]) -> str | None:
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def published_at(value: object) -> datetime | None:
+    """A time an ATS gives in ISO 8601, with its time zone, or None when it gives no such
+    time."""
+    if not isinstance(value, str):
+        return None
+    try:
+        published = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return published if published.tzinfo is not None else None
