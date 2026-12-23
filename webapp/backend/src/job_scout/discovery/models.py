@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, true
+from sqlalchemy import ForeignKey, String, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
@@ -38,7 +38,7 @@ class SearchRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    run_id: Mapped[str]  # made by the ETL, the same on every retry of a report
+    run_id: Mapped[str]  # the one it was handed out under, the same on every retry of a report
     search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"), index=True)
     host: Mapped[str]
     search_provider: Mapped[SearchProvider] = mapped_column(String)
@@ -47,6 +47,9 @@ class SearchRun(Base):
     freshness: Mapped[Freshness] = mapped_column(String, server_default="none")
     ran_at: Mapped[datetime] = mapped_column(server_default=func.now())  # when first reported
     requests: Mapped[int]  # those the Search Provider answered, retries included
+    # The pages of results it read, which a month's estimate averages; None for a run
+    # reported before they were counted
+    pages: Mapped[int | None]
     # How many were submitted, whatever became of them; None while none were, as for a run
     # that failed with nothing found
     results: Mapped[int | None]
@@ -77,34 +80,25 @@ class FirstRun(Base):
 
 
 class SearchRunLease(Base):
-    """A Search Run handed out to the ETL as due, and the requests it holds of its Search
-    Provider's Monthly Cap until it is reported: then its run's own requests count instead.
-    One never reported goes on holding them for its month, since they may have been spent."""
+    """A Search Run handed out to the ETL as due, under the run id the webapp gave it, and the
+    requests it holds of its Search Provider's Monthly Cap until that run is reported: then
+    the run's own requests count instead. One never reported goes on holding them for its
+    month, since they may have been spent."""
 
     __tablename__ = "search_run_leases"
-    __table_args__ = (
-        UniqueConstraint("owner_id", "run_id"),
-        # The leases not reported yet, as handing out and each report look them up
-        Index(
-            "ix_search_run_leases_open",
-            "owner_id",
-            "search_id",
-            "host",
-            "search_provider",
-            postgresql_where="run_id IS NULL",
-        ),
-    )
+    __table_args__ = (UniqueConstraint("owner_id", "run_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    # Made by the ETL, one per Discovery run: what it asks for again under the same one
-    # replaces what it was handed and did not report
+    # Made by the ETL, one per Discovery run: asked again under the same one, what it holds
+    # and is still due is handed out again under the same run id
     batch_id: Mapped[str]
+    # Made by the webapp as it hands the run out: the ETL reports the run under it, and only
+    # a report of it lets go of what it holds
+    run_id: Mapped[str]
     search_id: Mapped[int] = mapped_column(ForeignKey("searches.id"))
     host: Mapped[str]
     search_provider: Mapped[SearchProvider] = mapped_column(String)
     kind: Mapped[RunKind] = mapped_column(String)
     max_requests: Mapped[int]  # the most the run may make, retries included
     handed_out_at: Mapped[datetime]  # the month it counts in
-    # The run that reported it, by the ETL's id; None until then
-    run_id: Mapped[str | None]

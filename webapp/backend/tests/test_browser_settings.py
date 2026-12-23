@@ -143,6 +143,8 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
     await serper.get_by_role("button", name="Save key").click()
     await expect(serper).to_contain_text("ser…6789")
     await expect(no_key).to_be_hidden()
+    cap = page.get_by_role("form", name="Monthly Cap on Serper")
+    await expect(cap).to_contain_text("This month: 1 requests used")
 
     fake_search_providers.answer(httpx2.Response(403, json={"message": "Unauthorized."}))
     await serper.get_by_role("button", name="Replace key").click()
@@ -156,6 +158,7 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
     finally:
         release.set()  # or the API never stops
     await expect(serper.get_by_role("alert")).to_have_text("Serper refused the key: Unauthorized.")
+    await expect(cap).to_contain_text("This month: 2 requests used")  # the refused one's too
     await serper.get_by_role("button", name="Cancel").click()
     await expect(serper).to_contain_text("ser…6789")
 
@@ -311,13 +314,13 @@ async def test_a_monthly_cap_is_set_and_settings_and_searches_say_when_it_stops_
         "This month: 1 requests used of its Monthly Cap of 2000, 1999 left."
     )
     await expect(cap.get_by_label("Requests a month")).to_have_value("2000")
-    await cap.get_by_label("Requests a month").fill("4")
+    await cap.get_by_label("Requests a month").fill("6")
     await cap.get_by_role("button", name="Save cap").click()
     await expect(cap).to_contain_text("Saved")
 
-    # 3 left, fewer than the 6 pages a run reads
+    # 5 left, fewer than the 6 pages a run reads, until the next month's 6
     stopped = (
-        "Discovery on Serper has stopped: its Monthly Cap of 4 requests leaves 3 this month"
+        "Discovery on Serper has stopped: its Monthly Cap of 6 requests leaves 5 this month"
         " (1 are used), fewer than the 6 a run reads. Its Search Runs wait, and resume on "
     )
     notice = page.get_by_role("alert").filter(has_text="Discovery on Serper has stopped")
@@ -328,6 +331,15 @@ async def test_a_monthly_cap_is_set_and_settings_and_searches_say_when_it_stops_
 
     await page.goto("/#/settings")
     assert await notice.inner_text() == settings_text  # word for word, the date too
+
+    # A cap fewer than a run's pages never resumes on its own
+    await cap.get_by_label("Requests a month").fill("4")
+    await cap.get_by_role("button", name="Save cap").click()
+    await expect(notice).to_contain_text(
+        "fewer than the 6 a run reads. A whole month of it is fewer too, so its Search Runs"
+        " wait until you raise or turn off its cap, or read fewer pages a run, in Settings."
+    )
+    await expect(notice).not_to_contain_text("resume on")
     await cap.get_by_label("Monthly Cap on Serper").uncheck()
     await cap.get_by_role("button", name="Save cap").click()
     await expect(cap).to_contain_text("This month: 1 requests used, with no Monthly Cap.")

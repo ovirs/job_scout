@@ -48,7 +48,18 @@ async def check(
         return Checked(f"This is not a {name} key: it holds spaces or characters no key has", False)
     try:
         async with httpx2.AsyncClient(timeout=_TIMEOUT, transport=transport) as http:
-            response = await _search(http, search_provider, api_key)
+            response = await http.send(_search(http, search_provider, api_key), stream=True)
+            # Answered from its headers on, so one that then breaks off counts too
+            try:
+                await response.aread()
+            except httpx2.RequestError as error:
+                return Checked(
+                    f"{name} could not check the key, try again later: its answer broke off"
+                    f" ({type(error).__name__})",
+                    True,
+                )
+            finally:
+                await response.aclose()
     except httpx2.RequestError as error:
         return Checked(
             f"{name} could not be reached to check the key: {type(error).__name__}", False
@@ -62,18 +73,20 @@ async def check(
     return Checked(f"{name} refused the key: {reason}", True)
 
 
-async def _search(
+def _search(
     http: httpx2.AsyncClient, search_provider: SearchProvider, api_key: str
-) -> httpx2.Response:
+) -> httpx2.Request:
     match search_provider:
         case "serper":
-            return await http.post(
+            return http.build_request(
+                "POST",
                 "https://google.serper.dev/search",
                 headers={"X-API-KEY": api_key},
                 json={"q": _QUERY},
             )
         case "brave":
-            return await http.get(
+            return http.build_request(
+                "GET",
                 "https://api.search.brave.com/res/v1/web/search",
                 headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
                 params={"q": _QUERY, "count": 1},

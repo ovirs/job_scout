@@ -3,10 +3,10 @@ for the settings on screen before they are saved: the saved ones with a draft la
 
 It replays the next `DAYS` UTC days, from each combination's own history, with the very rules
 that say what is due (see `due`): each frequency, the least frequent winning, each Fresh Run
-and Full Sweep, every run taken to succeed. Each run is counted at the requests past
-successful runs of the same host, Search Provider and kind made on average, a page read being
-one request and its retries more, but never more than the pages a run may read; with no such
-run yet, at those pages. Monthly Caps are left out: it says what the settings would use.
+and Full Sweep, every run taken to succeed. Each run is counted at the pages past successful
+runs of the same host, Search Provider and kind read on average, a request a page, but never
+more than the pages a run may read; with no such run yet, at those pages. Monthly Caps are
+left out: it says what the settings would use.
 """
 
 import uuid
@@ -47,7 +47,7 @@ async def estimate(
     today = (now or datetime.now(UTC)).astimezone(UTC).date()
     setup = await due.setup(session, owner_id=owner_id, draft=draft)
     history = await due.histories(session, owner_id=owner_id, today=today)
-    average = await _average_requests(session, owner_id)
+    average = await _average_pages(session, owner_id)
     runs = dict.fromkeys(SEARCH_PROVIDERS, 0)
     requests = dict.fromkeys(SEARCH_PROVIDERS, 0.0)
     combinations = due.scheduled(setup)
@@ -83,16 +83,18 @@ async def estimate(
     }
 
 
-async def _average_requests(
+async def _average_pages(
     session: AsyncSession, owner_id: uuid.UUID
 ) -> dict[tuple[str, SearchProvider, RunKind], float]:
-    """The requests the owner's successful Search Runs made on average, by host, Search
-    Provider and kind."""
+    """The pages the owner's successful Search Runs read on average, by host, Search Provider
+    and kind, of those that counted them."""
     rows = await session.execute(
-        select(
-            SearchRun.host, SearchRun.search_provider, SearchRun.kind, func.avg(SearchRun.requests)
+        select(SearchRun.host, SearchRun.search_provider, SearchRun.kind, func.avg(SearchRun.pages))
+        .where(
+            SearchRun.owner_id == owner_id,
+            SearchRun.status == "ok",
+            SearchRun.pages.is_not(None),
         )
-        .where(SearchRun.owner_id == owner_id, SearchRun.status == "ok")
         .group_by(SearchRun.host, SearchRun.search_provider, SearchRun.kind)
     )
     return {(host, provider, kind): float(mean) for host, provider, kind, mean in rows}

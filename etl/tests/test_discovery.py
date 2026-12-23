@@ -490,17 +490,19 @@ async def test_each_host_is_one_run_of_urls_and_serper_titles_only_in_ranking_or
             **a_run,
             "host": "job-boards.greenhouse.io",
             "requests": 1,
+            "pages": 1,
             "results": [
                 {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
                 {"url": greenhouse(2)["url"], "title": "Greenhouse job 2"},
             ],
         },
-        # An empty first page is asked for again
-        {**a_run, "host": "boards.greenhouse.io", "requests": 2, "results": []},
+        # An empty first page is asked for again: one page, read with two requests
+        {**a_run, "host": "boards.greenhouse.io", "requests": 2, "pages": 1, "results": []},
         {
             **a_run,
             "host": "jobs.lever.co",
             "requests": 1,
+            "pages": 1,
             "results": [
                 {"url": greenhouse(3)["url"], "title": "Greenhouse job 3"},
                 {"url": greenhouse(1)["url"], "title": "Greenhouse job 1"},
@@ -533,6 +535,7 @@ async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
         "kind": "full",
         "freshness": "none",
         "requests": 1,
+        "pages": 1,
         "results": [{"url": workday(2)["url"], "title": None}, {"url": both["url"], "title": None}],
     }
     assert await boards(user) == [WORKDAY_BOARD]

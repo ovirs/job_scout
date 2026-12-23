@@ -3526,7 +3526,7 @@
     "/api/etl/searches/due": {
       "post": {
         "summary": "Etl Searches",
-        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. Each comes with its kind and the most pages to\nread: a combination's first run is a Full Sweep, with no freshness filter; on Serper the\nlater ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own\nfrequency, which alone runs when both are due; a Fresh Run whose filter would not reach\nback to the last success is a Full Sweep instead. On Brave every run is a Full Sweep.\n\nOnly runs whose pages fit in what is left of their Search Provider's Monthly Cap are\nhanded out, each holding its pages, `max_requests`, until it is reported; the others wait\nfor the next month or a higher cap. A combination handed out to another `batch_id` and\nnot reported is left to it for 6 hours. Asked again under the same `batch_id`, as on a\nretry, what that batch was handed and has not reported is handed out afresh in its place.\nThe ETL runs them, reports each, and asks again until none is due.",
+        "description": "Endpoint 4: the Search Providers in use (those with a key, not off), with the key in\nfull, and the Search Runs that are due, in order: each active Search, on each search host\nof an ATS whose frequency is not off, through each Search Provider in use, once the least\nfrequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed\nsince its last success, counted in UTC days. One that never ran is due; one that failed is\nnot handed out again the same UTC day. Each comes with its kind and the most pages to\nread: a combination's first run is a Full Sweep, with no freshness filter; on Serper the\nlater ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own\nfrequency, which alone runs when both are due; a Fresh Run whose filter would not reach\nback to the last success is a Full Sweep instead. On Brave every run is a Full Sweep.\n\nOnly runs whose pages fit in what is left of their Search Provider's Monthly Cap are\nhanded out, each under a new `run_id` and holding its pages, `max_requests`, until a\nreport of that `run_id`; the others wait for the next month or a higher cap. A\ncombination handed out to another `batch_id` and not reported is left to it for 6 hours.\nAsked again under the same `batch_id`, as on a retry, a run that batch holds, not\nreported and still due, is handed out again under the same `run_id`. The ETL runs them,\nreports each under its `run_id`, and asks again until none is due.",
         "operationId": "etl_searches",
         "requestBody": {
           "content": {
@@ -5254,6 +5254,13 @@
       },
       "EtlSearchRun": {
         "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "examples": [
+              "0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"
+            ]
+          },
           "search_id": {
             "type": "integer",
             "title": "Search Id"
@@ -5295,6 +5302,7 @@
         },
         "type": "object",
         "required": [
+          "run_id",
           "search_id",
           "target_title",
           "location_word",
@@ -7178,6 +7186,11 @@
             "minimum": 0.0,
             "title": "Requests"
           },
+          "pages": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pages"
+          },
           "error": {
             "type": "string",
             "minLength": 1,
@@ -7195,6 +7208,7 @@
           "provider",
           "kind",
           "requests",
+          "pages",
           "error"
         ],
         "title": "SearchFailure",
@@ -7449,8 +7463,15 @@
             "title": "Run Pages"
           },
           "resumes_on": {
-            "type": "string",
-            "format": "date",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Resumes On"
           }
         },
@@ -7539,6 +7560,11 @@
             "minimum": 0.0,
             "title": "Requests"
           },
+          "pages": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pages"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/SearchResult"
@@ -7556,6 +7582,7 @@
           "provider",
           "kind",
           "requests",
+          "pages",
           "results"
         ],
         "title": "SearchResults",

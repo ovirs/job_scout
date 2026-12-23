@@ -749,6 +749,10 @@ export type EtlSearchProvider = {
  */
 export type EtlSearchRun = {
     /**
+     * Run Id
+     */
+    run_id: string;
+    /**
      * Search Id
      */
     search_id: number;
@@ -1724,6 +1728,10 @@ export type SearchFailure = {
      */
     requests: number;
     /**
+     * Pages
+     */
+    pages: number;
+    /**
      * Error
      */
     error: string;
@@ -1875,7 +1883,7 @@ export type SearchRequestsRead = {
     /**
      * Resumes On
      */
-    resumes_on: string;
+    resumes_on: string | null;
 };
 
 /**
@@ -1920,6 +1928,10 @@ export type SearchResults = {
      * Requests
      */
     requests: number;
+    /**
+     * Pages
+     */
+    pages: number;
     /**
      * Results
      */

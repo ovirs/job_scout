@@ -152,6 +152,7 @@ class Serper:
                     # answers it properly
                     organic = await self._page(q, page, tbs, answered)
                 results += _serper_results(organic)
+                answered.pages += 1
                 if len(organic) < self.PAGE_SIZE:
                     break  # the last page
         except SearchFailed as failure:
@@ -274,6 +275,7 @@ class Brave:
                 if more is not None and not isinstance(more, bool):
                     raise _unknown_shape("Brave")
                 results += [SearchResult(url=url, title=None) for url in urls if url is not None]
+                answered.pages += 1
                 if not found or more is False or (more is None and len(found) < self.PAGE_SIZE):
                     break  # the last page
         except SearchFailed as failure:

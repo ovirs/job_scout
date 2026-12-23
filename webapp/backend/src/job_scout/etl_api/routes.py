@@ -173,11 +173,12 @@ async def etl_searches(body: DueAsk, session: Session, owner: Owner) -> EtlSearc
     back to the last success is a Full Sweep instead. On Brave every run is a Full Sweep.
 
     Only runs whose pages fit in what is left of their Search Provider's Monthly Cap are
-    handed out, each holding its pages, `max_requests`, until it is reported; the others wait
-    for the next month or a higher cap. A combination handed out to another `batch_id` and
-    not reported is left to it for 6 hours. Asked again under the same `batch_id`, as on a
-    retry, what that batch was handed and has not reported is handed out afresh in its place.
-    The ETL runs them, reports each, and asks again until none is due."""
+    handed out, each under a new `run_id` and holding its pages, `max_requests`, until a
+    report of that `run_id`; the others wait for the next month or a higher cap. A
+    combination handed out to another `batch_id` and not reported is left to it for 6 hours.
+    Asked again under the same `batch_id`, as on a retry, a run that batch holds, not
+    reported and still due, is handed out again under the same `run_id`. The ETL runs them,
+    reports each under its `run_id`, and asks again until none is due."""
     handed = await caps.hand_out(session, owner_id=owner, batch_id=body.batch_id)
     await session.commit()
     return EtlSearches.of(handed)

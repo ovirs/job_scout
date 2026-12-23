@@ -7,10 +7,11 @@ A Search Run is one Search on one search host through one search provider: one q
 kind the webapp says (a Fresh Run, with its freshness filter, or a Full Sweep), reading at
 most the pages it says and making at most the requests it says, retries included: what the
 run holds of the provider's Monthly Cap. Its results are submitted in ranking order
-(Endpoint 5) under an id made here, with the number of requests the provider answered. A run
-whose query fails is reported failed (Endpoint 6) first, and what it found, if anything, is
-then submitted under the same id. It never stops the other runs. A run is never run twice in
-one Discovery run, so a report the webapp did not record cannot keep it asking for ever.
+(Endpoint 5) under the run id the webapp handed it out with, with the number of requests the
+provider answered and of pages read. A run whose query fails is reported failed (Endpoint 6)
+first, and what it found, if anything, is then submitted under the same id. It never stops
+the other runs. A run is never run twice in one Discovery run, so a report the webapp did not
+record cannot keep it asking for ever.
 
 Each Discovery run asks under an id of its own, the same on each of its asks, so that the
 webapp hands out to it, and holds for it, what no other Discovery run going on at the same
@@ -118,13 +119,14 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> b
         if url and url not in found:
             found[url] = SearchResult(url=url, title=result.title)
     run = SearchRun(
-        run_id=str(uuid.uuid4()),
+        run_id=due.run_id,
         search_id=due.search_id,
         host=due.host,
         provider=provider.name,
         kind=due.kind,
         freshness=due.freshness,
         requests=answered.count,
+        pages=answered.pages,
     )
     if error is not None:
         log.warning("Search %d failed on %s: %s", due.search_id, due.host, error)

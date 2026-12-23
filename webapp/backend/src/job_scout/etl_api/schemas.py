@@ -2,8 +2,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
 
+from job_scout.discovery import caps, runs
 from job_scout.discovery import domain as discovery
-from job_scout.discovery import due, runs
 from job_scout.discovery.models import RunKind
 from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
@@ -153,6 +153,9 @@ class EtlSearchRun(BaseModel):
     """A Search Run that is due: one Search, on one search host, through one Search
     Provider."""
 
+    # Made by the webapp as it hands the run out: the ETL reports the run under it, on every
+    # retry, and only that report lets go of what the run holds of the Monthly Cap
+    run_id: str = Field(examples=["0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"])
     search_id: int
     target_title: str
     location_word: str
@@ -168,8 +171,10 @@ class EtlSearchRun(BaseModel):
     max_requests: int
 
     @classmethod
-    def of(cls, run: due.DueRun) -> "EtlSearchRun":
+    def of(cls, handed: caps.HandedOut) -> "EtlSearchRun":
+        run = handed.run
         return cls(
+            run_id=handed.run_id,
             search_id=run.search.id,
             target_title=run.search.target_title,
             location_word=run.search.location_word,
@@ -178,7 +183,7 @@ class EtlSearchRun(BaseModel):
             kind=run.kind,
             freshness=run.freshness,
             max_pages=run.max_pages,
-            max_requests=run.max_pages,
+            max_requests=handed.max_requests,
         )
 
 
@@ -198,7 +203,8 @@ class DueAsk(BaseModel):
     """Discovery's ask for what is due."""
 
     # Made by the ETL, one per Discovery run and the same on every ask of it, retries
-    # included: an ask under it again hands out afresh what it was handed and did not report
+    # included: an ask under it again hands out what it holds and did not report under the
+    # same run ids
     batch_id: _Identifier = Field(examples=["5b2e7c1a-9d40-4f8e-a6c3-1e7f0b9d2a54"])
 
 
@@ -211,15 +217,15 @@ class EtlSearches(BaseModel):
     search_runs: list[EtlSearchRun]  # by Search, then Search Provider, then host
 
     @classmethod
-    def of(cls, plan: due.Due) -> "EtlSearches":
+    def of(cls, plan: caps.Handout) -> "EtlSearches":
         return cls(
             search_providers=[EtlSearchProvider.of(key) for key in plan.keys],
             search_runs=[EtlSearchRun.of(run) for run in plan.runs],
         )
 
 
-# Names one Search Run: made by the ETL, and the same on every retry of its report, so that a
-# run reported twice counts once
+# Names one Search Run: the one it was handed out under, and the same on every retry of its
+# report, so that a run reported twice counts once
 RunId = Annotated[_Identifier, Field(examples=["0d9c1f5e-3b7a-4c52-8f0e-6a2b9d4c7e11"])]
 
 
@@ -233,6 +239,7 @@ class SearchRunReport(BaseModel):
     kind: RunKind  # a Fresh Run, or a Full Sweep
     freshness: Freshness = "none"  # the filter it ran with: none for a Full Sweep
     requests: Annotated[int, Field(ge=0)]  # those the provider answered, retries included
+    pages: Annotated[int, Field(ge=0)]  # of results it read, before it failed for a failure
 
     @model_validator(mode="after")
     def _a_kind_it_runs(self) -> Self:
@@ -251,6 +258,7 @@ class SearchRunReport(BaseModel):
             kind=self.kind,
             freshness=self.freshness,
             requests=self.requests,
+            pages=self.pages,
         )
 
 

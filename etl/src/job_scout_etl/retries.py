@@ -14,11 +14,13 @@ RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 class Answered:
     """How many requests the other side answered, whatever it answered: each attempt counts.
-    With a `limit`, no attempt is made once that many were answered."""
+    With a `limit`, no attempt is made once that many were answered. A caller that reads pages
+    of results counts in `pages` those it read, whatever their requests were."""
 
     def __init__(self, limit: int | None = None) -> None:
         self.count = 0
         self.limit = limit
+        self.pages = 0
 
     @property
     def used_up(self) -> bool:

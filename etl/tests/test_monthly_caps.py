@@ -75,10 +75,11 @@ def a_month_passes(settings: Settings) -> None:
 
 
 def recorded(settings: Settings) -> list[tuple[Any, ...]]:
-    """Each Search Run recorded: its run id, provider, host, requests and status."""
+    """Each Search Run recorded: its run id, provider, host, requests, status and pages."""
     with psycopg.connect(settings.database_url) as conn:
         return conn.execute(
-            "SELECT run_id, search_provider, host, requests, status FROM search_runs ORDER BY id"
+            "SELECT run_id, search_provider, host, requests, status, pages FROM search_runs"
+            " ORDER BY id"
         ).fetchall()
 
 
@@ -129,7 +130,8 @@ async def test_two_discovery_runs_at_once_share_no_cap_and_a_run_is_charged_once
     )
     assert first.failed + second.failed == 1
     serper_runs = [run for run in recorded(webapp_settings) if run[1] == "serper"]
-    assert [(run[3], run[4]) for run in serper_runs] == [(1 + ATTEMPTS, "failed")]
+    # Its requests, and the one page it read
+    assert [(run[3], run[4], run[5]) for run in serper_runs] == [(1 + ATTEMPTS, "failed", 1)]
     after = (await usage(user))["serper"]
     assert after["requests"] - before == 1 + ATTEMPTS
     assert (after["held"], after["left"]) == (0, 2)
@@ -173,6 +175,6 @@ async def test_a_run_makes_no_more_requests_than_it_holds_retries_included(
 
     # It stopped at its pages' worth of requests, however many attempts a page may take
     assert len(serper.asked) == pages
-    ((_, _, _, requests, status),) = recorded(webapp_settings)
+    ((_, _, _, requests, status, _),) = recorded(webapp_settings)
     assert (requests, status) == (pages, "failed")
     assert (await usage(user))["serper"]["held"] == 0

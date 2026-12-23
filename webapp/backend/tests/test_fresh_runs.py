@@ -509,7 +509,9 @@ async def test_a_filter_and_a_frequency_saved_at_once_cannot_together_miss_days(
         ]
         for _ in range(500):
             waiting = held.execute(
+                # In this test's database alone: tests in others run at the same time
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
             ).fetchone()
             if waiting == (2,):
                 break

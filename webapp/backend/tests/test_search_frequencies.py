@@ -162,6 +162,8 @@ async def test_the_etl_is_handed_each_due_run_with_what_it_runs_in_order(
     assert response.status_code == 200
     handed = response.json()
     assert [each["provider"] for each in handed["search_providers"]] == ["serper", "brave"]
+    run_ids = [run.pop("run_id") for run in handed["search_runs"]]
+    assert len(set(run_ids)) == len(run_ids)  # each to report its run by
     assert handed["search_runs"][0] == {
         "search_id": first,
         "target_title": STAFF,

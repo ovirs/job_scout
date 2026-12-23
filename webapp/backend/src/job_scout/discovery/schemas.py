@@ -118,7 +118,9 @@ class SearchRequestsRead(BaseModel):
     # pages. Its runs wait, until the next month or a higher cap
     stopped: bool
     run_pages: int  # what one run takes of what is left: the most pages it reads
-    resumes_on: date  # when the next month begins, and with it a whole cap
+    # When the next month begins, and with it a whole cap; None when even a whole cap is less
+    # than a run's pages, so that only a higher cap, or fewer pages a run, resume it
+    resumes_on: date | None
 
     @classmethod
     def of(cls, usage: Usage) -> "SearchRequestsRead":

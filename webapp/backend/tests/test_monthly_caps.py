@@ -6,8 +6,8 @@ however often it is reported; and a Search Provider the cap stops says so, and w
 resumes, while the other goes on."""
 
 import asyncio
-from collections.abc import Coroutine
-from datetime import UTC, date, datetime
+from collections.abc import AsyncIterator, Coroutine
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -21,6 +21,7 @@ from test_search_frequencies import OLD_GREENHOUSE, a_title, set_ats
 from test_searches import GREENHOUSE, ask_due, due, save_key, search_run
 
 from job_scout.config import Settings
+from job_scout.discovery import caps
 from job_scout.owners import LOCAL_USER_ID
 
 LEVER = "jobs.lever.co"
@@ -69,14 +70,20 @@ def a_month_passes(settings: Settings) -> None:
         )
 
 
-def hours_pass(settings: Settings, hours: int) -> None:
-    """Every Search Run handed out so far was handed out that many hours earlier."""
-    run_sql(
-        settings,
-        "UPDATE search_run_leases SET handed_out_at = handed_out_at"
-        " - make_interval(hours => %(hours)s) WHERE owner_id = %(owner)s",
-        hours=hours,
-    )
+class Clock:
+    """The time handing out and the Monthly Caps go by: noon on the 15th of this month, so
+    that hours passing never take it into another month."""
+
+    def __init__(self) -> None:
+        today = datetime.now(UTC)
+        self.now = datetime(today.year, today.month, 15, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(caps, "_now", lambda: clock.now)
+    return clock
 
 
 async def greenhouse_through_both(client: httpx.AsyncClient) -> int:
@@ -110,7 +117,9 @@ async def at_once(
         started = [asyncio.create_task(ask) for ask in asks]
         for _ in range(500):
             waiting = held.execute(
+                # In this test's database alone: tests in others run at the same time
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
             ).fetchone()
             if waiting == (len(asks),):
                 break
@@ -180,6 +189,29 @@ async def test_this_months_requests_count_every_run_reported_failures_included_a
     assert serper["stopped"] is False
 
 
+class BreaksOff(httpx2.AsyncByteStream):
+    """An answer that breaks off once its headers came."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise httpx2.ReadError("the connection broke off")
+        yield b""  # pragma: no cover
+
+
+async def test_a_key_check_whose_answer_broke_off_counts_but_saves_no_key(
+    client: httpx.AsyncClient, fake_search_providers: FakeSearchProviders
+) -> None:
+    fake_search_providers.answer(httpx2.Response(200, stream=BreaksOff()))
+    refused = await client.put(
+        "/api/settings/search-providers/serper/key", json={"api_key": "a-key"}
+    )
+
+    assert refused.status_code == 422
+    assert "broke off" in refused.text
+    assert (await usage(client))["serper"]["requests"] == 1
+    listed = (await client.get("/api/settings/search-providers")).json()
+    assert listed[0]["key"] is None
+
+
 async def test_a_key_check_the_search_provider_never_answered_does_not_count(
     client: httpx.AsyncClient, fake_search_providers: FakeSearchProviders
 ) -> None:
@@ -214,7 +246,7 @@ async def test_two_asks_at_once_never_share_the_last_of_a_cap_and_the_other_prov
     # It read a page, then got three 500s on the next: reported failed, then what it found,
     # under one run id, each report sent twice
     (run,) = serper_runs
-    reported = search_run(search_id, host=run["host"], requests=4)
+    reported = search_run(search_id, run_id=run["run_id"], host=run["host"], requests=4, pages=1)
     failure = {**reported, "error": "Serper answered 500"}
     results = {**reported, "results": [result("https://job-boards.greenhouse.io/acme")]}
     for _ in range(2):
@@ -240,10 +272,14 @@ async def test_two_asks_at_once_never_share_the_last_of_a_cap_and_the_other_prov
     # that waited is handed out
     retried = [each for each in await due(client, "next-month") if each["provider"] == "serper"]
     assert [each["host"] for each in retried] == [run["host"]]
+    assert retried[0]["run_id"] != run["run_id"]
     await report(
         client,
         "results",
-        {**search_run(search_id, host=run["host"], requests=1), "results": []},
+        {
+            **search_run(search_id, run_id=retried[0]["run_id"], host=run["host"]),
+            "results": [],
+        },
     )
     other = GREENHOUSE if run["host"] == OLD_GREENHOUSE else OLD_GREENHOUSE
     assert ("serper", other) in runs_of(await due(client, "next-month-again"))
@@ -251,7 +287,7 @@ async def test_two_asks_at_once_never_share_the_last_of_a_cap_and_the_other_prov
     assert resumed["requests"] == 1  # this month's: the retried run
 
 
-async def test_asked_again_under_the_same_batch_hands_out_afresh_what_it_was_handed(
+async def test_asked_again_under_the_same_batch_hands_out_what_it_holds_under_the_same_run_id(
     client: httpx.AsyncClient,
 ) -> None:
     await lever_on_serper(client)
@@ -260,7 +296,8 @@ async def test_asked_again_under_the_same_batch_hands_out_afresh_what_it_was_han
     first = await due(client, "batch")
     again = await due(client, "batch")  # as on a retry whose answer was lost
 
-    assert runs_of(first) == runs_of(again) == [("serper", LEVER)]
+    assert first == again
+    assert runs_of(first) == [("serper", LEVER)]
     assert (await usage(client))["serper"]["held"] == 6
 
 
@@ -268,53 +305,74 @@ async def test_a_run_another_batch_holds_is_left_to_it_until_reported(
     client: httpx.AsyncClient,
 ) -> None:
     search_id = await lever_on_serper(client)
-    assert runs_of(await due(client, "one")) == [("serper", LEVER)]
+    (run,) = await due(client, "one")
 
     assert await due(client, "two") == []
 
-    await report(client, "results", {**search_run(search_id, host=LEVER), "results": []})
+    reported = search_run(search_id, run_id=run["run_id"], host=LEVER)
+    await report(client, "results", {**reported, "results": []})
     serper = (await usage(client))["serper"]
     assert serper["held"] == 0
 
 
-async def test_a_run_never_reported_is_handed_out_again_after_6_hours_still_holding_its_pages(
-    client: httpx.AsyncClient, settings: Settings
+async def test_a_report_under_a_run_id_never_handed_out_lets_go_of_nothing(
+    client: httpx.AsyncClient,
 ) -> None:
     search_id = await lever_on_serper(client)
-    await due(client, "lost")
-    hours_pass(settings, 5)
+    await due(client, "one")
+
+    await report(client, "results", {**search_run(search_id, host=LEVER), "results": []})
+
+    assert (await usage(client))["serper"]["held"] == 6
+
+
+async def test_a_run_never_reported_is_handed_out_again_after_6_hours_still_holding_its_pages(
+    client: httpx.AsyncClient, clock: Clock
+) -> None:
+    search_id = await lever_on_serper(client)
+    await leave(client, "serper", 12)
+    (lost,) = await due(client, "lost")
+    clock.now += timedelta(hours=5)
     assert await due(client, "later") == []
 
-    hours_pass(settings, 2)
+    clock.now += timedelta(hours=2)
 
-    assert runs_of(await due(client, "later")) == [("serper", LEVER)]
+    (later,) = await due(client, "later")
+    assert later["run_id"] != lost["run_id"]
     # Both hold their pages: the lost one's requests may have been spent
-    assert (await usage(client))["serper"]["held"] == 12
-
-    # A report, however late, frees what its run did not use
-    await report(client, "results", {**search_run(search_id, host=LEVER), "results": []})
     serper = (await usage(client))["serper"]
-    assert (serper["held"], serper["requests"]) == (6, 2)  # its run, and the key check
+    assert (serper["held"], serper["left"]) == (12, 0)
+
+    # The later run's report lets go of what it held alone, and asking again under its batch
+    # hands out nothing more
+    reported = search_run(search_id, run_id=later["run_id"], host=LEVER, requests=1)
+    await report(client, "results", {**reported, "results": []})
+    assert await due(client, "later") == []
+    serper = (await usage(client))["serper"]
+    assert (serper["held"], serper["left"]) == (6, 5)
+
+    # The lost run's report, however late, lets go of what it held, counting what it used
+    reported = search_run(search_id, run_id=lost["run_id"], host=LEVER, requests=6)
+    await report(client, "results", {**reported, "results": []})
+    serper = (await usage(client))["serper"]
+    assert (serper["held"], serper["left"]) == (0, 5)
 
 
 async def test_a_run_counts_in_the_month_it_was_handed_out_however_late_it_is_reported(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
     search_id = await lever_on_serper(client)
-    await due(client, "december")
+    (run,) = await due(client, "december")
     a_month_passes(settings)  # the key check and the hand-out, a month ago
 
-    await report(
-        client, "results", {**search_run(search_id, host=LEVER, requests=5), "results": []}
-    )
+    reported = search_run(search_id, run_id=run["run_id"], host=LEVER, requests=5)
+    await report(client, "results", {**reported, "results": []})
 
     serper = (await usage(client))["serper"]
     assert (serper["requests"], serper["held"]) == (0, 0)
 
 
-async def test_a_lower_page_count_fits_what_is_left_and_a_cap_turned_off_holds_nothing_back(
-    client: httpx.AsyncClient,
-) -> None:
+async def test_a_lower_page_count_fits_what_is_left(client: httpx.AsyncClient) -> None:
     await lever_on_serper(client)
     await leave(client, "serper", 3)
     assert await due(client) == []
@@ -326,11 +384,29 @@ async def test_a_lower_page_count_fits_what_is_left_and_a_cap_turned_off_holds_n
     (run,) = await due(client)
     assert (run["max_pages"], run["max_requests"]) == (3, 3)
 
+
+async def test_a_cap_turned_off_holds_nothing_back(client: httpx.AsyncClient) -> None:
+    await lever_on_serper(client)
     await set_cap(client, "serper", 1)
     assert await due(client) == []
+
     await set_cap(client, "serper", None)
+
     assert runs_of(await due(client)) == [("serper", LEVER)]
-    assert (await usage(client))["serper"]["stopped"] is False
+    serper = (await usage(client))["serper"]
+    assert (serper["stopped"], serper["left"], serper["held"]) == (False, None, 6)
+
+
+async def test_a_cap_fewer_than_a_runs_pages_says_it_never_resumes_on_its_own(
+    client: httpx.AsyncClient,
+) -> None:
+    await lever_on_serper(client)
+    await set_cap(client, "serper", 5)
+
+    serper = (await usage(client))["serper"]
+
+    assert (serper["stopped"], serper["resumes_on"]) == (True, None)
+    assert await due(client) == []
 
 
 async def test_a_search_provider_not_in_use_is_never_shown_stopped(
@@ -391,17 +467,19 @@ async def test_past_runs_of_the_same_host_provider_and_kind_set_what_each_run_is
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
     search_id = await lever_on_serper(client)
-    await report(
-        client, "results", {**search_run(search_id, host=LEVER, requests=4), "results": []}
-    )
-    for requests in (1, 2):  # Fresh Runs: 1.5 on average
+    # A page each, whatever its retries cost
+    full = search_run(search_id, host=LEVER, requests=5, pages=4)
+    await report(client, "results", {**full, "results": []})
+    for pages in (1, 2):  # Fresh Runs: 1.5 on average
         fresh = search_run(search_id, host=LEVER, kind="fresh", freshness="past_week")
-        await report(client, "results", {**fresh, "requests": requests, "results": []})
+        await report(
+            client, "results", {**fresh, "requests": pages + 2, "pages": pages, "results": []}
+        )
     # A failed one says nothing of how many pages a run reads
     await report(
         client,
         "failures",
-        {**search_run(search_id, host=LEVER, kind="fresh", requests=6), "error": "500"},
+        {**search_run(search_id, host=LEVER, kind="fresh", requests=6, pages=6), "error": "500"},
     )
     run_sql(settings, "UPDATE search_runs SET ran_at = ran_at - interval '1 day'")
 

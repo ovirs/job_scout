@@ -608,7 +608,8 @@ function SearchProviderItem({ searchProvider }: { searchProvider: SearchProvider
   }
   const { draft, setProviderFrequency, setPages } = useDiscoveryDraft()
   const provider = searchProvider.search_provider
-  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSuccess: keyChanged })
+  // A refused key's check counts toward this month's requests too
+  const save = useMutation({ ...saveSearchProviderKeyMutation(), onSettled: keyChanged })
   const remove = useMutation({ ...removeSearchProviderKeyMutation(), onSuccess: keyChanged })
   const often = useMutation({
     ...saveSearchProviderFrequencyMutation(),

@@ -29,6 +29,7 @@ A_SEARCH_RUN = {
     "provider": "serper",
     "kind": "full",
     "requests": 1,
+    "pages": 1,
 }
 
 ETL_CALLS = [

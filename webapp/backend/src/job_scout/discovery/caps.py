@@ -3,35 +3,43 @@ and handing out to the ETL only the Search Runs that fit in what is left.
 
 A Search Provider's requests this month are those its Search Runs reported, failures and
 retries included, and those its key checks made, which the Search Provider answered whether it
-took the key or not. Each Search Run handed out holds its pages of the cap, the most requests
-it may make (the ETL stops it there), until it is reported: then its own requests count
-instead, so what a run that ended early did not use is free again at once. A run is charged
-once, by the first report of its id, however often the ETL sends its reports.
+took the key or not. Each Search Run is handed out under a run id the webapp makes, and holds
+its pages of the cap, the most requests it may make (the ETL stops it there), until a report
+of that run id: then its own requests count instead, so what a run that ended early did not
+use is free again at once. A run is charged once, by the first report of its id, however often
+the ETL sends its reports, and only its own report lets go of what it held.
 
 A run handed out and never reported, as when the ETL stopped before it could report, goes on
 holding its pages for the month: its requests may have been spent, and the cap is a promise.
-After `LEASE_TIME` its combination may be handed out again, and a report that comes later,
-however late, still frees what the run did not use. Each run counts in the month it was
-handed out, so one that ends after midnight never spills over into the next month's cap.
+After `LEASE_TIME` its combination may be handed out again, under a new run id, and a report
+of the first that comes later, however late, still frees what that run did not use. Each run
+counts in the month it was handed out, so one that ends after midnight never spills over into
+the next month's cap.
 
 When what is left of the month is less than a run's pages, Discovery on that Search Provider
 stops: its runs wait, never dropped, until the next month or a higher cap, while the other
-Search Provider goes on. A key's check, which the user starts, is never held back by the cap,
-though it counts toward it.
+Search Provider goes on. A cap less than a run's pages stops it until the cap is raised or
+turned off, or a run reads fewer pages. A key's check, which the user starts, is never held
+back by the cap, though it counts toward it.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.discovery import due, runs
 from job_scout.discovery.models import SearchRun, SearchRunLease
 from job_scout.search_providers import domain as search_providers
 from job_scout.search_providers import options
-from job_scout.search_providers.models import SEARCH_PROVIDERS, SearchKeyCheck, SearchProvider
+from job_scout.search_providers.models import (
+    SEARCH_PROVIDERS,
+    SearchKeyCheck,
+    SearchProvider,
+    SearchProviderKey,
+)
 
 # How long a Search Run handed out stays the ETL's to report before its combination may be
 # handed out again: longer than any Discovery run takes
@@ -65,9 +73,33 @@ class Usage:
         return self.in_use and left is not None and left < self.run_pages
 
     @property
-    def resumes_on(self) -> date:
-        """When the next month, and its cap, begin."""
+    def resumes_on(self) -> date | None:
+        """When the next month, and its cap, begin; None when even a whole month's cap is less
+        than a run's pages, so that only a higher cap, or fewer pages a run, resume it."""
+        if self.monthly_cap is not None and self.monthly_cap < self.run_pages:
+            return None
         return _next_month(self.month)
+
+
+@dataclass(frozen=True)
+class HandedOut:
+    """A Search Run handed out to the ETL, under the run id it is to report it by."""
+
+    run: due.DueRun
+    run_id: str
+    max_requests: int  # what it holds of the cap: the most it may make, retries included
+
+
+@dataclass(frozen=True)
+class Handout:
+    """What Discovery is to run now, and the keys of the Search Providers in use."""
+
+    keys: list[SearchProviderKey]  # in the order Discovery uses them
+    runs: list[HandedOut]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def month_of(now: datetime) -> date:
@@ -88,7 +120,7 @@ async def usage(
 ) -> dict[SearchProvider, Usage]:
     """What each Search Provider used of its Monthly Cap this month, in the order Discovery
     uses them."""
-    month = month_of(now or datetime.now(UTC))
+    month = month_of(now or _now())
     start, end = _start(month), _start(_next_month(month))
     counted_at = func.coalesce(SearchRunLease.handed_out_at, SearchRun.ran_at)
     reported = await session.execute(
@@ -117,7 +149,7 @@ async def usage(
         select(SearchRunLease.search_provider, func.sum(SearchRunLease.max_requests))
         .where(
             SearchRunLease.owner_id == owner_id,
-            SearchRunLease.run_id.is_(None),
+            _not_reported(),
             SearchRunLease.handed_out_at >= start,
             SearchRunLease.handed_out_at < end,
         )
@@ -144,59 +176,69 @@ async def usage(
     }
 
 
+def _not_reported() -> ColumnElement[bool]:
+    """Whether a lease's run is still to be reported: it holds its pages until then."""
+    return ~exists().where(
+        SearchRun.owner_id == SearchRunLease.owner_id, SearchRun.run_id == SearchRunLease.run_id
+    )
+
+
 async def hand_out(
     session: AsyncSession, *, owner_id: uuid.UUID, batch_id: str, now: datetime | None = None
-) -> due.Due:
+) -> Handout:
     """The Search Runs due that fit in what is left of each Search Provider's Monthly Cap, in
-    order, each held as handed out to the ETL's Discovery run `batch_id`; the caller commits.
-    Asked again under the same batch, what it was handed and has not reported is handed out
-    afresh in its place, so a retry hands out nothing twice. A combination another Discovery
-    run holds is left to it until reported, or for `LEASE_TIME`. Runs whose pages do not fit
-    wait, while those of the other Search Provider go on. Asks are handed out one at a time,
-    and reports recorded, under Discovery's lock, so two asks never share the last of a
-    cap."""
-    now = now or datetime.now(UTC)
+    order, each held, under a new run id, as handed out to the ETL's Discovery run `batch_id`;
+    the caller commits. Asked again under the same batch, a run it holds and has not reported
+    is handed out again under the same run id, holding nothing more, so a retry hands out
+    nothing twice. A combination another Discovery run holds is left to it until reported, or
+    for `LEASE_TIME`. Runs whose pages do not fit wait, while those of the other Search
+    Provider go on. Asks are handed out one at a time, and reports recorded, under
+    Discovery's lock, so two asks never share the last of a cap."""
+    now = now or _now()
     await runs.lock(session, owner_id)
-    await session.execute(
-        delete(SearchRunLease).where(
-            SearchRunLease.owner_id == owner_id,
-            SearchRunLease.batch_id == batch_id,
-            SearchRunLease.run_id.is_(None),
-        )
-    )
     found = await due.due(session, owner_id=owner_id, now=now)
-    taken = await session.execute(
-        select(SearchRunLease.search_id, SearchRunLease.host, SearchRunLease.search_provider).where(
-            SearchRunLease.owner_id == owner_id,
-            SearchRunLease.run_id.is_(None),
-            SearchRunLease.handed_out_at > now - LEASE_TIME,
-        )
-    )
-    held_elsewhere = {(search_id, host, provider) for search_id, host, provider in taken}
+    held_by_batch: dict[tuple[int, str, str], SearchRunLease] = {}
+    held_elsewhere: set[tuple[int, str, str]] = set()
+    for lease in await session.scalars(
+        select(SearchRunLease)
+        .where(SearchRunLease.owner_id == owner_id, _not_reported())
+        .order_by(SearchRunLease.handed_out_at, SearchRunLease.id)
+    ):
+        combination = (lease.search_id, lease.host, lease.search_provider)
+        if lease.batch_id == batch_id:
+            held_by_batch[combination] = lease
+        elif lease.handed_out_at > now - LEASE_TIME:
+            held_elsewhere.add(combination)
     left = {
         name: each.left for name, each in (await usage(session, owner_id=owner_id, now=now)).items()
     }
     handed = []
     for run in found.runs:
-        if (run.search.id, run.host, run.search_provider) in held_elsewhere:
+        combination = (run.search.id, run.host, run.search_provider)
+        held = held_by_batch.get(combination)
+        if held is not None:  # asked again: what it holds already
+            pages = min(run.max_pages, held.max_requests)
+            handed.append(HandedOut(replace(run, max_pages=pages), held.run_id, held.max_requests))
+            continue
+        if combination in held_elsewhere:
             continue
         room = left[run.search_provider]
         if room is not None:
             if run.max_pages > room:
                 continue  # waits for the next month, or a higher cap
             left[run.search_provider] = room - run.max_pages
-        session.add(
-            SearchRunLease(
-                owner_id=owner_id,
-                batch_id=batch_id,
-                search_id=run.search.id,
-                host=run.host,
-                search_provider=run.search_provider,
-                kind=run.kind,
-                max_requests=run.max_pages,
-                handed_out_at=now,
-            )
+        lease = SearchRunLease(
+            owner_id=owner_id,
+            batch_id=batch_id,
+            run_id=str(uuid.uuid4()),
+            search_id=run.search.id,
+            host=run.host,
+            search_provider=run.search_provider,
+            kind=run.kind,
+            max_requests=run.max_pages,
+            handed_out_at=now,
         )
-        handed.append(run)
+        session.add(lease)
+        handed.append(HandedOut(run, lease.run_id, lease.max_requests))
     await session.flush()
-    return due.Due(keys=found.keys, runs=handed)
+    return Handout(keys=found.keys, runs=handed)

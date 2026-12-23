@@ -1,14 +1,13 @@
 """Search Runs: the record of each Search's runs, one per search host and Search Provider, and
 what follows from it: how each Search last ran, and when each ATS's First Run ends.
 
-The ETL retries a report whose answer it did not get. Each names its run by an id the ETL
-made, the same on every retry, so a run reported twice is recorded once. A failed run that
-had found something reports twice too, its failure and then its results, and is one run, which
-failed: it never passes for a success in between.
+The ETL retries a report whose answer it did not get. Each names its run by the id the webapp
+gave it as it handed the run out, the same on every retry, so a run reported twice is recorded
+once. A failed run that had found something reports twice too, its failure and then its
+results, and is one run, which failed: it never passes for a success in between.
 
-A run reported for the first time settles the oldest lease still open on its Search, host and
-Search Provider (see `caps`): from then on its own requests count toward the Monthly Cap, in
-the lease's month, instead of what the lease held.
+A run recorded under the id it was handed out with lets go of what it held of the Monthly Cap
+(see `caps`): from then on its own requests count instead, in the month it was handed out.
 """
 
 import uuid
@@ -21,7 +20,7 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry import domain as ats_registry
-from job_scout.discovery.models import FirstRun, RunKind, SearchRun, SearchRunLease
+from job_scout.discovery.models import FirstRun, RunKind, SearchRun
 from job_scout.search_providers import domain as search_providers
 from job_scout.search_providers.models import Freshness, SearchProvider
 from job_scout.searches import domain as searches
@@ -39,6 +38,7 @@ class Reported:
     kind: RunKind
     freshness: Freshness  # none for a Full Sweep
     requests: int  # those the Search Provider answered, retries included
+    pages: int  # of results it read
 
 
 async def recorded(session: AsyncSession, *, owner_id: uuid.UUID, run_id: str) -> SearchRun | None:
@@ -57,9 +57,8 @@ async def record(
     error: str | None = None,
 ) -> SearchRun:
     """Record a run not reported before, of a removed Search too, since a run may end after
-    the rules dropped it, settling the oldest lease open on its combination; the caller holds
-    Discovery's lock, and commits. Raises `searches.NoSuchSearch`, and
-    `ats_registry.UnknownSearchHost`."""
+    the rules dropped it; the caller holds Discovery's lock, and commits. Raises
+    `searches.NoSuchSearch`, and `ats_registry.UnknownSearchHost`."""
     await searches.require(session, owner_id=owner_id, search_id=reported.search_id)
     ats_registry.on_search_host(reported.host)
     run = SearchRun(
@@ -72,24 +71,11 @@ async def record(
         freshness=reported.freshness,
         ran_at=datetime.now(UTC),
         requests=reported.requests,
+        pages=reported.pages,
         status=status,
         error=error,
     )
     session.add(run)
-    lease = await session.scalar(
-        select(SearchRunLease)
-        .where(
-            SearchRunLease.owner_id == owner_id,
-            SearchRunLease.search_id == reported.search_id,
-            SearchRunLease.host == reported.host,
-            SearchRunLease.search_provider == reported.search_provider,
-            SearchRunLease.run_id.is_(None),
-        )
-        .order_by(SearchRunLease.handed_out_at, SearchRunLease.id)
-        .limit(1)
-    )
-    if lease is not None:
-        lease.run_id = reported.run_id
     await session.flush()
     return run
 

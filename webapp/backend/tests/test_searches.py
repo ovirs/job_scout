@@ -60,6 +60,7 @@ def search_run(search_id: int, **changed: Any) -> dict[str, Any]:
         "provider": "serper",
         "kind": "full",
         "requests": 1,
+        "pages": 1,
         **changed,
     }
 
