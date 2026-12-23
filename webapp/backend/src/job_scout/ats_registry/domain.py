@@ -11,7 +11,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -71,6 +71,11 @@ def parse(url: str) -> Board | RegionalBoard | None:
             if match is None:
                 continue
             groups = match.groupdict()
+            if groups.get("board") is not None:
+                # As the ATS names the board, so one board has one `ats_board` however its
+                # URL wrote it: `solo%20funds` is `solo funds`. Whatever builds a URL from
+                # it encodes it again
+                groups["board"] = unquote(groups["board"])
             board = shape.board.format(**groups)
             return Board(
                 ats=ats,
