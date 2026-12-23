@@ -4,15 +4,13 @@ Seam 2 tests run them against the real webapp with every outside service faked.
 Each takes the ETL's settings and, in tests, the HTTP transport every request goes through.
 """
 
-from collections.abc import Callable
-
 import httpx2
 
 from job_scout_etl import board_pulls, search_providers
 from job_scout_etl import discovery as discovery_run
 from job_scout_etl.adapters import ADAPTERS
 from job_scout_etl.ashby import Ashby
-from job_scout_etl.board_pulls import BoardAdapter, BoardPulls
+from job_scout_etl.board_pulls import BoardPulls, MakeAdapter
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.discovery import Discovered
 from job_scout_etl.greenhouse import Greenhouse
@@ -75,7 +73,7 @@ async def pull_ashby(
 
 async def _pull_boards(
     settings: EtlSettings,
-    make_adapter: Callable[..., BoardAdapter],
+    make_adapter: MakeAdapter,
     *,
     transport: httpx2.AsyncBaseTransport | None,
 ) -> BoardPulls:

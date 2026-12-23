@@ -82,6 +82,18 @@ def salary(
     }
 
 
+def equity(minimum: float, maximum: float) -> dict[str, Any]:
+    """A share of the company, as a percentage, with no summary of its own."""
+    return salary(
+        None,
+        minimum=minimum,
+        maximum=maximum,
+        currency=None,
+        interval="NONE",
+        kind="EquityPercentage",
+    )
+
+
 def tier(
     summary: str | None, *components: dict[str, Any], title: str | None = None
 ) -> dict[str, Any]:
@@ -437,6 +449,15 @@ async def test_a_job_without_a_title_is_left_out_and_closes_nothing(
             pay(None, tier(None, salary(None, minimum=2500.5, maximum=2500.5, interval="2 WEEK"))),
             "Compensation\n\nSalary: USD 2,500.5 per 2 weeks",
         ),
+        (
+            # A small share of equity keeps every decimal Ashby gave: never rounded to 0%
+            pay(None, tier(None, equity(0.001, 0.004)), tier(None, equity(0.0025, 0.0125))),
+            "Compensation\n\n- Equity: 0.001 – 0.004%\n- Equity: 0.0025 – 0.0125%",
+        ),
+        (
+            pay(None, tier(None, salary(None, minimum=1e-7, maximum=152_000.125))),
+            "Compensation\n\nSalary: USD 0.0000001 – 152,000.125 per year",
+        ),
     ],
     ids=[
         "one-zone",
@@ -444,6 +465,8 @@ async def test_a_job_without_a_title_is_left_out_and_closes_nothing(
         "component-summaries",
         "components-formatted",
         "one-amount",
+        "small-equity",
+        "every-decimal",
     ],
 )
 async def test_ashbys_pay_is_appended_as_a_compensation_section(

@@ -164,33 +164,34 @@ def _pay(value: object) -> list[str]:
         return []
     tiers = value.get("compensationTiers")
     tiers = [tier for tier in tiers if isinstance(tier, dict)] if isinstance(tiers, list) else []
-    zones = [tier for tier in tiers if _tier(tier, titled=False)]
+    zones = [(tier, pay) for tier in tiers if (pay := _tier_pay(tier))]
     if len(zones) > 1:
-        return [_tier(zone) for zone in zones]
+        return [_titled(tier, pay) for tier, pay in zones]
     summary = value.get("compensationTierSummary")
     if isinstance(summary, str) and summary.strip():
         return [summary]
     # The one zone, without the name it needs only beside others
-    return [_tier(zone, titled=False) for zone in zones]
+    return [pay for _, pay in zones]
 
 
-def _tier(tier: dict[str, Any], *, titled: bool = True) -> str:
-    """One pay zone, such as `Zone A: $81K – $87K • 0.5% – 1.75%`, or "" when it gives no
-    pay."""
+def _tier_pay(tier: dict[str, Any]) -> str:
+    """One pay zone's pay, such as `$81K – $87K • 0.5% – 1.75%`, or "" when it gives none."""
     summary = tier.get("tierSummary")
-    if not isinstance(summary, str) or not summary.strip():
-        components = tier.get("components")
-        parts = [
-            _component(component)
-            for component in (components if isinstance(components, list) else [])
-            if isinstance(component, dict)
-        ]
-        summary = " • ".join(part for part in parts if part)
-    summary = summary.strip()
+    if isinstance(summary, str) and summary.strip():
+        return summary.strip()
+    components = tier.get("components")
+    parts = [
+        _component(component)
+        for component in (components if isinstance(components, list) else [])
+        if isinstance(component, dict)
+    ]
+    return " • ".join(part for part in parts if part)
+
+
+def _titled(tier: dict[str, Any], pay: str) -> str:
+    """A pay zone's pay after its name, such as `Zone A: $81K – $87K`, when it has one."""
     title = tier.get("title")
-    if summary and titled and isinstance(title, str) and title.strip():
-        return f"{title.strip()}: {summary}"
-    return summary
+    return f"{title.strip()}: {pay}" if isinstance(title, str) and title.strip() else pay
 
 
 def _component(component: dict[str, Any]) -> str | None:

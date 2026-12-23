@@ -10,6 +10,7 @@ or one `- ` line each when there are several (such as one per pay zone).
 
 import math
 from collections.abc import Sequence
+from decimal import Decimal
 
 from job_scout_etl import unstorable
 
@@ -52,9 +53,12 @@ def pay_range(
 
 
 def _amount(value: float | None) -> str | None:
-    """An amount as text, grouped in thousands, with no trailing zeros: `150,000`, `0.5`."""
+    """An amount as text, grouped in thousands, with every decimal the ATS gave and no
+    trailing zeros: `150,000`, `0.5`, `0.0025`."""
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         return None
-    if float(value).is_integer():
-        return f"{int(value):,}"
-    return f"{value:,.2f}".rstrip("0").rstrip(".")
+    # As the JSON wrote it, never rounded: a small share of equity is a few thousandths
+    amount = Decimal(str(value))
+    if amount == amount.to_integral_value():
+        return f"{int(amount):,}"
+    return f"{amount:,f}".rstrip("0").rstrip(".")

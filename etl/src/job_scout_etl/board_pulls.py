@@ -87,6 +87,12 @@ class BoardAdapter(Protocol):
         ...
 
 
+class MakeAdapter(Protocol):
+    """How an ATS's adapter is made: an ATS adapter class, such as `Greenhouse`."""
+
+    def __call__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> BoardAdapter: ...
+
+
 @dataclass(frozen=True)
 class BoardPulls:
     """What a board-pull run did."""
