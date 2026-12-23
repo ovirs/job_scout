@@ -6,6 +6,7 @@ from job_scout.discovery import runs
 from job_scout.discovery.schemas import AtsFrequencyRead, DiscoveryOptionsBody, SearchGroupRead
 from job_scout.frequencies import FrequencySave
 from job_scout.routing import Owner, Session
+from job_scout.search_providers import fresh_runs
 from job_scout.searches import domain as searches
 
 router = APIRouter(prefix="/api")
@@ -46,13 +47,16 @@ async def save_ats_frequency(
     """Set how often Discovery searches the ATS, on every one of its search hosts, from its
     next run; supported or not. For each Search on each ATS, the least frequent of the Target
     Title's, the ATS's and the Search Provider's frequencies wins, and off always wins. 404
-    for an ATS the registry does not know."""
+    for an ATS the registry does not know; 409, with the reason, when it would be longer than
+    Serper's freshness filter, so that its Fresh Runs would miss days."""
     try:
-        saved = await ats_registry.save_frequency(
+        saved = await discovery.save_ats_frequency(
             session, owner_id=owner, ats=ats, frequency=body.frequency
         )
     except ats_registry.UnknownAts:
         raise HTTPException(status_code=404, detail="No such ATS") from None
+    except fresh_runs.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
     await session.commit()
     return AtsFrequencyRead.of(saved)
 

@@ -9,7 +9,12 @@ from job_scout.etl_api import domain as etl_api
 from job_scout.fields import NonBlank
 from job_scout.job_postings.domain import PulledPosting
 from job_scout.job_postings.extraction import WorkplaceType
-from job_scout.search_providers.models import SearchProvider, SearchProviderKey
+from job_scout.search_providers.models import (
+    FRESH_RUN_PROVIDERS,
+    Freshness,
+    SearchProvider,
+    SearchProviderKey,
+)
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -153,7 +158,11 @@ class EtlSearchRun(BaseModel):
     location_word: str
     host: str
     provider: SearchProvider
-    kind: RunKind  # a Full Sweep, the only kind yet
+    kind: RunKind  # a Fresh Run, or a Full Sweep
+    # How old a page to ask for at most, as Serper's `tbs=qdr:` filter sets it: none for a
+    # Full Sweep, or a Fresh Run with no filter
+    freshness: Freshness
+    max_pages: int  # the most pages of results to read
 
     @classmethod
     def of(cls, run: due.DueRun) -> "EtlSearchRun":
@@ -163,7 +172,9 @@ class EtlSearchRun(BaseModel):
             location_word=run.search.location_word,
             host=run.host,
             provider=run.search_provider,
-            kind="full",
+            kind=run.kind,
+            freshness=run.freshness,
+            max_pages=run.max_pages,
         )
 
 
@@ -206,8 +217,17 @@ class SearchRunReport(BaseModel):
     search_id: int
     host: _Identifier = Field(examples=["job-boards.greenhouse.io"])
     provider: SearchProvider
-    kind: RunKind  # a Full Sweep, the only kind yet
+    kind: RunKind  # a Fresh Run, or a Full Sweep
+    freshness: Freshness = "none"  # the filter it ran with: none for a Full Sweep
     requests: Annotated[int, Field(ge=0)]  # those the provider answered, retries included
+
+    @model_validator(mode="after")
+    def _a_kind_it_runs(self) -> Self:
+        if self.kind == "full" and self.freshness != "none":
+            raise ValueError("a Full Sweep runs with no freshness filter")
+        if self.kind == "fresh" and self.provider not in FRESH_RUN_PROVIDERS:
+            raise ValueError(f"every run on {self.provider} is a Full Sweep")
+        return self
 
     def reported(self) -> runs.Reported:
         return runs.Reported(
@@ -216,6 +236,7 @@ class SearchRunReport(BaseModel):
             host=self.host,
             search_provider=self.provider,
             kind=self.kind,
+            freshness=self.freshness,
             requests=self.requests,
         )
 

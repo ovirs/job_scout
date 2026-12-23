@@ -2,8 +2,10 @@
 default, and Brave, a second source. The webapp hands over the ones to run, with their keys,
 which stay in memory only: never in a log, a task's result or an XCom (ADR 0006).
 
-A provider reads up to about 60 ranked results for a query, page by page, with no
-freshness filter. It keeps a result's title only where its terms allow storing it: Serper's
+A provider reads up to the pages of ranked results the webapp says, page by page. Serper can
+also ask only for pages published recently, such as in the past week (a Fresh Run); Brave
+runs every query with no such filter (a Full Sweep), since its filter hides most ATS results.
+It keeps a result's title only where its terms allow storing it: Serper's
 results carry their title, Brave's are URLs only. Neither keeps a snippet. Every result's URL
 is the page's own: a Google redirect, which Serper may give instead, is resolved first (see
 `google_redirects`).
@@ -19,7 +21,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx2
 from pydantic import SecretStr
@@ -41,6 +43,17 @@ _DETAIL_LENGTH = 300
 
 # What a failure's message shows in place of the provider's key
 _KEY_SHOWN_AS = "[key]"
+
+
+# How old a page a query asks for at most, as the webapp names it: none for no filter
+type Freshness = Literal["past_day", "past_week", "past_month", "none"]
+
+# Each filter as Google's `tbs` parameter sets it
+_GOOGLE_TBS: dict[Freshness, str] = {
+    "past_day": "qdr:d",
+    "past_week": "qdr:w",
+    "past_month": "qdr:m",
+}
 
 
 @dataclass(frozen=True)
@@ -76,11 +89,18 @@ class SearchProvider(Protocol):
     name: str
 
     async def search(
-        self, phrases: Sequence[str], site: str, answered: Answered
+        self,
+        phrases: Sequence[str],
+        site: str,
+        answered: Answered,
+        *,
+        pages: int,
+        freshness: Freshness = "none",
     ) -> list[SearchResult]:
         """The results, in ranking order, for pages on `site` (and its subdomains) holding
-        each of `phrases` exactly. Counts in `answered` the requests the provider answered,
-        retries included, whether the query fails or not. Raises `SearchFailed`."""
+        each of `phrases` exactly, published within `freshness`, reading at most `pages` pages.
+        Counts in `answered` the requests the provider answered, retries included, whether the
+        query fails or not. Raises `SearchFailed`."""
         ...
 
 
@@ -92,7 +112,8 @@ def site_query(phrases: Sequence[str], site: str) -> str:
 
 
 class Serper:
-    """Serper's Google search API: up to 6 pages of 10 results, each kept with its title. A
+    """Serper's Google search API: pages of 10 results, each kept with its title, only those
+    published within a freshness filter when one is given (Google's `tbs=qdr:`). A
     result Serper links through a Google redirect gets the link that leads to; one whose
     redirect does not resolve is left out and logged. A query with redirects of which none
     resolve fails, still giving the results that had their own link, unless each of them holds
@@ -100,7 +121,6 @@ class Serper:
 
     name = "serper"
     URL = "https://google.serper.dev/search"
-    PAGES = 6
     PAGE_SIZE = 10
 
     def __init__(
@@ -111,17 +131,24 @@ class Serper:
         self._retry_wait_seconds = retry_wait_seconds
 
     async def search(
-        self, phrases: Sequence[str], site: str, answered: Answered
+        self,
+        phrases: Sequence[str],
+        site: str,
+        answered: Answered,
+        *,
+        pages: int,
+        freshness: Freshness = "none",
     ) -> list[SearchResult]:
         q = site_query(phrases, site)
+        tbs = _GOOGLE_TBS.get(freshness)
         results: list[SearchResult] = []
         try:
-            for page in range(1, self.PAGES + 1):
-                organic = await self._page(q, page, answered)
+            for page in range(1, pages + 1):
+                organic = await self._page(q, page, tbs, answered)
                 if page == 1 and not organic:
                     # Serper now and then answers a first page with nothing; asked again, it
                     # answers it properly
-                    organic = await self._page(q, page, answered)
+                    organic = await self._page(q, page, tbs, answered)
                 results += _serper_results(organic)
                 if len(organic) < self.PAGE_SIZE:
                     break  # the last page
@@ -162,7 +189,12 @@ class Serper:
             )
         return real
 
-    async def _page(self, q: str, page: int, answered: Answered) -> list[dict[str, Any]]:
+    async def _page(
+        self, q: str, page: int, tbs: str | None, answered: Answered
+    ) -> list[dict[str, Any]]:
+        body: dict[str, Any] = {"q": q, "num": self.PAGE_SIZE, "page": page}
+        if tbs is not None:
+            body["tbs"] = tbs
         answer = await _ask(
             "Serper",
             self._http,
@@ -172,7 +204,7 @@ class Serper:
             retry_wait_seconds=self._retry_wait_seconds,
             answered=answered,
             headers={"X-API-KEY": self._api_key.get_secret_value()},
-            json={"q": q, "num": self.PAGE_SIZE, "page": page},
+            json=body,
         )
         return _objects(answer.get("organic"), "Serper")
 
@@ -190,8 +222,9 @@ def _serper_results(organic: list[dict[str, Any]]) -> list[SearchResult]:
 
 
 class Brave:
-    """Brave's web search API: up to 3 pages of 20 results, each kept as its URL alone, as
-    Brave's terms ask. A page may hold fewer than 20 with more to follow, so paging stops
+    """Brave's web search API: pages of 20 results, each kept as its URL alone, as Brave's
+    terms ask, with no freshness filter: a query given one fails, Brave running Full Sweeps
+    only. A page may hold fewer than 20 with more to follow, so paging stops
     only when Brave says no more follow (or, when it does not say, at a short page). Brave
     limits requests per second, so each page's request waits until
     `request_interval_seconds` after the previous page's request ended, retries included.
@@ -199,7 +232,6 @@ class Brave:
 
     name = "brave"
     URL = "https://api.search.brave.com/res/v1/web/search"
-    PAGES = 3
     PAGE_SIZE = 20
 
     def __init__(
@@ -217,12 +249,22 @@ class Brave:
         self._next_request_at = 0.0
 
     async def search(
-        self, phrases: Sequence[str], site: str, answered: Answered
+        self,
+        phrases: Sequence[str],
+        site: str,
+        answered: Answered,
+        *,
+        pages: int,
+        freshness: Freshness = "none",
     ) -> list[SearchResult]:
+        if freshness != "none":
+            raise SearchFailed(
+                "Brave runs no Fresh Runs: its freshness filter hides most ATS results"
+            )
         q = site_query(phrases, site)
         results: list[SearchResult] = []
         try:
-            for offset in range(self.PAGES):
+            for offset in range(pages):
                 answer = await self._page(q, offset, answered)
                 found = _objects(_object(answer.get("web"), "Brave").get("results"), "Brave")
                 urls = [_url(item, "url", "Brave") for item in found]

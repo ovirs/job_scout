@@ -727,7 +727,12 @@ export type EtlSearchRun = {
     /**
      * Kind
      */
-    kind: 'full';
+    kind: 'fresh' | 'full';
+    freshness: Freshness;
+    /**
+     * Max Pages
+     */
+    max_pages: number;
 };
 
 /**
@@ -1021,6 +1026,34 @@ export type Frequency = 'off' | 'weekly' | 'every_3_days' | 'daily';
  */
 export type FrequencySave = {
     frequency: Frequency;
+};
+
+/**
+ * FreshRunsRead
+ *
+ * How a Search Provider runs Fresh Runs and Full Sweeps.
+ */
+export type FreshRunsRead = {
+    freshness: Freshness;
+    full_sweep: FullSweepFrequency;
+};
+
+export type Freshness = 'past_day' | 'past_week' | 'past_month' | 'none';
+
+/**
+ * FreshnessSave
+ */
+export type FreshnessSave = {
+    freshness: Freshness;
+};
+
+export type FullSweepFrequency = 'off' | 'every_8_weeks' | 'every_4_weeks' | 'every_2_weeks' | 'every_week';
+
+/**
+ * FullSweepSave
+ */
+export type FullSweepSave = {
+    full_sweep: FullSweepFrequency;
 };
 
 /**
@@ -1330,6 +1363,18 @@ export type OfferedModelRead = {
 };
 
 /**
+ * PagesSave
+ *
+ * The most pages of results a run reads: 10 results a page on Serper, 20 on Brave.
+ */
+export type PagesSave = {
+    /**
+     * Pages
+     */
+    pages: number;
+};
+
+/**
  * PostingCopyRead
  *
  * The posting as it was when the Application first moved to Applied.
@@ -1613,7 +1658,8 @@ export type SearchFailure = {
     /**
      * Kind
      */
-    kind: 'full';
+    kind: 'fresh' | 'full';
+    freshness?: Freshness;
     /**
      * Requests
      */
@@ -1645,8 +1691,8 @@ export type SearchProvider = 'serper' | 'brave';
 /**
  * SearchProviderRead
  *
- * A Search Provider, the owner's key for it, never in full, and how often Discovery
- * searches through it once it has a key.
+ * A Search Provider, the owner's key for it, never in full, how often Discovery searches
+ * through it once it has a key, and the most pages a run reads on it.
  */
 export type SearchProviderRead = {
     search_provider: SearchProvider;
@@ -1656,6 +1702,11 @@ export type SearchProviderRead = {
     name: string;
     key: ProviderKeyRead | null;
     frequency: Frequency;
+    /**
+     * Pages
+     */
+    pages: number;
+    fresh_runs: FreshRunsRead | null;
 };
 
 /**
@@ -1733,7 +1784,8 @@ export type SearchResults = {
     /**
      * Kind
      */
-    kind: 'full';
+    kind: 'fresh' | 'full';
+    freshness?: Freshness;
     /**
      * Requests
      */
@@ -3866,6 +3918,86 @@ export type SaveSearchProviderFrequencyResponses = {
 };
 
 export type SaveSearchProviderFrequencyResponse = SaveSearchProviderFrequencyResponses[keyof SaveSearchProviderFrequencyResponses];
+
+export type SaveSearchProviderPagesData = {
+    body: PagesSave;
+    path: {
+        /**
+         * Search Provider
+         */
+        search_provider: 'serper' | 'brave';
+    };
+    query?: never;
+    url: '/api/settings/search-providers/{search_provider}/pages';
+};
+
+export type SaveSearchProviderPagesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSearchProviderPagesError = SaveSearchProviderPagesErrors[keyof SaveSearchProviderPagesErrors];
+
+export type SaveSearchProviderPagesResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSearchProviderPagesResponse = SaveSearchProviderPagesResponses[keyof SaveSearchProviderPagesResponses];
+
+export type SaveSerperFreshnessData = {
+    body: FreshnessSave;
+    path?: never;
+    query?: never;
+    url: '/api/settings/search-providers/serper/freshness';
+};
+
+export type SaveSerperFreshnessErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSerperFreshnessError = SaveSerperFreshnessErrors[keyof SaveSerperFreshnessErrors];
+
+export type SaveSerperFreshnessResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSerperFreshnessResponse = SaveSerperFreshnessResponses[keyof SaveSerperFreshnessResponses];
+
+export type SaveSerperFullSweepData = {
+    body: FullSweepSave;
+    path?: never;
+    query?: never;
+    url: '/api/settings/search-providers/serper/full-sweep';
+};
+
+export type SaveSerperFullSweepErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveSerperFullSweepError = SaveSerperFullSweepErrors[keyof SaveSerperFullSweepErrors];
+
+export type SaveSerperFullSweepResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchProviderRead;
+};
+
+export type SaveSerperFullSweepResponse = SaveSerperFullSweepResponses[keyof SaveSerperFullSweepResponses];
 
 export type RemoveSearchProviderKeyData = {
     body?: never;

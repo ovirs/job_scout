@@ -3,13 +3,14 @@ until none is (ADR 0001). The webapp decides what is due, from each Target Title
 search provider's frequency and the runs it recorded, and what each URL found means. The ETL
 keeps nothing it finds.
 
-A Search Run is one Search on one search host through one search provider: one query, its
-results submitted in ranking order (Endpoint 5) under an id made here, with the number of
-requests the provider answered. A run whose query fails is reported failed (Endpoint 6) first,
-and what it found, if anything, is then submitted under the same id. It never stops the other
-runs. A run is never run twice in one Discovery run, so a report the webapp did not record
-cannot keep it asking for ever. With no search provider in use, or nothing due, nothing is
-searched or reported: the webapp says why itself.
+A Search Run is one Search on one search host through one search provider: one query, of the
+kind the webapp says (a Fresh Run, with its freshness filter, or a Full Sweep) and reading at
+most the pages it says, its results submitted in ranking order (Endpoint 5) under an id made
+here, with the number of requests the provider answered. A run whose query fails is reported
+failed (Endpoint 6) first, and what it found, if anything, is then submitted under the same
+id. It never stops the other runs. A run is never run twice in one Discovery run, so a report
+the webapp did not record cannot keep it asking for ever. With no search provider in use, or
+nothing due, nothing is searched or reported: the webapp says why itself.
 
 What a provider finds is cleaned of characters that cannot be stored (see `unstorable`), so
 that one odd result fails nothing: a title is submitted without them, and a result whose link
@@ -96,7 +97,13 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> b
     results: Sequence[SearchResult]
     error: str | None = None
     try:
-        results = await provider.search([due.target_title, due.location_word], due.host, answered)
+        results = await provider.search(
+            [due.target_title, due.location_word],
+            due.host,
+            answered,
+            pages=due.max_pages,
+            freshness=due.freshness,
+        )
     except SearchFailed as failure:
         results, error = failure.found, str(failure)
     found: dict[str, SearchResult] = {}
@@ -110,6 +117,7 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> b
         host=due.host,
         provider=provider.name,
         kind=due.kind,
+        freshness=due.freshness,
         requests=answered.count,
     )
     if error is not None:

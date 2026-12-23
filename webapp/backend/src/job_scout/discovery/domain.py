@@ -30,7 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from job_scout.ats_registry import domain as ats_registry
 from job_scout.discovery import runs
 from job_scout.discovery.models import DEFAULT_LIMIT_COMPANIES_PER_RUN, DiscoveryOptions, SearchRun
+from job_scout.frequencies import Frequency
 from job_scout.leads import domain as leads
+from job_scout.search_providers import fresh_runs
 from job_scout.search_providers.models import SearchProvider
 from job_scout.searches.models import Search
 from job_scout.watchlist import domain as watchlist
@@ -188,6 +190,19 @@ async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
     never both take the day's last room under the limit."""
     key = func.hashtextextended(f"discovery:{owner_id}", 0)
     await session.execute(select(func.pg_advisory_xact_lock(key)))
+
+
+async def save_ats_frequency(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, frequency: Frequency
+) -> ats_registry.AtsSearched:
+    """Set how often Discovery searches the ATS, from its next run; the caller commits.
+    Raises `ats_registry.UnknownAts`, changing nothing, and `fresh_runs.FreshnessConflict`
+    when it would be longer than Serper's freshness filter, changing nothing once the caller
+    rolls back."""
+    async with fresh_runs.kept_fresh(session, owner_id=owner_id):
+        return await ats_registry.save_frequency(
+            session, owner_id=owner_id, ats=ats, frequency=frequency
+        )
 
 
 async def limit_companies_per_run(session: AsyncSession, *, owner_id: uuid.UUID) -> int | None:

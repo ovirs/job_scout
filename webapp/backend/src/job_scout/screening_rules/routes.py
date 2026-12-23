@@ -8,6 +8,7 @@ from job_scout.routing import Lister, Owner, Session, TaskQueue
 from job_scout.screening_rules import domain as screening_rules
 from job_scout.screening_rules.schemas import ScreeningRulesRead, ScreeningRulesSave
 from job_scout.screening_rules.tasks import SEARCH_WORDS
+from job_scout.search_providers import fresh_runs
 from job_scout.settings.routes import SET_UP, run_choice_refusals
 
 router = APIRouter(prefix="/api")
@@ -49,13 +50,17 @@ async def save_target_title_frequency(
     from its next run: off makes no Searches for it, as weekly, every 3 days or daily brings
     them back. Not a new version, so nothing is screened again. For each Search on each ATS,
     the least frequent of the Target Title's, the ATS's and the Search Provider's frequencies
-    wins, and off always wins. 404 for a title not in the current rules."""
+    wins, and off always wins. 404 for a title not in the current rules; 409, with the reason,
+    when it would be longer than Serper's freshness filter, so that its Fresh Runs would miss
+    days."""
     try:
         await screening_rules.set_frequency(
             session, owner_id=owner, target_title_id=target_title_id, frequency=body.frequency
         )
     except screening_rules.NoSuchTitle:
         raise HTTPException(status_code=404, detail="No such Target Title") from None
+    except fresh_runs.FreshnessConflict as conflict:
+        raise HTTPException(status_code=409, detail=str(conflict)) from None
     await session.commit()
     rules = await screening_rules.current(session, owner_id=owner)
     assert rules is not None  # it holds the title

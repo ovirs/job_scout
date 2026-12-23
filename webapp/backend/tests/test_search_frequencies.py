@@ -169,6 +169,8 @@ async def test_the_etl_is_handed_each_due_run_with_what_it_runs_in_order(
         "host": GREENHOUSE,
         "provider": "serper",
         "kind": "full",
+        "freshness": "none",
+        "max_pages": 6,
     }
     hosts = [GREENHOUSE, OLD_GREENHOUSE, "jobs.lever.co"]
     assert await due_runs(client) == [

@@ -256,6 +256,35 @@ async def test_search_runs_recorded_before_count_toward_ending_a_first_run(
         ]
 
 
+async def test_search_runs_recorded_before_are_full_sweeps_with_no_filter(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "lever")
+    await client.put("/api/settings/search-providers/serper/key", json={"api_key": "a-key"})
+    await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
+    (group,) = (await client.get("/api/searches")).json()
+    (search,) = group["searches"]
+    migrations.downgrade(settings.database_url, "0032")
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "INSERT INTO search_runs (owner_id, run_id, search_id, host, search_provider, kind,"
+            " requests, results, companies_added, companies_over_limit, status, ran_at)"
+            " SELECT owner_id, 'before', id, 'jobs.lever.co', 'serper', 'full', 1, 0, 0, 0, 'ok',"
+            " now() - interval '3 days' FROM searches WHERE id = %(id)s",
+            {"id": search["id"]},
+        )
+
+    migrations.upgrade(settings.database_url)
+
+    with psycopg.connect(settings.database_url) as conn:
+        assert conn.execute("SELECT kind, freshness FROM search_runs").fetchall() == [
+            ("full", "none")
+        ]
+    # So the next run is a Fresh Run, the last Full Sweep being recent enough
+    handed = (await client.get("/api/etl/searches", headers=ETL)).json()["search_runs"]
+    assert [(run["kind"], run["freshness"]) for run in handed] == [("fresh", "past_week")]
+
+
 def clippings_and_tasks(settings: Settings) -> list[tuple[Any, ...]]:
     """Each Clipping's status and start, with what its task was queued with."""
     with psycopg.connect(settings.database_url) as conn:

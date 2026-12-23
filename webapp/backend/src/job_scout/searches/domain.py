@@ -88,6 +88,17 @@ async def active(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Search]:
     return list(found)
 
 
+async def title_frequencies(session: AsyncSession, *, owner_id: uuid.UUID) -> dict[str, Frequency]:
+    """How often each Target Title of the owner's active Searches is searched for, by title,
+    as stored now, with any change of this transaction's."""
+    found = await session.execute(
+        select(Search.target_title, Search.frequency)
+        .where(Search.owner_id == owner_id, Search.deleted_at.is_(None))
+        .order_by(Search.position, Search.id)
+    )
+    return {title: frequency for title, frequency in found}
+
+
 async def require(session: AsyncSession, *, owner_id: uuid.UUID, search_id: int) -> None:
     """Raise `NoSuchSearch` unless the Search is the owner's, removed or not."""
     found = await session.scalar(

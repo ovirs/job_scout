@@ -41,6 +41,7 @@ from job_scout.screening_rules.models import (
     ScreeningRulesVersion,
     TargetTitle,
 )
+from job_scout.search_providers import fresh_runs
 from job_scout.searches import domain as searches
 
 
@@ -337,16 +338,19 @@ async def set_frequency(
 ) -> ScreeningRulesVersion:
     """Set how often Discovery searches for a Target Title of the current Screening Rules,
     and make the Searches again: no new version, so nothing is screened again. Returns the
-    current version; the caller commits. Raises `NoSuchTitle`, changing nothing."""
+    current version; the caller commits. Raises `NoSuchTitle`, changing nothing, and
+    `fresh_runs.FreshnessConflict` when it would be longer than Serper's freshness filter,
+    changing nothing once the caller rolls back."""
     await _lock(session, owner_id)
     current = await current_version(session, owner_id=owner_id)
     if current is None or all(
         title.target_title_id != target_title_id for title in current.target_titles
     ):
         raise NoSuchTitle
-    (await session.get_one(TargetTitle, target_title_id)).frequency = frequency
-    await session.flush()
-    await _sync_searches(session, current)
+    async with fresh_runs.kept_fresh(session, owner_id=owner_id):
+        (await session.get_one(TargetTitle, target_title_id)).frequency = frequency
+        await session.flush()
+        await _sync_searches(session, current)
     return current
 
 

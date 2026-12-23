@@ -103,6 +103,7 @@ async def test_a_run_is_recorded_with_what_it_used_and_what_it_came_to(
         "host": GREENHOUSE,
         "search_provider": "brave",
         "kind": "full",
+        "freshness": "none",
         "requests": 3,
         "results": 6,
         "companies_added": 2,

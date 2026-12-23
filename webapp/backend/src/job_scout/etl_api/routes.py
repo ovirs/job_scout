@@ -165,8 +165,12 @@ async def etl_searches(session: Session, owner: Owner) -> EtlSearches:
     of an ATS whose frequency is not off, through each Search Provider in use, once the least
     frequent of the Target Title's, the ATS's and the Search Provider's frequencies has passed
     since its last success, counted in UTC days. One that never ran is due; one that failed is
-    not handed out again the same UTC day. The ETL runs them, reports each, and asks again
-    until none is due."""
+    not handed out again the same UTC day. Each comes with its kind and the most pages to
+    read: a combination's first run is a Full Sweep, with no freshness filter; on Serper the
+    later ones are Fresh Runs with the owner's freshness filter, plus a Full Sweep at its own
+    frequency, which alone runs when both are due; a Fresh Run whose filter would not reach
+    back to the last success is a Full Sweep instead. On Brave every run is a Full Sweep. The
+    ETL runs them, reports each, and asks again until none is due."""
     return EtlSearches.of(await due.due(session, owner_id=owner))
 
 
@@ -179,9 +183,10 @@ async def submit_search_results(
     unverified (unless the Watchlist already holds it, watched, removed or rejected; a
     broken one gets another try), while the day's limit on companies added allows; a posting
     on a known unsupported ATS becomes a Lead, titled only from Serper; anything else is
-    dropped. Records the run, as a success unless Endpoint 6 reported it failed. A retry,
-    known by its `run_id`, changes nothing.
-    404 for no such Search; 422 for a host no known ATS is searched on."""
+    dropped. Records the run, with its kind and freshness filter, as a success unless
+    Endpoint 6 reported it failed. A retry, known by its `run_id`, changes nothing.
+    404 for no such Search; 422 for a host no known ATS is searched on, a Full Sweep with a
+    filter, or a Fresh Run on Brave."""
     try:
         filed = await discovery.file_results(
             session,
@@ -201,8 +206,9 @@ async def submit_search_results(
 async def report_search_failure(body: SearchFailure, session: Session, owner: Owner) -> None:
     """Endpoint 6: a Search Run failed, and why; the Searches screen shows it. One that had
     found something submits those results after, under the same `run_id`, and is still one
-    run. Recorded for a Search the Screening Rules have since dropped too. A retry changes
-    nothing. 404 for no such Search; 422 for a host no known ATS is searched on."""
+    run. Recorded, with its kind and freshness filter, for a Search the Screening Rules have
+    since dropped too. A retry changes nothing. 404 for no such Search; 422 for a host no
+    known ATS is searched on, a Full Sweep with a filter, or a Fresh Run on Brave."""
     try:
         await discovery.record_failure(
             session, owner_id=owner, reported=body.reported(), error=body.error

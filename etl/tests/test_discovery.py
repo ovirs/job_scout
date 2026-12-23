@@ -20,6 +20,7 @@ from pydantic import SecretStr
 
 from job_scout_etl import tasks
 from job_scout_etl.config import EtlSettings
+from job_scout_etl.search_providers import ATTEMPTS
 from job_scout_etl.webapp_api import WebappApi
 
 ETL = {"Authorization": f"Bearer {ETL_TOKEN}"}
@@ -154,10 +155,12 @@ class FakeSerper(FakeSearchApi):
 
     def __init__(self, etl: Etl) -> None:
         super().__init__(etl, SERPER)
+        self.filters: list[str | None] = []  # each request's `tbs`, in order: None for none
 
     def _read(self, request: httpx2.Request) -> tuple[str, int, str]:
         assert (request.method, request.url.path) == ("POST", "/search")
         body = json.loads(request.content)
+        self.filters.append(body.get("tbs"))
         return body["q"], body["page"], request.headers["X-API-KEY"]
 
     def _answer(self, request: httpx2.Request, q: str, page: int) -> httpx2.Response:
@@ -223,6 +226,14 @@ async def save_keys(user: httpx2.AsyncClient, **keys: str) -> None:
             f"/api/settings/search-providers/{provider}/key", json={"api_key": key}
         )
         assert response.status_code == 200, response.text
+
+
+async def set_pages(user: httpx2.AsyncClient, provider: str, pages: int) -> None:
+    """Set in Settings the most pages a run reads on the search provider, as the user would."""
+    response = await user.put(
+        f"/api/settings/search-providers/{provider}/pages", json={"pages": pages}
+    )
+    assert response.status_code == 200, response.text
 
 
 async def discover(etl: Etl) -> tasks.Discovered:
@@ -472,7 +483,7 @@ async def test_each_host_is_one_run_of_urls_and_serper_titles_only_in_ranking_or
 
     runs = submitted(etl, empty=True)
     assert len({run.pop("run_id") for run in runs}) == 3
-    a_run = {"search_id": ids["remote"], "provider": "serper", "kind": "full"}
+    a_run = {"search_id": ids["remote"], "provider": "serper", "kind": "full", "freshness": "none"}
     assert runs == [
         {
             **a_run,
@@ -519,6 +530,7 @@ async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
         "host": "myworkdayjobs.com",
         "provider": "brave",
         "kind": "full",
+        "freshness": "none",
         "requests": 1,
         "results": [{"url": workday(2)["url"], "title": None}, {"url": both["url"], "title": None}],
     }
@@ -526,7 +538,7 @@ async def test_brave_runs_whenever_it_has_a_key_and_keeps_urls_only(
     assert await last_runs(user) == {"remote": ("ok", None)}
 
 
-async def test_brave_runs_alone_and_is_read_up_to_three_pages_of_twenty(
+async def test_brave_runs_alone_and_is_read_up_to_two_pages_of_twenty_by_default(
     etl: Etl, user: httpx2.AsyncClient, brave: FakeBrave
 ) -> None:
     await support(user, "workday")
@@ -537,11 +549,36 @@ async def test_brave_runs_alone_and_is_read_up_to_three_pages_of_twenty(
     await discover(etl)
 
     pages = [page for q, page in brave.asked if q == query("remote", "myworkdayjobs.com")]
-    assert pages == [0, 1, 2]
+    assert pages == [0, 1]
     (run,) = submitted(etl)
-    assert run["provider"] == "brave"
-    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(60)]
+    assert (run["provider"], run["kind"], run["freshness"]) == ("brave", "full", "none")
+    assert [r["url"] for r in run["results"]] == [workday(n)["url"] for n in range(40)]
     assert all(r["title"] is None for r in run["results"])
+
+
+@pytest.mark.parametrize(
+    ("provider", "pages", "asked"),
+    [("serper", 2, [1, 2]), ("brave", 4, [0, 1, 2, 3])],
+)
+async def test_a_run_reads_as_many_pages_as_set_for_its_search_provider(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+    pages: int,
+    asked: list[int],
+) -> None:
+    await support(user, "workday")
+    await searches_for(user, "remote")
+    fake = serper if provider == "serper" else brave
+    fake.finds(query("remote", "myworkdayjobs.com"), *[workday(n) for n in range(200)])
+    await save_keys(user, **{provider: f"{provider}-key"})
+    await set_pages(user, provider, pages)
+
+    await discover(etl)
+
+    assert [page for _, page in fake.asked] == asked
 
 
 async def test_a_failed_run_is_reported_and_stops_neither_its_search_nor_the_others(
@@ -861,6 +898,7 @@ async def test_brave_reads_on_past_a_short_page_while_it_says_more_results_follo
     brave.answer_next(unsaid, brave_page(workday(6)["url"], more=None))
 
     await save_keys(user, brave="brave-key")
+    await set_pages(user, "brave", 3)
     await discover(etl)
 
     assert [page for asked, page in brave.asked if asked == q] == [0, 1, 2]
@@ -1465,3 +1503,133 @@ async def test_redirects_are_resolved_a_few_at_a_time_without_the_providers_key(
     assert 1 < google.most_under_way <= 5
     to_google = [r for r in etl.outside.requests if r.url.host == "www.google.com"]
     assert all("serper-key" not in str(r.headers.raw) for r in to_google)
+
+
+# Fresh Runs and Full Sweeps
+
+
+def days_pass(settings: Settings, days: int) -> None:
+    """Every Search Run recorded so far ran that many days earlier."""
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE search_runs SET ran_at = ran_at - make_interval(days => %s)", (days,))
+
+
+def recorded_kinds(settings: Settings) -> list[tuple[Any, ...]]:
+    """The Search Runs the webapp recorded, in order: each one's run id, search provider, kind,
+    freshness filter, requests, results and status."""
+    with psycopg.connect(settings.database_url) as conn:
+        return conn.execute(
+            "SELECT run_id, search_provider, kind, freshness, requests, results, status"
+            " FROM search_runs ORDER BY id"
+        ).fetchall()
+
+
+async def set_lever_daily(user: httpx2.AsyncClient) -> None:
+    response = await user.put("/api/settings/atss/lever/frequency", json={"frequency": "daily"})
+    assert response.status_code == 200, response.text
+
+
+async def due_now(user: httpx2.AsyncClient) -> list[tuple[str, str, str]]:
+    """The Search Runs the webapp says are due, as `(provider, kind, freshness)`, in order."""
+    response = await user.get("/api/etl/searches", headers=ETL)
+    assert response.status_code == 200, response.text
+    return [(r["provider"], r["kind"], r["freshness"]) for r in response.json()["search_runs"]]
+
+
+def lever(n: int) -> dict[str, Any]:
+    return hit(f"https://jobs.lever.co/company{n}/0b7e5c1e-0000-4000-8000-{n:012}", f"Job {n}")
+
+
+async def test_a_first_run_is_a_full_sweep_and_later_ones_on_serper_fresh_runs_of_the_past_week(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    webapp_settings: Settings,
+) -> None:
+    await support(user, "lever")
+    await set_lever_daily(user)
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key", brave="brave-key")
+
+    await discover(etl)  # the first runs: Full Sweeps, with no filter
+    days_pass(webapp_settings, 7)
+    await discover(etl)  # Serper's is a Fresh Run; Brave's, weekly, a Full Sweep
+
+    # Each run's empty first page is asked for twice
+    assert serper.filters == [None, None, "qdr:w", "qdr:w"]
+    assert len(brave.asked) == 2
+    assert [(run[1], run[2], run[3]) for run in recorded_kinds(webapp_settings)] == [
+        ("serper", "full", "none"),
+        ("brave", "full", "none"),
+        ("serper", "fresh", "past_week"),
+        ("brave", "full", "none"),
+    ]
+    assert [(run["kind"], run["freshness"]) for run in submitted(etl, empty=True)] == [
+        ("full", "none"),
+        ("full", "none"),
+        ("fresh", "past_week"),
+        ("full", "none"),
+    ]
+
+
+async def test_a_full_sweep_that_fails_part_way_is_one_failed_run_tried_again_the_next_day(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, webapp_settings: Settings
+) -> None:
+    await support(user, "lever")
+    await set_lever_daily(user)
+    await searches_for(user, "remote")
+    await save_keys(user, serper="serper-key")
+    response = await user.put(
+        "/api/settings/search-providers/serper/full-sweep", json={"full_sweep": "every_week"}
+    )
+    assert response.status_code == 200, response.text
+    q = query("remote", "jobs.lever.co")
+    await discover(etl)  # the first run: a Full Sweep
+    days_pass(webapp_settings, 6)
+    await discover(etl)  # a Fresh Run
+    days_pass(webapp_settings, 1)
+    # A Fresh Run is due, and so is the weekly Full Sweep: only the Full Sweep runs
+    assert await due_now(user) == [("serper", "full", "none")]
+    # Its first page is read; its second fails, even when asked again
+    serper.answer_next(
+        q, serper_page(*[lever(n) for n in range(10)]), *[httpx2.Response(500)] * ATTEMPTS
+    )
+    # The answers to both of its reports are lost, so each is sent again
+    etl.webapp.fail_next(httpx2.ReadTimeout("lost"), path="/api/etl/searches/failures")
+    etl.webapp.fail_next(httpx2.ReadTimeout("lost"), path="/api/etl/searches/results")
+    serper.filters.clear()
+
+    discovered = await discover(etl)
+
+    assert discovered == tasks.Discovered(searches=1, failed=1)
+    assert serper.filters == [None] * (1 + ATTEMPTS)
+    failure, failure_again = reported_failed(etl)
+    results, results_again = submitted(etl)[-2:]
+    assert failure == failure_again and results == results_again
+    assert failure["run_id"] == results["run_id"]
+    assert len(results["results"]) == 10
+    *_, (run_id, provider, kind, freshness, requests, found, status) = recorded_kinds(
+        webapp_settings
+    )
+    assert (run_id, provider, kind, freshness, requests, found, status) == (
+        failure["run_id"],
+        "serper",
+        "full",
+        "none",
+        1 + ATTEMPTS,
+        10,
+        "failed",
+    )
+    assert len(recorded_kinds(webapp_settings)) == 3
+    assert (await last_runs(user))["remote"][0] == "failed"
+
+    # Nothing else is due for it that UTC day, of either kind
+    assert await due_now(user) == []
+    serper.asked.clear()
+    assert await discover(etl) == tasks.Discovered(searches=0, failed=0)
+    assert serper.asked == []
+
+    # The next day, only the Full Sweep is due
+    days_pass(webapp_settings, 1)
+    assert await due_now(user) == [("serper", "full", "none")]

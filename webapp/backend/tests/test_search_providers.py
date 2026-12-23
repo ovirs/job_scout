@@ -65,9 +65,24 @@ async def test_with_no_key_each_search_provider_is_listed_and_the_etl_is_handed_
     response = await client.get("/api/settings/search-providers")
 
     assert response.json() == [
-        # Serper searched through daily, and Brave weekly, unless the user says
-        {"search_provider": "serper", "name": "Serper", "key": None, "frequency": "daily"},
-        {"search_provider": "brave", "name": "Brave", "key": None, "frequency": "weekly"},
+        # Serper searched through daily, and Brave weekly, unless the user says; 6 pages of 10
+        # results on Serper and 2 of 20 on Brave, and Fresh Runs on Serper only
+        {
+            "search_provider": "serper",
+            "name": "Serper",
+            "key": None,
+            "frequency": "daily",
+            "pages": 6,
+            "fresh_runs": {"freshness": "past_week", "full_sweep": "every_4_weeks"},
+        },
+        {
+            "search_provider": "brave",
+            "name": "Brave",
+            "key": None,
+            "frequency": "weekly",
+            "pages": 2,
+            "fresh_runs": None,
+        },
     ]
     assert await handed_to_the_etl(client) == []
 

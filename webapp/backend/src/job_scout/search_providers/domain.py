@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.frequencies import Frequency
-from job_scout.search_providers import key_check
+from job_scout.search_providers import fresh_runs, key_check
 from job_scout.search_providers.models import (
     DEFAULT_FREQUENCIES,
     SEARCH_PROVIDERS,
@@ -81,18 +81,20 @@ async def save_frequency(
     frequency: Frequency,
 ) -> None:
     """Set how often Discovery searches through the Search Provider, from its next run, key
-    or no key; the caller commits."""
-    await session.execute(
-        insert(SearchProviderFrequency)
-        .values(owner_id=owner_id, search_provider=search_provider, frequency=frequency)
-        .on_conflict_do_update(
-            index_elements=[
-                SearchProviderFrequency.owner_id,
-                SearchProviderFrequency.search_provider,
-            ],
-            set_={"frequency": frequency},
+    or no key; the caller commits. Raises `fresh_runs.FreshnessConflict` when it would be
+    longer than Serper's freshness filter, changing nothing once the caller rolls back."""
+    async with fresh_runs.kept_fresh(session, owner_id=owner_id):
+        await session.execute(
+            insert(SearchProviderFrequency)
+            .values(owner_id=owner_id, search_provider=search_provider, frequency=frequency)
+            .on_conflict_do_update(
+                index_elements=[
+                    SearchProviderFrequency.owner_id,
+                    SearchProviderFrequency.search_provider,
+                ],
+                set_={"frequency": frequency},
+            )
         )
-    )
 
 
 async def save_key(

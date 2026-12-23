@@ -6,14 +6,15 @@ from sqlalchemy import ForeignKey, String, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from job_scout.db import Base
-from job_scout.search_providers.models import SearchProvider
+from job_scout.search_providers.models import Freshness, SearchProvider
 from job_scout.searches.models import RunStatus
 
 # How many companies a day's Discovery run adds to the Watchlist, unless the owner says
 DEFAULT_LIMIT_COMPANIES_PER_RUN = 50
 
-# A Full Sweep, the only kind there is until Fresh Runs exist
-RunKind = Literal["full"]
+# A Fresh Run, which asks only for pages published recently, or a Full Sweep, which asks for
+# any, whenever they were published
+RunKind = Literal["fresh", "full"]
 
 
 class DiscoveryOptions(Base):
@@ -42,6 +43,8 @@ class SearchRun(Base):
     host: Mapped[str]
     search_provider: Mapped[SearchProvider] = mapped_column(String)
     kind: Mapped[RunKind] = mapped_column(String)
+    # How old a page it asked for at most: none for a Full Sweep
+    freshness: Mapped[Freshness] = mapped_column(String, server_default="none")
     ran_at: Mapped[datetime] = mapped_column(server_default=func.now())  # when first reported
     requests: Mapped[int]  # those the Search Provider answered, retries included
     # How many were submitted, whatever became of them; None while none were, as for a run
