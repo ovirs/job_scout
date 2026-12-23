@@ -1989,7 +1989,7 @@
     "/api/screening": {
       "get": {
         "summary": "Get Screening",
-        "description": "How Screening stands: the model it calls, whether it can run (it needs a Google key,\nand a Target Title and an Acceptable Location in the Screening Rules), and how many open\nPipeline postings wait to be screened. Without a Google key they are stored unscreened,\nwith no keyword rule in its place.",
+        "description": "How Screening stands: the model it calls and its thresholds, whether it can run (it\nneeds a Google key, and a Target Title and an Acceptable Location in the Screening Rules),\nand how many open Pipeline postings wait to be screened. Without a Google key they are\nstored unscreened, with no keyword rule in its place.",
         "operationId": "get_screening",
         "responses": {
           "200": {
@@ -1998,6 +1998,141 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScreeningRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening/thresholds-preview": {
+      "post": {
+        "summary": "Preview Posting Thresholds",
+        "description": "What saving these posting thresholds would do to the open Pipeline postings, judged\nfrom the scores they have: free, it calls no model, and it saves and queues nothing.",
+        "operationId": "preview_posting_thresholds",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostingThresholdsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdsPreviewRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening/posting-thresholds": {
+      "put": {
+        "summary": "Save Posting Thresholds",
+        "description": "Save the posting thresholds, and judge every pulled posting by them on the scores it\nhas. A posting that newly passes title and location but was never asked the Focuses it\nneeds is asked them alone, and screens in only if one fits. Refused, saving nothing, when\nthat takes a Focus check not among `confirmed_focus_checks`: preview and confirm again.\nRefused too when the thresholds are for a model since switched away from.",
+        "operationId": "save_posting_thresholds",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostingThresholdsSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening/discovery-thresholds": {
+      "put": {
+        "summary": "Save Discovery Thresholds",
+        "description": "Save the thresholds for the boards Discovery finds from now on. It checks nothing\nagain: the Watchlist, earlier decisions and every posting stay as they are. Refused when\nthe thresholds are for a model since switched away from.",
+        "operationId": "save_discovery_thresholds",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryThresholdsSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screening/model": {
+      "put": {
+        "summary": "Switch Screening Model",
+        "description": "Screen with another model from now on. All five thresholds go back to those shipped for\nit, and every open Pipeline posting is screened again; boards already decided are not\nchecked again. Changes nothing for the model in use already.",
+        "operationId": "switch_screening_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningModelSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -5445,6 +5580,60 @@
         ],
         "title": "DiscoveryOptionsBody"
       },
+      "DiscoveryThresholdsBody": {
+        "properties": {
+          "aggregator": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Aggregator"
+          },
+          "it_services": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "It Services"
+          }
+        },
+        "type": "object",
+        "required": [
+          "aggregator",
+          "it_services"
+        ],
+        "title": "DiscoveryThresholdsBody",
+        "description": "The score at which each question about a board Discovery found rejects it: whether it\nis an Aggregator's, or an IT Services Firm's."
+      },
+      "DiscoveryThresholdsSave": {
+        "properties": {
+          "aggregator": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Aggregator"
+          },
+          "it_services": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "It Services"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "examples": [
+              "gemini-decision-2"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "aggregator",
+          "it_services",
+          "model"
+        ],
+        "title": "DiscoveryThresholdsSave",
+        "description": "New Discovery thresholds, for the model they were chosen for."
+      },
       "DocumentSave": {
         "properties": {
           "text": {
@@ -6585,6 +6774,10 @@
             "type": "array",
             "title": "Screening Failed"
           },
+          "focus_check_due": {
+            "type": "boolean",
+            "title": "Focus Check Due"
+          },
           "evaluate_anyway": {
             "type": "boolean",
             "title": "Evaluate Anyway"
@@ -6670,6 +6863,7 @@
           "matched_target_title",
           "screening_rules_version_id",
           "screening_failed",
+          "focus_check_due",
           "evaluate_anyway",
           "evaluation_status",
           "evaluation_failure",
@@ -7285,6 +7479,82 @@
         "title": "PostingCopyRead",
         "description": "The posting as it was when the Application first moved to Applied."
       },
+      "PostingThresholdsBody": {
+        "properties": {
+          "title": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Title"
+          },
+          "location": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Location"
+          },
+          "focus": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Focus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "location",
+          "focus"
+        ],
+        "title": "PostingThresholdsBody",
+        "description": "The score each question about a posting must reach to pass; a Focus's, that of the\nbest of the Focuses asked."
+      },
+      "PostingThresholdsSave": {
+        "properties": {
+          "title": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Title"
+          },
+          "location": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Location"
+          },
+          "focus": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Focus"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "examples": [
+              "gemini-decision-2"
+            ]
+          },
+          "confirmed_focus_checks": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Confirmed Focus Checks",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "location",
+          "focus",
+          "model"
+        ],
+        "title": "PostingThresholdsSave",
+        "description": "New posting thresholds, for the model they were chosen for."
+      },
       "PriceChangeRead": {
         "properties": {
           "starts_at": {
@@ -7654,6 +7924,44 @@
         "title": "ScreeningFailureRead",
         "description": "A Screening question the posting failed: its score, below the threshold it needed;\na Focus's, the best of the Focuses asked."
       },
+      "ScreeningModelRead": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "posting": {
+            "$ref": "#/components/schemas/PostingThresholdsBody"
+          },
+          "discovery": {
+            "$ref": "#/components/schemas/DiscoveryThresholdsBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "posting",
+          "discovery"
+        ],
+        "title": "ScreeningModelRead",
+        "description": "A model Screening may call, with thresholds for its scores."
+      },
+      "ScreeningModelSave": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "examples": [
+              "gemini-decision-2"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "ScreeningModelSave"
+      },
       "ScreeningQuestion": {
         "type": "string",
         "enum": [
@@ -7667,6 +7975,19 @@
           "model": {
             "type": "string",
             "title": "Model"
+          },
+          "posting_thresholds": {
+            "$ref": "#/components/schemas/PostingThresholdsBody"
+          },
+          "discovery_thresholds": {
+            "$ref": "#/components/schemas/DiscoveryThresholdsBody"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ScreeningModelRead"
+            },
+            "type": "array",
+            "title": "Models"
           },
           "has_google_key": {
             "type": "boolean",
@@ -7688,13 +8009,16 @@
         "type": "object",
         "required": [
           "model",
+          "posting_thresholds",
+          "discovery_thresholds",
+          "models",
           "has_google_key",
           "has_rules",
           "waiting",
           "unscreened"
         ],
         "title": "ScreeningRead",
-        "description": "How Screening stands: the model it calls on Google's Gemini Decisions API, whether it\ncan run, and the unscreened backlog."
+        "description": "How Screening stands: the model it calls on Google's Gemini Decisions API and the\nthresholds of its scores, whether it can run, and the unscreened backlog."
       },
       "ScreeningRulesRead": {
         "properties": {
@@ -7773,6 +8097,17 @@
           "target_title": {
             "type": "string",
             "title": "Target Title"
+          },
+          "target_title_matched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Title Matched"
           },
           "target_title_probabilities": {
             "additionalProperties": {
@@ -8613,6 +8948,70 @@
           "alternative_group"
         ],
         "title": "Technology"
+      },
+      "ThresholdsPreviewRead": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "newly_pass": {
+            "type": "integer",
+            "title": "Newly Pass"
+          },
+          "screen_in": {
+            "type": "integer",
+            "title": "Screen In"
+          },
+          "screen_out": {
+            "type": "integer",
+            "title": "Screen Out"
+          },
+          "focus_checks": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Focus Checks"
+          },
+          "focus_checks_waiting": {
+            "type": "integer",
+            "title": "Focus Checks Waiting"
+          },
+          "need_description": {
+            "type": "integer",
+            "title": "Need Description"
+          },
+          "to_screen": {
+            "type": "integer",
+            "title": "To Screen"
+          },
+          "focus_checks_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Checks Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "newly_pass",
+          "screen_in",
+          "screen_out",
+          "focus_checks",
+          "focus_checks_waiting",
+          "need_description",
+          "to_screen",
+          "focus_checks_cost"
+        ],
+        "title": "ThresholdsPreviewRead",
+        "description": "What saving posting thresholds would do to the open Pipeline postings, from the scores\nthey have."
       },
       "TokensUsedRead": {
         "properties": {

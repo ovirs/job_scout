@@ -1,20 +1,23 @@
 """Screening in the browser: the banner while pulled postings wait for a Google key, the
-backlog in Settings, what the Google key's form says is sent, and the Screened out list with
-its Evaluate anyway. The API tests cover the behaviour."""
+backlog in Settings, what the Google key's form says is sent, the Screened out list with its
+Evaluate anyway, and tuning in Settings: the thresholds with their preview and confirmation,
+and the model. The API tests cover the behaviour."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 import pytest
 from board_helpers import ingested, pulled
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, Route, expect
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_screening import BACKEND, DATA, PLATFORM, STAFF, add_google_key, by_title, noul, rules
 from test_screening_rules import title
 from test_watchlist import WAVE_1, watched
 
+from job_scout.llm.decisions import ChoiceAnswer
 from job_scout.llm.fake import FakeLlm
 
 pytestmark = pytest.mark.browser
@@ -46,7 +49,7 @@ async def test_without_a_google_key_the_banner_and_settings_say_postings_wait_un
     await add_google_key(client)
     await page.reload()
 
-    await expect(page.get_by_role("heading", name="Screening")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Screening", exact=True)).to_be_visible()
     await expect(banner).to_be_hidden()
 
 
@@ -105,3 +108,207 @@ async def test_a_screened_out_posting_is_listed_with_its_scores_and_evaluated_an
     await run_queued_tasks()
     await page.get_by_role("tab", name="Inbox").click()
     await expect(page.get_by_role("link", name="Pastry Chef")).to_be_visible()
+
+
+NEAR = "Near miss with a Focus"
+UNFOCUSED = "Near miss without a Focus"
+
+
+async def tuned(
+    client: httpx.AsyncClient, fake_llm: FakeLlm, run_queued_tasks: Callable[[], Awaitable[None]]
+) -> None:
+    """Two postings screened out on a title of 0.45, one of which would need a Focus check to
+    screen in, and one that screened in on a title of 0.90."""
+    await write_career_profile(client)
+    await report_adapters(client, *WAVE_1)
+    await watched(client, "https://jobs.lever.co/acme")
+    await add_google_key(client)
+    await rules(client, [title(DATA, focuses=[BACKEND]), title(STAFF)])
+    on_staff = ChoiceAnswer(choice="target_2", probabilities={"target_2": 1.0})
+    fake_llm.decisions.decide_with(
+        by_title(
+            {
+                NEAR: {"title": noul(0.45), "focus_1": noul(0.8)},
+                UNFOCUSED: {"title": noul(0.45), "target_title": on_staff},
+            }
+        )
+    )
+    await ingested(client, pulled("n", title=NEAR), pulled("u", title=UNFOCUSED), pulled("in"))
+    await run_queued_tasks()
+    fake_llm.decisions.calls.clear()
+
+
+async def saved_thresholds(client: httpx.AsyncClient) -> dict[str, float]:
+    found: dict[str, float] = (await client.get("/api/screening")).json()["posting_thresholds"]
+    return found
+
+
+async def test_new_thresholds_are_previewed_and_their_focus_checks_confirmed_before_saving(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    before = await saved_thresholds(client)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    preview = form.get_by_role("status", name="What saving would do")
+    save = form.get_by_role("button", name="Save", exact=True)
+    await expect(save).to_be_disabled()
+
+    # Raised, the scores stored settle it, none of them screening in
+    await form.get_by_label("Title").fill("0.95")
+    await expect(preview).to_contain_text("0 will screen in immediately.")
+    await expect(preview).to_contain_text("1 will screen out.")
+
+    await form.get_by_label("Title").fill("0.4")
+    await expect(preview).to_contain_text(
+        "2 more postings pass title and location. 1 will screen in immediately. "
+        "1 needs a Focus check. 0 will screen out."
+    )
+    await save.click()
+    ask = form.get_by_role("group", name="Confirm the Focus checks")
+    await expect(ask).to_contain_text("That costs less than $0.0001.")
+    await ask.get_by_role("button", name="Cancel").click()
+
+    await expect(ask).to_be_hidden()
+    await run_queued_tasks()
+    assert await saved_thresholds(client) == before
+    assert fake_llm.decisions.calls == []
+
+    await save.click()
+    await ask.get_by_role("button", name="Save and screen 1 posting").click()
+    await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
+    await expect(preview).to_be_hidden()
+    assert await saved_thresholds(client) == {**before, "title": 0.4}
+    await page.goto("/#/")
+    await page.get_by_role("tab", name="Screened out").click()
+    waiting = page.locator("ul.rows > li").filter(has_text=NEAR)
+    await expect(waiting).to_contain_text("Waiting for a Focus check")
+
+    await run_queued_tasks()
+    assert [set(call.questions) for call in fake_llm.decisions.calls] == [{"focus_1"}]
+    await page.reload()
+    await page.get_by_role("tab", name="Inbox").click()
+    await expect(page.get_by_role("link", name=NEAR)).to_be_visible()
+    await expect(page.get_by_role("link", name=UNFOCUSED)).to_be_visible()
+
+
+async def test_nothing_typed_while_the_save_looks_afresh_is_saved_unseen(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    await form.get_by_label("Title").fill("0.4")
+    await expect(form.get_by_role("status", name="What saving would do")).to_be_visible()
+    held: asyncio.Queue[Route] = asyncio.Queue()
+    await page.route("**/api/screening/thresholds-preview", held.put)
+    await form.get_by_role("button", name="Save", exact=True).click()
+    look = await held.get()
+    focus = form.get_by_role("spinbutton", name="Focus")
+    await expect(focus).to_be_disabled()
+    await look.continue_()
+    await page.unroute("**/api/screening/thresholds-preview")
+
+    confirm = form.get_by_role("button", name="Save and screen 1 posting")
+    await expect(confirm).to_be_visible()
+    await focus.fill("")  # an edit after it asks takes the question back
+    await expect(confirm).to_be_hidden()
+    await expect(form.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    assert (await saved_thresholds(client))["title"] == 0.5
+
+
+async def test_thresholds_saved_in_another_tab_take_the_question_back(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    await form.get_by_label("Title").fill("0.4")
+    await form.get_by_role("button", name="Save", exact=True).click()
+    confirm = form.get_by_role("button", name="Save and screen 1 posting")
+    await expect(confirm).to_be_visible()
+    elsewhere = {"title": 0.5, "location": 0.4, "focus": 0.99, "model": "gemini-decision-2"}
+    response = await client.put("/api/screening/posting-thresholds", json=elsewhere)
+    assert response.status_code == 204, response.text
+
+    # Saving the other form refreshes what is saved
+    discovery = page.get_by_role("form", name="Discovery filtering")
+    await discovery.get_by_label("Aggregator").fill("0.6")
+    await discovery.get_by_role("button", name="Save").click()
+
+    await expect(form.get_by_role("spinbutton", name="Focus")).to_have_value("0.99")
+    await expect(confirm).to_be_hidden()
+    await form.get_by_role("button", name="Save", exact=True).click()
+    await confirm.click()
+    await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
+    assert await saved_thresholds(client) == {"title": 0.4, "location": 0.4, "focus": 0.99}
+
+
+async def test_a_save_that_would_check_more_than_was_shown_asks_again(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    form = page.get_by_role("form", name="Posting Screening")
+    await form.get_by_label("Title").fill("0.4")
+    await form.get_by_role("button", name="Save", exact=True).click()
+    confirm = form.get_by_role("button", name="Save and screen 1 posting")
+    await expect(confirm).to_be_visible()
+    fake_llm.decisions.decide_with(by_title({"Another": {"title": noul(0.45)}}))
+    await ingested(
+        client,
+        pulled("n", title=NEAR),
+        pulled("u", title=UNFOCUSED),
+        pulled("in"),
+        pulled("another", title="Another"),
+    )
+    await run_queued_tasks()
+
+    await confirm.click()
+
+    await expect(form.get_by_role("alert")).to_contain_text("Not saved")
+    assert (await saved_thresholds(client))["title"] == 0.5
+    await form.get_by_role("button", name="Save and screen 2 postings").click()
+    await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
+    assert (await saved_thresholds(client))["title"] == 0.4
+
+
+async def test_discovery_thresholds_save_at_once_and_switching_the_model_resets_all_five(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings")
+    discovery = page.get_by_role("form", name="Discovery filtering")
+    await expect(discovery).to_contain_text("only to boards checked from then on")
+    await discovery.get_by_label("Aggregator").fill("0.6")
+    await discovery.get_by_role("button", name="Save").click()
+    await expect(discovery.get_by_text("Saved", exact=True)).to_be_visible()
+    status = (await client.get("/api/screening")).json()
+    assert status["discovery_thresholds"] == {"aggregator": 0.6, "it_services": 0.7}
+    assert status["waiting"] == 0
+
+    model = page.get_by_role("form", name="Screening model")
+    await model.get_by_role("combobox").select_option("gemini-decision-1")
+    await model.get_by_role("button", name="Switch model").click()
+
+    await expect(page.get_by_label("Screening", exact=True)).to_contain_text("gemini-decision-1")
+    await expect(discovery.get_by_label("Aggregator")).to_have_value("0.4")
+    posting = page.get_by_role("form", name="Posting Screening")
+    await expect(posting.get_by_label("Title")).to_have_value("0.3")
+    await expect(posting.get_by_label("Focus")).to_have_value("0.1")
+    await expect(page.get_by_role("definition").filter(has_text="3")).to_be_visible()

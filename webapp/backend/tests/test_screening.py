@@ -3,7 +3,7 @@
 real Postgres, with the fake Decisions API answering."""
 
 import json
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Any
 
@@ -27,7 +27,6 @@ from job_scout.llm.decisions import (
 )
 from job_scout.llm.fake import FakeDecisions, FakeLlm
 from job_scout.llm.interface import Failure, ModelChoice
-from job_scout.screening.tasks import ANSWERED_FIRST
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -41,14 +40,6 @@ BACKEND = {
     "is_not": "a specialized subfield such as infrastructure or machine learning",
 }
 PLATFORM = {"centres_on": "developer platforms", "is_not": None}
-
-
-@pytest.fixture(autouse=True)
-def forget_answered_first() -> Iterator[None]:
-    """No test goes on from another's answered first request."""
-    ANSWERED_FIRST.forget()
-    yield
-    ANSWERED_FIRST.forget()
 
 
 @pytest.fixture
@@ -208,6 +199,7 @@ async def test_a_posting_whose_title_and_location_pass_screens_in_with_every_sco
         "title": 0.93,
         "location": 0.71,
         "target_title": STAFF,
+        "target_title_matched": True,
         "target_title_probabilities": {DATA: 0.3, STAFF: 0.6, "other": 0.1},
         "focuses": None,
     }
@@ -475,13 +467,9 @@ async def test_without_a_google_key_postings_wait_unscreened_until_one_is_saved(
     # No keyword rule stands in
     assert fake_decisions.calls == []
     assert {each["screened_in"] for each in (await board_postings(client)).values()} == {None}
-    assert await screening(client) == {
-        "model": "gemini-decision-2",
-        "has_google_key": False,
-        "has_rules": True,
-        "waiting": 2,
-        "unscreened": 2,
-    }
+    status = await screening(client)
+    assert (status["has_google_key"], status["has_rules"]) == (False, True)
+    assert (status["waiting"], status["unscreened"]) == (2, 2)
 
     await add_google_key(client)
     await run_queued_tasks()
@@ -586,7 +574,8 @@ async def test_a_focus_request_that_fails_records_the_first_request_all_the_same
     await run_queued_tasks()
 
     assert [call["outcome"] for call in decisions_calls(settings)] == ["ok"]
-    assert (await board_postings(api))["p1"]["screened_in"] is None
+    found = (await board_postings(api))["p1"]
+    assert (found["screened_in"], found["focus_check_due"]) == (False, True)
 
 
 async def test_a_call_the_worker_puts_off_for_its_pacing_is_made_later_and_places_no_wait(
@@ -677,7 +666,7 @@ async def test_answers_that_cannot_be_scored_record_the_request_of_every_attempt
     assert (await board_postings(api))["p1"]["screened_in"] is None
 
 
-async def test_a_focus_request_that_raises_records_the_first_request_of_every_attempt(
+async def test_a_focus_request_that_raises_is_tried_again_without_asking_the_first_again(
     api: httpx.AsyncClient,
     run_queued_tasks: RunTasks,
     fake_decisions: FakeDecisions,
@@ -695,9 +684,11 @@ async def test_a_focus_request_that_raises_records_the_first_request_of_every_at
     await ingested(api, pulled("p1", title=STAFF))
     await run_queued_tasks()
 
-    # Three attempts, each with its first request answered and recorded
-    assert [call["outcome"] for call in decisions_calls(settings)] == ["ok"] * 3
-    assert (await board_postings(api))["p1"]["screened_in"] is None
+    # Three attempts, the first request answered and recorded once
+    assert [len(call.questions) for call in fake_decisions.calls] == [3, 1, 1, 1]
+    assert [call["outcome"] for call in decisions_calls(settings)] == ["ok"]
+    found = (await board_postings(api))["p1"]
+    assert (found["screened_in"], found["focus_check_due"]) == (False, True)
 
 
 async def test_a_failed_screening_is_not_tried_again_until_the_google_key_is_saved(

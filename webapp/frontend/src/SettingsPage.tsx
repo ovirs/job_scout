@@ -67,6 +67,7 @@ import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
 import { MissingPrice, ModelPricesSection, costText } from './ModelPrices'
 import { refusal } from './refusal'
+import { ScreeningTuning } from './ScreeningTuning'
 import { STEP_NAMES } from './steps'
 import { Loading } from './Waiting'
 
@@ -991,7 +992,8 @@ function CompanyLimitForm({ saved }: { saved: number | null }) {
   )
 }
 
-/** Screening: the model it runs on, and the open postings waiting to be screened. */
+/** Screening: the model it runs on, the open postings waiting to be screened, and the model's
+ * thresholds. */
 function ScreeningSection() {
   const screening = useQuery(getScreeningOptions())
 
@@ -1006,27 +1008,30 @@ function ScreeningSection() {
       {screening.isPending && <Loading />}
       {screening.isError && <p role="alert">Could not load Screening.</p>}
       {screening.data && (
-        <dl aria-label="Screening">
-          <dt>Model</dt>
-          <dd>
-            <code>{screening.data.model}</code>
-          </dd>
-          <dt>Waiting to be screened</dt>
-          <dd>
-            {screening.data.waiting}
-            {screening.data.unscreened > 0 &&
-              ` (${screening.data.unscreened} never screened yet)`}
-            {!screening.data.has_google_key && (
-              <span className="missing"> Add a Google key to screen them.</span>
-            )}
-            {screening.data.has_google_key && !screening.data.has_rules && (
-              <span className="missing">
-                {' '}
-                Name a Target Title and an Acceptable Location in your Screening Rules.
-              </span>
-            )}
-          </dd>
-        </dl>
+        <>
+          <dl aria-label="Screening">
+            <dt>Model</dt>
+            <dd>
+              <code>{screening.data.model}</code>
+            </dd>
+            <dt>Waiting to be screened</dt>
+            <dd>
+              {screening.data.waiting}
+              {screening.data.unscreened > 0 &&
+                ` (${screening.data.unscreened} never screened yet)`}
+              {!screening.data.has_google_key && (
+                <span className="missing"> Add a Google key to screen them.</span>
+              )}
+              {screening.data.has_google_key && !screening.data.has_rules && (
+                <span className="missing">
+                  {' '}
+                  Name a Target Title and an Acceptable Location in your Screening Rules.
+                </span>
+              )}
+            </dd>
+          </dl>
+          <ScreeningTuning screening={screening.data} />
+        </>
       )}
     </>
   )

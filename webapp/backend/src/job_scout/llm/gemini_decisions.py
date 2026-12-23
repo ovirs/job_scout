@@ -31,6 +31,7 @@ from job_scout.llm.decisions import (
     DecisionRequest,
     NoulAnswer,
     Question,
+    about_tokens,
 )
 from job_scout.llm.gemini_client import TIMEOUT_MS
 from job_scout.llm.interface import Failure, ModelChoice, Outcome, Usage
@@ -50,9 +51,6 @@ BACK_OFF_SECONDS = 60.0
 # The minute the limits count over, and the shortest a call is put off for
 WINDOW_SECONDS = 60.0
 SHORTEST_PUT_OFF_SECONDS = 1.0
-
-# About how many characters make a token, to count a call's tokens before Google does
-CHARS_PER_TOKEN = 4
 
 # What Google answers when it refuses every call because of the key or the project's billing,
 # as for the Gemini API (see `gemini_adapter`)
@@ -107,12 +105,12 @@ class Pacer:
             self._made.popleft()
         if now < self._backing_off_until:  # no call at all, a follow-up included
             return max(self._backing_off_until - now, SHORTEST_PUT_OFF_SECONDS)
-        tokens = _tokens(request.size())
+        tokens = about_tokens(request.size())
         if request.follow_up and following is not None and following.kept_requests:
             # In the room kept for it, which is now its own
             following.kept_tokens = following.kept_requests = 0
             return self._count(Made(now, tokens))
-        kept = 0 if request.follow_up else _tokens(request.follow_up_size)
+        kept = 0 if request.follow_up else about_tokens(request.follow_up_size)
         made = Made(now, tokens, kept_tokens=kept, kept_requests=1 if kept else 0)
         wait = self._until_room_for(now, made)
         if wait > 0:
@@ -144,10 +142,6 @@ class Pacer:
             tokens -= each.all_tokens
             room_at = each.at + WINDOW_SECONDS
         return room_at - now
-
-
-def _tokens(size: int) -> int:
-    return math.ceil(size / CHARS_PER_TOKEN)
 
 
 # The worker's pacer: every Decisions call the process makes shares it

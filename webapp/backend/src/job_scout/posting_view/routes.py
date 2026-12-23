@@ -9,7 +9,7 @@ from job_scout.posting_view import domain as posting_view
 from job_scout.posting_view.domain import ListName, Sort
 from job_scout.posting_view.schemas import JobPostingRead
 from job_scout.routing import Owner, Session
-from job_scout.screening.questions import ScreeningQuestion
+from job_scout.settings.screening import ScreeningQuestion
 
 router = APIRouter(prefix="/api")
 

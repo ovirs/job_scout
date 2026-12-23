@@ -6,7 +6,7 @@ posting is closed, its Evaluations and its Screening. An untriaged Pipeline post
 screened out, unless the user asked to evaluate it anyway, is on the Screened out list
 alone, rather than waiting to be evaluated or on the inbox or skip list by an Evaluation
 of a text, or Screening Rules, it no longer screens in on: near misses first, by how far
-below the thresholds of the owner's Screening model it scored. A triaged one stays on its
+below the owner's Screening thresholds it scored. A triaged one stays on its
 Triage's list.
 """
 
@@ -23,8 +23,9 @@ from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.prompt import Recommendation
 from job_scout.job_postings.models import JobPosting
 from job_scout.posting_view.schemas import JobPostingRead
-from job_scout.screening.questions import ScreeningQuestion, ScreeningScores, Thresholds, thresholds
-from job_scout.settings import domain as provider_settings
+from job_scout.screening.questions import ScreeningScores
+from job_scout.settings import screening as screening_settings
+from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage import domain as triage
 from job_scout.triage.models import Triage
 
@@ -43,7 +44,7 @@ class Entry:
     latest_evaluation: Evaluation | None  # done or not
     current_evaluation: Evaluation | None  # the latest done one
     application: Application | None  # the live one
-    thresholds: Thresholds  # of the owner's Screening model, which it is shown against
+    thresholds: PostingThresholds  # the owner's, which its scores are shown against
 
     def screening_scores(self) -> ScreeningScores | None:
         scores = self.posting.screening_scores
@@ -74,7 +75,7 @@ async def entries(
     live_applications = await applications.live_by_posting(
         session, owner_id=owner_id, job_posting_ids=ids
     )
-    shown_against = thresholds(await provider_settings.screening_model(session, owner_id=owner_id))
+    thresholds = (await screening_settings.read(session, owner_id=owner_id)).posting
     return [
         Entry(
             posting,
@@ -82,7 +83,7 @@ async def entries(
             latest.get(posting.id),
             current.get(posting.id),
             live_applications.get(posting.id),
-            shown_against,
+            thresholds,
         )
         for posting in postings
     ]

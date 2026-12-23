@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EstimateSearchRequestsData, EstimateSearchRequestsErrors, EstimateSearchRequestsResponses, EtlSearchesData, EtlSearchesErrors, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, EvaluateAnywayData, EvaluateAnywayErrors, EvaluateAnywayResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCostsData, GetCostsErrors, GetCostsResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDiscoveryOptionsData, GetDiscoveryOptionsResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetLlmUsageData, GetLlmUsageResponses, GetScreeningData, GetScreeningResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListAtsFrequenciesData, ListAtsFrequenciesResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListLeadsData, ListLeadsResponses, ListModelPricesData, ListModelPricesResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchedAtssData, ListSearchedAtssResponses, ListSearchesData, ListSearchesResponses, ListSearchProvidersData, ListSearchProvidersResponses, ListSearchRequestsData, ListSearchRequestsResponses, ListWaitsData, ListWaitsResponses, ListWatchlistData, ListWatchlistResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RemoveSearchProviderKeyData, RemoveSearchProviderKeyErrors, RemoveSearchProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportPullOutcomeData, ReportPullOutcomeErrors, ReportPullOutcomeResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, ResetModelPriceData, ResetModelPriceErrors, ResetModelPriceResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveAtsFrequencyData, SaveAtsFrequencyErrors, SaveAtsFrequencyResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDiscoveryOptionsData, SaveDiscoveryOptionsErrors, SaveDiscoveryOptionsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveModelPriceData, SaveModelPriceErrors, SaveModelPriceResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyErrors, SaveSearchProviderFrequencyResponses, SaveSearchProviderKeyData, SaveSearchProviderKeyErrors, SaveSearchProviderKeyResponses, SaveSearchProviderMonthlyCapData, SaveSearchProviderMonthlyCapErrors, SaveSearchProviderMonthlyCapResponses, SaveSearchProviderPagesData, SaveSearchProviderPagesErrors, SaveSearchProviderPagesResponses, SaveSerperFreshnessData, SaveSerperFreshnessErrors, SaveSerperFreshnessResponses, SaveSerperFullSweepData, SaveSerperFullSweepErrors, SaveSerperFullSweepResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyErrors, SaveTargetTitleFrequencyResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitBoardSnapshotData, SubmitBoardSnapshotResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, SubmitSearchResultsData, SubmitSearchResultsErrors, SubmitSearchResultsResponses, TryWaitAgainData, TryWaitAgainErrors, TryWaitAgainResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
+import type { AbandonClippingData, AbandonClippingErrors, AbandonClippingResponses, AddApplicationNoteData, AddApplicationNoteErrors, AddApplicationNoteResponses, AddDealBreakerData, AddDealBreakerErrors, AddDealBreakerResponses, AddJobPostingNoteData, AddJobPostingNoteErrors, AddJobPostingNoteResponses, AddToWatchlistData, AddToWatchlistErrors, AddToWatchlistResponses, CloseJobPostingData, CloseJobPostingErrors, CloseJobPostingResponses, ConfirmClippingData, ConfirmClippingErrors, ConfirmClippingResponses, DeleteApplicationData, DeleteApplicationErrors, DeleteApplicationResponses, DeleteCoverLetterDraftData, DeleteCoverLetterDraftErrors, DeleteCoverLetterDraftResponses, DeleteDealBreakerData, DeleteDealBreakerErrors, DeleteDealBreakerResponses, DeleteNoteData, DeleteNoteErrors, DeleteNoteResponses, EditDealBreakerData, EditDealBreakerErrors, EditDealBreakerResponses, EstimateSearchRequestsData, EstimateSearchRequestsErrors, EstimateSearchRequestsResponses, EtlSearchesData, EtlSearchesErrors, EtlSearchesResponses, EtlWatchlistData, EtlWatchlistErrors, EtlWatchlistResponses, EvaluateAnywayData, EvaluateAnywayErrors, EvaluateAnywayResponses, FindSimilarJobPostingsData, FindSimilarJobPostingsErrors, FindSimilarJobPostingsResponses, GenerateCoverLetterData, GenerateCoverLetterErrors, GenerateCoverLetterResponses, GetApplicationData, GetApplicationErrors, GetApplicationResponses, GetClippingData, GetClippingErrors, GetClippingResponses, GetCostsData, GetCostsErrors, GetCostsResponses, GetCoverLetterData, GetCoverLetterErrors, GetCoverLetterResponses, GetCurrentDealBreakersData, GetCurrentDealBreakersResponses, GetCurrentDocumentData, GetCurrentDocumentErrors, GetCurrentDocumentResponses, GetCurrentEvaluationData, GetCurrentEvaluationErrors, GetCurrentEvaluationResponses, GetCurrentScreeningRulesData, GetCurrentScreeningRulesResponses, GetDealBreakerSetVersionData, GetDealBreakerSetVersionErrors, GetDealBreakerSetVersionResponses, GetDiscoveryOptionsData, GetDiscoveryOptionsResponses, GetDocumentVersionData, GetDocumentVersionErrors, GetDocumentVersionResponses, GetJobPostingData, GetJobPostingErrors, GetJobPostingResponses, GetLlmUsageData, GetLlmUsageResponses, GetScreeningData, GetScreeningResponses, GetScreeningRulesVersionData, GetScreeningRulesVersionErrors, GetScreeningRulesVersionResponses, GetSetupData, GetSetupResponses, HideModelData, HideModelErrors, HideModelResponses, ListApplicationNotesData, ListApplicationNotesErrors, ListApplicationNotesResponses, ListApplicationsData, ListApplicationsErrors, ListApplicationsResponses, ListAtsFrequenciesData, ListAtsFrequenciesResponses, ListDefaultsData, ListDefaultsResponses, ListEvaluationsData, ListEvaluationsErrors, ListEvaluationsResponses, ListJobPostingNotesData, ListJobPostingNotesErrors, ListJobPostingNotesResponses, ListJobPostingsData, ListJobPostingsErrors, ListJobPostingsResponses, ListLeadsData, ListLeadsResponses, ListModelPricesData, ListModelPricesResponses, ListModelsData, ListModelsResponses, ListOfferedModelsData, ListOfferedModelsResponses, ListProvidersData, ListProvidersResponses, ListSearchedAtssData, ListSearchedAtssResponses, ListSearchesData, ListSearchesResponses, ListSearchProvidersData, ListSearchProvidersResponses, ListSearchRequestsData, ListSearchRequestsResponses, ListWaitsData, ListWaitsResponses, ListWatchlistData, ListWatchlistResponses, PreviewPostingThresholdsData, PreviewPostingThresholdsErrors, PreviewPostingThresholdsResponses, RefreshModelsData, RefreshModelsResponses, RemoveFromWatchlistData, RemoveFromWatchlistErrors, RemoveFromWatchlistResponses, RemoveProviderKeyData, RemoveProviderKeyErrors, RemoveProviderKeyResponses, RemoveSearchProviderKeyData, RemoveSearchProviderKeyErrors, RemoveSearchProviderKeyResponses, RenameWatchlistEntryData, RenameWatchlistEntryErrors, RenameWatchlistEntryResponses, ReopenJobPostingData, ReopenJobPostingErrors, ReopenJobPostingResponses, ReportAdaptersData, ReportAdaptersErrors, ReportAdaptersResponses, ReportPullOutcomeData, ReportPullOutcomeErrors, ReportPullOutcomeResponses, ReportSearchFailureData, ReportSearchFailureErrors, ReportSearchFailureResponses, RerunEvaluationData, RerunEvaluationErrors, RerunEvaluationResponses, RerunUnactedEvaluationsData, RerunUnactedEvaluationsResponses, ResetModelPriceData, ResetModelPriceErrors, ResetModelPriceResponses, RestoreCoverLetterDraftData, RestoreCoverLetterDraftErrors, RestoreCoverLetterDraftResponses, RetryClippingData, RetryClippingErrors, RetryClippingResponses, ReviseCoverLetterData, ReviseCoverLetterErrors, ReviseCoverLetterResponses, SaveAtsFrequencyData, SaveAtsFrequencyErrors, SaveAtsFrequencyResponses, SaveCoverLetterDraftData, SaveCoverLetterDraftErrors, SaveCoverLetterDraftResponses, SaveDefaultsData, SaveDefaultsErrors, SaveDefaultsResponses, SaveDiscoveryOptionsData, SaveDiscoveryOptionsErrors, SaveDiscoveryOptionsResponses, SaveDiscoveryThresholdsData, SaveDiscoveryThresholdsErrors, SaveDiscoveryThresholdsResponses, SaveDocumentData, SaveDocumentErrors, SaveDocumentResponses, SaveModelPriceData, SaveModelPriceErrors, SaveModelPriceResponses, SavePostingThresholdsData, SavePostingThresholdsErrors, SavePostingThresholdsResponses, SaveProviderKeyData, SaveProviderKeyErrors, SaveProviderKeyResponses, SaveScreeningRulesData, SaveScreeningRulesErrors, SaveScreeningRulesResponses, SaveSearchProviderFrequencyData, SaveSearchProviderFrequencyErrors, SaveSearchProviderFrequencyResponses, SaveSearchProviderKeyData, SaveSearchProviderKeyErrors, SaveSearchProviderKeyResponses, SaveSearchProviderMonthlyCapData, SaveSearchProviderMonthlyCapErrors, SaveSearchProviderMonthlyCapResponses, SaveSearchProviderPagesData, SaveSearchProviderPagesErrors, SaveSearchProviderPagesResponses, SaveSerperFreshnessData, SaveSerperFreshnessErrors, SaveSerperFreshnessResponses, SaveSerperFullSweepData, SaveSerperFullSweepErrors, SaveSerperFullSweepResponses, SaveShowSnapshotsData, SaveShowSnapshotsErrors, SaveShowSnapshotsResponses, SaveTargetTitleFrequencyData, SaveTargetTitleFrequencyErrors, SaveTargetTitleFrequencyResponses, SetApplicationStateData, SetApplicationStateErrors, SetApplicationStateResponses, SetJobPostingTriageData, SetJobPostingTriageErrors, SetJobPostingTriageResponses, StartApplicationData, StartApplicationErrors, StartApplicationResponses, SubmitBoardSnapshotData, SubmitBoardSnapshotResponses, SubmitClippingData, SubmitClippingErrors, SubmitClippingResponses, SubmitSearchResultsData, SubmitSearchResultsErrors, SubmitSearchResultsResponses, SwitchScreeningModelData, SwitchScreeningModelErrors, SwitchScreeningModelResponses, TryWaitAgainData, TryWaitAgainErrors, TryWaitAgainResponses, UnhideModelData, UnhideModelErrors, UnhideModelResponses, WriteSearchWordsAgainData, WriteSearchWordsAgainErrors, WriteSearchWordsAgainResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -474,12 +474,77 @@ export const writeSearchWordsAgain = <ThrowOnError extends boolean = false>(opti
 /**
  * Get Screening
  *
- * How Screening stands: the model it calls, whether it can run (it needs a Google key,
- * and a Target Title and an Acceptable Location in the Screening Rules), and how many open
- * Pipeline postings wait to be screened. Without a Google key they are stored unscreened,
- * with no keyword rule in its place.
+ * How Screening stands: the model it calls and its thresholds, whether it can run (it
+ * needs a Google key, and a Target Title and an Acceptable Location in the Screening Rules),
+ * and how many open Pipeline postings wait to be screened. Without a Google key they are
+ * stored unscreened, with no keyword rule in its place.
  */
 export const getScreening = <ThrowOnError extends boolean = false>(options?: Options<GetScreeningData, ThrowOnError>): RequestResult<GetScreeningResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetScreeningResponses, unknown, ThrowOnError>({ url: '/api/screening', ...options });
+
+/**
+ * Preview Posting Thresholds
+ *
+ * What saving these posting thresholds would do to the open Pipeline postings, judged
+ * from the scores they have: free, it calls no model, and it saves and queues nothing.
+ */
+export const previewPostingThresholds = <ThrowOnError extends boolean = false>(options: Options<PreviewPostingThresholdsData, ThrowOnError>): RequestResult<PreviewPostingThresholdsResponses, PreviewPostingThresholdsErrors, ThrowOnError> => (options.client ?? client).post<PreviewPostingThresholdsResponses, PreviewPostingThresholdsErrors, ThrowOnError>({
+    url: '/api/screening/thresholds-preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save Posting Thresholds
+ *
+ * Save the posting thresholds, and judge every pulled posting by them on the scores it
+ * has. A posting that newly passes title and location but was never asked the Focuses it
+ * needs is asked them alone, and screens in only if one fits. Refused, saving nothing, when
+ * that takes a Focus check not among `confirmed_focus_checks`: preview and confirm again.
+ * Refused too when the thresholds are for a model since switched away from.
+ */
+export const savePostingThresholds = <ThrowOnError extends boolean = false>(options: Options<SavePostingThresholdsData, ThrowOnError>): RequestResult<SavePostingThresholdsResponses, SavePostingThresholdsErrors, ThrowOnError> => (options.client ?? client).put<SavePostingThresholdsResponses, SavePostingThresholdsErrors, ThrowOnError>({
+    url: '/api/screening/posting-thresholds',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Save Discovery Thresholds
+ *
+ * Save the thresholds for the boards Discovery finds from now on. It checks nothing
+ * again: the Watchlist, earlier decisions and every posting stay as they are. Refused when
+ * the thresholds are for a model since switched away from.
+ */
+export const saveDiscoveryThresholds = <ThrowOnError extends boolean = false>(options: Options<SaveDiscoveryThresholdsData, ThrowOnError>): RequestResult<SaveDiscoveryThresholdsResponses, SaveDiscoveryThresholdsErrors, ThrowOnError> => (options.client ?? client).put<SaveDiscoveryThresholdsResponses, SaveDiscoveryThresholdsErrors, ThrowOnError>({
+    url: '/api/screening/discovery-thresholds',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Switch Screening Model
+ *
+ * Screen with another model from now on. All five thresholds go back to those shipped for
+ * it, and every open Pipeline posting is screened again; boards already decided are not
+ * checked again. Changes nothing for the model in use already.
+ */
+export const switchScreeningModel = <ThrowOnError extends boolean = false>(options: Options<SwitchScreeningModelData, ThrowOnError>): RequestResult<SwitchScreeningModelResponses, SwitchScreeningModelErrors, ThrowOnError> => (options.client ?? client).put<SwitchScreeningModelResponses, SwitchScreeningModelErrors, ThrowOnError>({
+    url: '/api/screening/model',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get Setup

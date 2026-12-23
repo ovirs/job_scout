@@ -715,6 +715,43 @@ export type DiscoveryOptionsBody = {
 };
 
 /**
+ * DiscoveryThresholdsBody
+ *
+ * The score at which each question about a board Discovery found rejects it: whether it
+ * is an Aggregator's, or an IT Services Firm's.
+ */
+export type DiscoveryThresholdsBody = {
+    /**
+     * Aggregator
+     */
+    aggregator: number;
+    /**
+     * It Services
+     */
+    it_services: number;
+};
+
+/**
+ * DiscoveryThresholdsSave
+ *
+ * New Discovery thresholds, for the model they were chosen for.
+ */
+export type DiscoveryThresholdsSave = {
+    /**
+     * Aggregator
+     */
+    aggregator: number;
+    /**
+     * It Services
+     */
+    it_services: number;
+    /**
+     * Model
+     */
+    model: string;
+};
+
+/**
  * DocumentSave
  */
 export type DocumentSave = {
@@ -1271,6 +1308,10 @@ export type JobPostingRead = {
      */
     screening_failed: Array<ScreeningFailureRead>;
     /**
+     * Focus Check Due
+     */
+    focus_check_due: boolean;
+    /**
      * Evaluate Anyway
      */
     evaluate_anyway: boolean;
@@ -1625,6 +1666,55 @@ export type PostingCopyRead = {
 };
 
 /**
+ * PostingThresholdsBody
+ *
+ * The score each question about a posting must reach to pass; a Focus's, that of the
+ * best of the Focuses asked.
+ */
+export type PostingThresholdsBody = {
+    /**
+     * Title
+     */
+    title: number;
+    /**
+     * Location
+     */
+    location: number;
+    /**
+     * Focus
+     */
+    focus: number;
+};
+
+/**
+ * PostingThresholdsSave
+ *
+ * New posting thresholds, for the model they were chosen for.
+ */
+export type PostingThresholdsSave = {
+    /**
+     * Title
+     */
+    title: number;
+    /**
+     * Location
+     */
+    location: number;
+    /**
+     * Focus
+     */
+    focus: number;
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Confirmed Focus Checks
+     */
+    confirmed_focus_checks?: Array<number>;
+};
+
+/**
  * PriceChangeRead
  *
  * A change of price a Provider has announced.
@@ -1841,19 +1931,49 @@ export type ScreeningFailureRead = {
     threshold: number;
 };
 
+/**
+ * ScreeningModelRead
+ *
+ * A model Screening may call, with thresholds for its scores.
+ */
+export type ScreeningModelRead = {
+    /**
+     * Model
+     */
+    model: string;
+    posting: PostingThresholdsBody;
+    discovery: DiscoveryThresholdsBody;
+};
+
+/**
+ * ScreeningModelSave
+ */
+export type ScreeningModelSave = {
+    /**
+     * Model
+     */
+    model: string;
+};
+
 export type ScreeningQuestion = 'title' | 'location' | 'focus';
 
 /**
  * ScreeningRead
  *
- * How Screening stands: the model it calls on Google's Gemini Decisions API, whether it
- * can run, and the unscreened backlog.
+ * How Screening stands: the model it calls on Google's Gemini Decisions API and the
+ * thresholds of its scores, whether it can run, and the unscreened backlog.
  */
 export type ScreeningRead = {
     /**
      * Model
      */
     model: string;
+    posting_thresholds: PostingThresholdsBody;
+    discovery_thresholds: DiscoveryThresholdsBody;
+    /**
+     * Models
+     */
+    models: Array<ScreeningModelRead>;
     /**
      * Has Google Key
      */
@@ -1936,6 +2056,10 @@ export type ScreeningScores = {
      * Target Title
      */
     target_title: string;
+    /**
+     * Target Title Matched
+     */
+    target_title_matched?: boolean | null;
     /**
      * Target Title Probabilities
      */
@@ -2409,6 +2533,51 @@ export type Technology = {
      * Alternative Group
      */
     alternative_group: number | null;
+};
+
+/**
+ * ThresholdsPreviewRead
+ *
+ * What saving posting thresholds would do to the open Pipeline postings, from the scores
+ * they have.
+ */
+export type ThresholdsPreviewRead = {
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Newly Pass
+     */
+    newly_pass: number;
+    /**
+     * Screen In
+     */
+    screen_in: number;
+    /**
+     * Screen Out
+     */
+    screen_out: number;
+    /**
+     * Focus Checks
+     */
+    focus_checks: Array<number>;
+    /**
+     * Focus Checks Waiting
+     */
+    focus_checks_waiting: number;
+    /**
+     * Need Description
+     */
+    need_description: number;
+    /**
+     * To Screen
+     */
+    to_screen: number;
+    /**
+     * Focus Checks Cost
+     */
+    focus_checks_cost: number | null;
 };
 
 /**
@@ -3992,6 +4161,106 @@ export type GetScreeningResponses = {
 };
 
 export type GetScreeningResponse = GetScreeningResponses[keyof GetScreeningResponses];
+
+export type PreviewPostingThresholdsData = {
+    body: PostingThresholdsBody;
+    path?: never;
+    query?: never;
+    url: '/api/screening/thresholds-preview';
+};
+
+export type PreviewPostingThresholdsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PreviewPostingThresholdsError = PreviewPostingThresholdsErrors[keyof PreviewPostingThresholdsErrors];
+
+export type PreviewPostingThresholdsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ThresholdsPreviewRead;
+};
+
+export type PreviewPostingThresholdsResponse = PreviewPostingThresholdsResponses[keyof PreviewPostingThresholdsResponses];
+
+export type SavePostingThresholdsData = {
+    body: PostingThresholdsSave;
+    path?: never;
+    query?: never;
+    url: '/api/screening/posting-thresholds';
+};
+
+export type SavePostingThresholdsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SavePostingThresholdsError = SavePostingThresholdsErrors[keyof SavePostingThresholdsErrors];
+
+export type SavePostingThresholdsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SavePostingThresholdsResponse = SavePostingThresholdsResponses[keyof SavePostingThresholdsResponses];
+
+export type SaveDiscoveryThresholdsData = {
+    body: DiscoveryThresholdsSave;
+    path?: never;
+    query?: never;
+    url: '/api/screening/discovery-thresholds';
+};
+
+export type SaveDiscoveryThresholdsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveDiscoveryThresholdsError = SaveDiscoveryThresholdsErrors[keyof SaveDiscoveryThresholdsErrors];
+
+export type SaveDiscoveryThresholdsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SaveDiscoveryThresholdsResponse = SaveDiscoveryThresholdsResponses[keyof SaveDiscoveryThresholdsResponses];
+
+export type SwitchScreeningModelData = {
+    body: ScreeningModelSave;
+    path?: never;
+    query?: never;
+    url: '/api/screening/model';
+};
+
+export type SwitchScreeningModelErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SwitchScreeningModelError = SwitchScreeningModelErrors[keyof SwitchScreeningModelErrors];
+
+export type SwitchScreeningModelResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SwitchScreeningModelResponse = SwitchScreeningModelResponses[keyof SwitchScreeningModelResponses];
 
 export type GetSetupData = {
     body?: never;

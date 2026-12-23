@@ -4,14 +4,22 @@ to the costly extraction and Evaluation (ADR 0002). Manual Entries and closed po
 never screened.
 
 A posting needs Screening when it has none yet, or when what its latest one read has changed
-since: its text (its content hash), or what Screening reads of the Screening Rules (see
-`questions.Rules.hash`). So saving Screening Rules re-screens every open Pipeline posting,
-unless the save changes nothing Screening reads, such as Discovery's search words.
+since: its text (its content hash), what Screening reads of the Screening Rules (see
+`questions.Rules.hash`), or the screening model. So saving Screening Rules re-screens every
+open Pipeline posting, unless the save changes nothing Screening reads, such as Discovery's
+search words; and so does switching the model. Either withdraws every Screening there and
+then (see `job_postings.withdraw_screenings`), so no posting goes on by an earlier one.
+
+Changing the thresholds screens nothing again: the stored scores are judged afresh (see
+`tuning`). Only a posting that passes title and location, and was never asked the Focuses it
+then needs, is due that check: a run of it asks the Focuses alone. So is one between its two
+requests, or whose second failed (see `keep_first`), so that a request answered is never made
+again for the same posting text, Screening Rules and model.
 
 What needs Screening is looked for every minute, and at once when it may have changed: a
-board snapshot stored, Screening Rules saved, a Google key saved. Each look queues a
-Screening run (see `llm_runs`) for each posting that needs one, the newest published first,
-up to `QUEUED_AT_MOST` under way at once, so that a First Run's tens of thousands of
+board snapshot stored; Screening Rules, thresholds, the model or a Google key saved. Each look
+queues a Screening run (see `llm_runs`) for each posting that needs one, the newest published
+first, up to `QUEUED_AT_MOST` under way at once, so that a First Run's tens of thousands of
 postings never flood the queue. A run is automatic work: it waits behind every user-started
 run, and waits off the queue while Google refuses calls because of the account (see
 `waits`). Its calls are recorded with their tokens.
@@ -20,20 +28,23 @@ Without a Google key, or without a Target Title and an Acceptable Location, noth
 screened: the postings are stored unscreened, and wait. No keyword rule stands in.
 
 A posting is never looked for while one of its runs is under way, so its runs come one at a
-time, and one that read what has changed since leaves it needing Screening again for the
-next look. A run that failed is not queued again for the same posting text, Screening
-Rules and model until Google's key is saved again, since the same request would fail the
-same way; except that a call that failed for no reason of its own is tried again an hour on.
+time. Whether it still needs its run is asked again as each attempt starts and before its
+second request, and what the run read as it stores its scores: those of a text, Screening
+Rules or a model changed since stay on the run alone, never on the posting, which needs
+Screening again for the next look, even once they are the same again (see
+`JobPosting.screening_version`). A run that failed is not queued again until one of them
+changed or Google's key is saved again, since the same request would fail the same way;
+except that a call that failed for no reason of its own is tried again an hour on.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, get_args
+from typing import get_args
 
 import procrastinate
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -47,12 +58,15 @@ from job_scout.screening.questions import (
     Rules,
     ScreeningScores,
     TargetTitle,
-    thresholds,
+    Verdict,
+    judge,
 )
 from job_scout.screening_rules import domain as screening_rules
 from job_scout.screening_rules.models import ScreeningRulesVersion
 from job_scout.settings import domain as provider_settings
+from job_scout.settings import screening as screening_settings
 from job_scout.settings.models import ProviderKey
+from job_scout.settings.screening import PostingThresholds, ScreeningSettings
 
 # The most Screening runs one owner has under way at once: well above what the pacing calls
 # in the minute until the next look
@@ -117,7 +131,7 @@ async def basis(session: AsyncSession, *, owner_id: uuid.UUID) -> Basis | None:
         version=version,
         rules=rules,
         rules_hash=rules.hash(),
-        model=await provider_settings.screening_model(session, owner_id=owner_id),
+        model=(await screening_settings.read(session, owner_id=owner_id)).model,
         key_saved_at=key.saved_at,
     )
 
@@ -127,7 +141,7 @@ async def _google_key(session: AsyncSession, owner_id: uuid.UUID) -> ProviderKey
     return keys.get(provider_settings.SCREENING_PROVIDER)
 
 
-def _screenable(owner_id: uuid.UUID) -> ColumnElement[bool]:
+def screenable(owner_id: uuid.UUID) -> ColumnElement[bool]:
     """The owner's open Pipeline postings: the only ones ever screened."""
     return and_(
         JobPosting.owner_id == owner_id,
@@ -136,17 +150,32 @@ def _screenable(owner_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
-def _needs_screening(rules_hash: str | None) -> ColumnElement[bool]:
-    """A posting with no Screening yet, or whose latest read text or rules since changed;
-    with no rules to screen against, only one with no Screening yet."""
-    never = JobPosting.screening_rules_version_id.is_(None)
-    if rules_hash is None:
-        return never
-    return or_(
-        never,
-        JobPosting.screened_content_hash.is_distinct_from(JobPosting.content_hash),
-        JobPosting.screened_rules_hash.is_distinct_from(rules_hash),
+def up_to_date(rules_hash: str, model: str) -> ColumnElement[bool]:
+    """A posting whose scores are of its current text, against these rules, by this model."""
+    return and_(
+        JobPosting.screened_content_hash.is_not_distinct_from(JobPosting.content_hash),
+        JobPosting.screened_rules_hash.is_not_distinct_from(rules_hash),
+        JobPosting.screened_model.is_not_distinct_from(model),
     )
+
+
+def _is_up_to_date(posting: JobPosting, rules_hash: str, model: str) -> bool:
+    """`up_to_date`, of a posting read."""
+    return (posting.screened_content_hash, posting.screened_rules_hash, posting.screened_model) == (
+        posting.content_hash,
+        rules_hash,
+        model,
+    )
+
+
+def _never_screened() -> ColumnElement[bool]:
+    return JobPosting.screening_rules_version_id.is_(None)
+
+
+def _needs_screening(rules_hash: str, model: str) -> ColumnElement[bool]:
+    """A posting whose scores are not up to date, if it has any, or that is due the Focus
+    check it was never asked."""
+    return or_(not_(up_to_date(rules_hash, model)), JobPosting.focus_check_due)
 
 
 def _run_under_way() -> ColumnElement[bool]:
@@ -158,17 +187,18 @@ def _run_under_way() -> ColumnElement[bool]:
 
 def _failed_the_same_way(now: datetime, found: Basis) -> ColumnElement[bool]:
     """A run of the posting whose Decisions call failed on what it would be screened with
-    now, since the key was saved; one that failed for no reason of its own only within the
-    hour. A run failed before its call (its rules unusable at the time, say, or its worker
-    gone) never counts: nothing was asked."""
+    now, since the key was saved and none of it changed; one that failed for no reason of its
+    own only within the hour. A run failed before its call (its rules unusable at the time,
+    say, or its worker gone) never counts: nothing was asked; nor does a Screening of it all
+    against the Focus check it is due now, whose title and location were asked since; nor does
+    one from before `screening_version` was kept, which does not say which request failed."""
     return exists().where(
         ScreeningRun.job_posting_id == JobPosting.id,
         ScreeningRun.status == "failed",
         ScreeningRun.failure_kind.in_(CALL_FAILURES),
-        ScreeningRun.content_hash == JobPosting.content_hash,
-        ScreeningRun.rules_hash == found.rules_hash,
-        ScreeningRun.requested_model == found.model,
-        ScreeningRun.finished_at > found.key_saved_at,
+        ScreeningRun.screening_version == JobPosting.screening_version,
+        ScreeningRun.focus_only == up_to_date(found.rules_hash, found.model),
+        ScreeningRun.started_at > found.key_saved_at,
         or_(
             ScreeningRun.failure_kind.notin_(PASSING_FAILURES),
             ScreeningRun.finished_at > now - RETRY_ERRORS_AFTER,
@@ -181,14 +211,20 @@ async def to_screen(
 ) -> list[ScreeningRun]:
     """Queue a Screening run for each of the owner's postings that needs one and has none
     under way, the newest published first, up to `QUEUED_AT_MOST` under way, and return them
-    for the caller to commit and enqueue. Gives up on runs that are stuck first, so that
-    their postings are screened again. Locked for the owner until the transaction ends, so
+    for the caller to commit and enqueue. Gives up first on runs that are stuck, and on those
+    still waiting to call a model switched away from, held for its price say, so that their
+    postings are screened again. Locked for the owner until the transaction ends, so
     that two looks never queue the same posting twice."""
     await _lock(session, owner_id)
     found = await basis(session, owner_id=owner_id)
     if found is None:
         return []
     await llm_runs.give_up_on_stuck(session, ScreeningRun, owner_id=owner_id)
+    await llm_runs.skip_not_started(
+        session,
+        ScreeningRun,
+        and_(ScreeningRun.owner_id == owner_id, ScreeningRun.requested_model != found.model),
+    )
     under_way = await session.scalar(
         select(func.count())
         .select_from(ScreeningRun)
@@ -200,8 +236,8 @@ async def to_screen(
     postings = await session.scalars(
         select(JobPosting)
         .where(
-            _screenable(owner_id),
-            _needs_screening(found.rules_hash),
+            screenable(owner_id),
+            _needs_screening(found.rules_hash, found.model),
             ~_run_under_way(),
             ~_failed_the_same_way(now, found),
         )
@@ -221,8 +257,10 @@ async def to_screen(
                 provider=provider_settings.SCREENING_PROVIDER, model=found.model, effort=None
             ),
             content_hash=posting.content_hash,
+            screening_version=posting.screening_version,
             screening_rules_version_id=found.version.id,
             rules_hash=found.rules_hash,
+            focus_only=_is_up_to_date(posting, found.rules_hash, found.model),
         )
         for posting in postings
     ]
@@ -237,13 +275,13 @@ async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
 
 @dataclass(frozen=True)
 class Backlog:
-    """How Screening stands for the owner: what it calls, whether it can run, and how many
-    open Pipeline postings wait for it."""
+    """How Screening stands for the owner: its model and thresholds, whether it can run, and
+    how many open Pipeline postings wait for it."""
 
-    model: str
+    settings: ScreeningSettings
     has_google_key: bool
     has_rules: bool  # a Target Title and an Acceptable Location to screen against
-    waiting: int  # with no Screening yet, or one out of date
+    waiting: int  # with no Screening yet, or one out of date, or due a Focus check
     unscreened: int  # with no Screening yet
 
 
@@ -251,12 +289,15 @@ async def backlog(session: AsyncSession, *, owner_id: uuid.UUID) -> Backlog:
     version = await screening_rules.current_version(session, owner_id=owner_id)
     rules = None if version is None else rules_of(version)
     usable = rules is not None and rules.usable()
-    waiting = await _count(
-        session, owner_id, _needs_screening(rules.hash() if rules and usable else None)
+    settings = await screening_settings.read(session, owner_id=owner_id)
+    # With no rules to screen against, only those with no Screening yet
+    needs = (
+        _needs_screening(rules.hash(), settings.model) if rules and usable else _never_screened()
     )
-    unscreened = await _count(session, owner_id, _needs_screening(None))
+    waiting = await _count(session, owner_id, needs)
+    unscreened = await _count(session, owner_id, _never_screened())
     return Backlog(
-        model=await provider_settings.screening_model(session, owner_id=owner_id),
+        settings=settings,
         has_google_key=await _google_key(session, owner_id) is not None,
         has_rules=usable,
         waiting=waiting,
@@ -266,7 +307,7 @@ async def backlog(session: AsyncSession, *, owner_id: uuid.UUID) -> Backlog:
 
 async def _count(session: AsyncSession, owner_id: uuid.UUID, needs: ColumnElement[bool]) -> int:
     found = await session.scalar(
-        select(func.count()).select_from(JobPosting).where(_screenable(owner_id), needs)
+        select(func.count()).select_from(JobPosting).where(screenable(owner_id), needs)
     )
     return found or 0
 
@@ -278,6 +319,64 @@ class Inputs:
     rules: Rules
     posting: Posting
     model: str
+    thresholds: PostingThresholds
+    # The posting's scores, when only the Focuses its Target Title has are left to ask
+    scored: ScreeningScores | None
+    # Called between a run's two requests: see `keep_first`
+    keep_first: Callable[[ScreeningScores], Awaitable[bool]]
+
+
+async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
+    """Whether the posting still needs the run as its turn comes, on each attempt: not once
+    the model was switched, nor once the posting closed, or has every score it needs,
+    thresholds tightened since having taken its Focus check away, say. Without Screening Rules
+    to screen against it is wanted, for `gather` to say why it cannot run."""
+    settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
+    # Read again, for `gather` too: it may have closed or changed while a save held the lock
+    posting = await session.get_one(JobPosting, run.job_posting_id, populate_existing=True)
+    if run.requested_model != settings.model or posting.closed_at is not None:
+        return False
+    rules = await _current_rules(session, run.owner_id)
+    if rules is None or not rules.usable():
+        return True
+    if not _is_up_to_date(posting, rules.hash(), settings.model):
+        return True
+    return _to_ask_focuses(rules, posting, settings.posting) is not None
+
+
+async def _current_rules(session: AsyncSession, owner_id: uuid.UUID) -> Rules | None:
+    version = await screening_rules.current_version(session, owner_id=owner_id)
+    return None if version is None else rules_of(version)
+
+
+def _to_ask_focuses(
+    rules: Rules, posting: JobPosting, thresholds: PostingThresholds
+) -> ScreeningScores | None:
+    """The up-to-date scores of a posting that needs only its Focuses asked; None when it
+    does not."""
+    scores = ScreeningScores.model_validate(posting.screening_scores)
+    verdict = judge(rules, scores, thresholds, has_description=bool(posting.description))
+    return scores if verdict == "needs_focus_check" else None
+
+
+async def keep_first(
+    session: AsyncSession, run_id: int, started_at: datetime, scores: ScreeningScores
+) -> bool:
+    """Store on the posting what the first request of the run's attempt started then gave, by
+    the thresholds now, and say whether to go on to its Focuses. The posting is then due that
+    check like any other, so whatever becomes of this one, its scores are never asked for
+    again: they are judged afresh as thresholds change, and the run, if it is tried again,
+    asks the Focuses alone. Not to go on once the thresholds no longer call for the check, the
+    posting closed, or what the run read changed, whose scores are not the posting's."""
+    run = await session.get_one(ScreeningRun, run_id, with_for_update=True)
+    if (run.status, run.started_at) != ("running", started_at):
+        return False  # given up on as stuck meanwhile
+    settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
+    posting, verdict = await _store(session, run, scores, settings)
+    if verdict != "needs_focus_check":
+        return False
+    run.focus_only = True
+    return posting.closed_at is None
 
 
 async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.Refusal:
@@ -294,29 +393,70 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
             "Screening needs a Target Title and an Acceptable Location in the Screening Rules",
         )
     run.content_hash = posting.content_hash
+    run.screening_version = posting.screening_version
     run.screening_rules_version_id = version.id
     run.rules_hash = rules.hash()
     assert run.requested is not None  # queued with its choice
-    return Inputs(rules=rules, posting=posting_of(posting), model=run.requested.model)
+    model = run.requested.model
+    thresholds = (await screening_settings.read(session, owner_id=run.owner_id, lock=True)).posting
+    scored = (
+        _to_ask_focuses(rules, posting, thresholds)
+        if _is_up_to_date(posting, run.rules_hash, model)
+        else None
+    )
+    run.focus_only = scored is not None
+    run_id, started_at = run.id, run.started_at
+    assert started_at is not None  # marked running
+    sessions = async_sessionmaker(session.bind)
+
+    async def keep(scores: ScreeningScores) -> bool:
+        async with sessions.begin() as between:
+            return await keep_first(between, run_id, started_at, scores)
+
+    return Inputs(
+        rules=rules,
+        posting=posting_of(posting),
+        model=model,
+        thresholds=thresholds,
+        scored=scored,
+        keep_first=keep,
+    )
 
 
 async def record(session: AsyncSession, run: ScreeningRun, scores: ScreeningScores) -> None:
-    """Store the run's scores, and what they came to by its model's thresholds, on the run
-    and on the posting, as its latest Screening, with what it read."""
-    screened_in = scores.screened_in(thresholds(run.requested_model or ""))
-    stored: dict[str, Any] = scores.model_dump(mode="json")
-    run.screening_scores = stored
-    run.screened_in = screened_in
+    """Store the run's scores, and on the posting too, as its latest Screening, with what
+    they come to by the thresholds now, which may have changed while Google answered. The
+    scores of a text, Screening Rules or a model changed since are kept on the run alone: the
+    posting is still to be screened on what it is now."""
+    run.screening_scores = scores.model_dump(mode="json")
     run.matched_target_title = scores.matched_target_title()
+    settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
+    _, verdict = await _store(session, run, scores, settings)
+    run.screened_in = None if verdict is None else verdict == "in"
+
+
+async def _store(
+    session: AsyncSession, run: ScreeningRun, scores: ScreeningScores, settings: ScreeningSettings
+) -> tuple[JobPosting, Verdict | None]:
+    """Make the run's scores the posting's latest Screening, by the settings, read locked; the
+    posting, locked, and what they come to: None, storing nothing, when what the run read has
+    changed since."""
+    rules = await _current_rules(session, run.owner_id)
     posting = await session.get_one(
         JobPosting, run.job_posting_id, with_for_update=True, populate_existing=True
     )
-    posting.screening_scores = stored
-    posting.screened_in = screened_in
-    posting.matched_target_title = run.matched_target_title
+    if rules is None or run.screening_version != posting.screening_version:
+        return posting, None
+    verdict = judge(rules, scores, settings.posting, has_description=bool(posting.description))
+    posting.screening_scores = scores.model_dump(mode="json")
+    posting.screened_in = verdict == "in"
+    posting.focus_check_due = verdict == "needs_focus_check"
+    posting.matched_target_title = scores.matched_target_title()
     posting.screening_rules_version_id = run.screening_rules_version_id
     posting.screened_content_hash = run.content_hash
     posting.screened_rules_hash = run.rules_hash
+    posting.screened_model = settings.model
+    return posting, verdict
 
 
 def _now() -> datetime:

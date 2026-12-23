@@ -12,6 +12,7 @@ adapter can make the call.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
 # The version of what a Decisions call asks, reported as an outcome's prompt version: the
 # questions are worded by the step that asks them, which records its own wording
 DECISIONS_VERSION = "decisions-v1beta"
+
+# About how many characters make a token, to count a request's tokens before Google does
+CHARS_PER_TOKEN = 4
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,11 @@ class Decisions(Protocol):
     async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
         """Ask the request's questions about its input, with the model choice's model."""
         ...
+
+
+def about_tokens(size: int) -> int:
+    """About how many tokens a request of this size, in characters, has."""
+    return math.ceil(size / CHARS_PER_TOKEN)
 
 
 def _size(question: Question) -> int:

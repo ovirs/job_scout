@@ -259,9 +259,10 @@ async def rerun_unacted(
     """Queue a new Evaluation, with the current user inputs, of every open posting the
     user has not acted on, committed; returns them. A posting whose Evaluation is under
     way is left to it, unless that one is automatic and still waiting; a Pipeline posting
-    whose current text has not screened in is left out (ADR 0002), unless the user asked to
-    evaluate it anyway, and one whose text changes, or screens out, before its Evaluation
-    starts has it skipped."""
+    whose current text has not screened in is left out (ADR 0002), as is one still to be
+    screened again since the Screening Rules or the screening model changed, unless the user
+    asked to evaluate it anyway, and one that is no longer cleared, or whose text changes,
+    before its Evaluation starts has it skipped."""
     postings = await session.scalars(
         select(JobPosting)
         .where(JobPosting.owner_id == owner_id, JobPosting.closed_at.is_(None))
