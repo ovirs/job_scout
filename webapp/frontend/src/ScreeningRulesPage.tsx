@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import {
   getCurrentScreeningRulesOptions,
@@ -90,6 +90,14 @@ function writingWords(location: AcceptableLocationRead): boolean {
   return location.search_words === null && (status === 'queued' || status === 'running')
 }
 
+/** Keeps the rules a save answered with. A read of the rules still under way would answer with
+ * the version it read, older than these, so it is called off first. */
+async function keepCurrent(queryClient: QueryClient, rules: ScreeningRulesRead) {
+  const queryKey = getCurrentScreeningRulesQueryKey()
+  await queryClient.cancelQueries({ queryKey })
+  queryClient.setQueryData(queryKey, rules)
+}
+
 /** The Target Titles and Acceptable Locations the user wants, saved together as one version. */
 export function ScreeningRulesPage() {
   const queryClient = useQueryClient()
@@ -103,8 +111,8 @@ export function ScreeningRulesPage() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const save = useMutation({
     ...saveScreeningRulesMutation(),
-    onSuccess: (rules) => {
-      queryClient.setQueryData(getCurrentScreeningRulesQueryKey(), rules)
+    onSuccess: async (rules) => {
+      await keepCurrent(queryClient, rules)
       // Usable rules let Screening run, and new ones put postings back to be screened
       void queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() })
       setDraft(null)
@@ -330,7 +338,7 @@ function TitleFrequency({ saved }: { saved: TargetTitleRead | undefined }) {
   const save = useMutation({
     ...saveTargetTitleFrequencyMutation(),
     // Only this title's frequency changes: the answer may come after a newer version was
-    // saved, which must not be replaced by the version it read. Then read the rules again.
+    // saved, which must not be replaced by the version it read
     onSuccess: (_, { path, body }) => {
       queryClient.setQueryData<ScreeningRulesRead | null>(
         getCurrentScreeningRulesQueryKey(),
@@ -342,7 +350,6 @@ function TitleFrequency({ saved }: { saved: TargetTitleRead | undefined }) {
             ),
           },
       )
-      void queryClient.invalidateQueries({ queryKey: getCurrentScreeningRulesQueryKey() })
     },
   })
   if (saved === undefined) {
@@ -459,7 +466,7 @@ function SearchWords({
   const queryClient = useQueryClient()
   const again = useMutation({
     ...writeSearchWordsAgainMutation(),
-    onSuccess: (rules) => queryClient.setQueryData(getCurrentScreeningRulesQueryKey(), rules),
+    onSuccess: (rules) => keepCurrent(queryClient, rules),
   })
 
   if (entry.search_words !== null) {

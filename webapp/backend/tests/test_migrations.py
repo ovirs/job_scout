@@ -225,9 +225,9 @@ async def test_search_runs_recorded_before_count_toward_ending_a_first_run(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
     await report_adapters(client, "lever")
-    await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
+    await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote", "US"])])
     (group,) = (await client.get("/api/searches")).json()
-    (search,) = group["searches"]
+    before, after = group["searches"]
     migrations.downgrade(settings.database_url, "0031")
     # Recorded before it was known whether a run's ATS was supported: all were
     with psycopg.connect(settings.database_url) as conn:
@@ -235,17 +235,18 @@ async def test_search_runs_recorded_before_count_toward_ending_a_first_run(
             "INSERT INTO search_runs (owner_id, run_id, search_id, host, search_provider, kind,"
             " requests, results, companies_added, companies_over_limit, status)"
             " SELECT owner_id, 'before', id, 'jobs.lever.co', 'serper', 'full', 1, 0, 0, 0, 'ok'"
-            " FROM searches"
+            " FROM searches WHERE id = %(id)s",
+            {"id": before["id"]},
         )
 
     migrations.upgrade(settings.database_url)
 
     with psycopg.connect(settings.database_url) as conn:
         assert conn.execute("SELECT ats_supported FROM search_runs").fetchall() == [(True,)]
-    # So the next success ends the First Run, as it would have before
+    # So the other Search's success ends the First Run, as it would have before
     response = await client.post(
         "/api/etl/searches/results",
-        json={**search_run(search["id"], host="jobs.lever.co"), "results": []},
+        json={**search_run(after["id"], host="jobs.lever.co"), "results": []},
         headers=ETL,
     )
     assert response.status_code == 200, response.text

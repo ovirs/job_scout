@@ -98,7 +98,9 @@ function SearchItem({ search }: { search: SearchRead }) {
         {search.last_run_status === 'ok' && <Badge tone="good">OK</Badge>}
         {search.last_run_status === 'failed' && <Badge tone="bad">Failed</Badge>}
       </span>
-      <div className="hint">Searched {FREQUENCY_NAMES[search.frequency].toLowerCase()}</div>
+      <div className="hint">
+        Target Title searched for {FREQUENCY_NAMES[search.frequency].toLowerCase()}
+      </div>
       {search.last_run_at !== null && <div className="hint">Last run {age(search.last_run_at)}</div>}
       <div className="hint">
         {count(search.companies_added, 'company', 'companies')} added (
