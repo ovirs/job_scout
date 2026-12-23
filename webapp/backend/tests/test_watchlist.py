@@ -94,7 +94,16 @@ async def test_a_pasted_posting_url_watches_its_board(api: httpx.AsyncClient) ->
             "Acme Labs",
         ),
         ("job-boards.greenhouse.io/acme", "greenhouse", "acme", "Acme"),  # no scheme
-        ("https://jobs.ashbyhq.com/Acme", "ashby", "Acme", "Acme"),
+        ("https://jobs.ashbyhq.com/Acme", "ashby", "acme", "Acme"),
+        # Ashby ignores case, so both spellings are one board; the name keeps the URL's capitals
+        ("https://jobs.ashbyhq.com/Perplexity", "ashby", "perplexity", "Perplexity"),
+        ("https://jobs.ashbyhq.com/perplexity", "ashby", "perplexity", "Perplexity"),
+        (
+            "https://jobs.ashbyhq.com/EliseAI/5f8b9c2e-aaaa-bbbb-cccc-ddddeeeeffff",
+            "ashby",
+            "eliseai",
+            "EliseAI",
+        ),
         (
             "https://jobs.ashbyhq.com/acme-ai/5f8b9c2e-aaaa-bbbb-cccc-ddddeeeeffff/application",
             "ashby",
@@ -123,6 +132,7 @@ async def test_a_pasted_posting_url_watches_its_board(api: httpx.AsyncClient) ->
             "Solo Funds",
         ),
         ("https://jobs.ashbyhq.com/solo funds", "ashby", "solo funds", "Solo Funds"),
+        ("https://jobs.ashbyhq.com/SoLo%20Funds", "ashby", "solo funds", "SoLo Funds"),
         (
             "https://jobs.ashbyhq.com/superhuman%20platform%20inc",
             "ashby",
@@ -274,6 +284,18 @@ async def test_pasting_a_board_already_watched_is_refused(api: httpx.AsyncClient
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Acme is already on the Watchlist."
+    assert await watchlist(api) == [entry]
+
+
+async def test_pasting_an_ashby_board_already_watched_in_another_case_is_refused(
+    api: httpx.AsyncClient,
+) -> None:
+    entry = await watched(api, "https://jobs.ashbyhq.com/EliseAI")
+
+    response = await paste(api, "https://jobs.ashbyhq.com/eliseai")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "EliseAI is already on the Watchlist."
     assert await watchlist(api) == [entry]
 
 

@@ -1,7 +1,7 @@
 """Ashby's Pipeline: a whole board in one request to its public job posting API,
 `GET https://api.ashbyhq.com/posting-api/job-board/{name}?includeCompensation=true`,
 descriptions and structured pay included. The board's job board name, as it ends the board's
-`jobs.ashbyhq.com` URL, is its `ats_board`.
+`jobs.ashbyhq.com` URL (decoded and lowercased), is its `ats_board`.
 
 Each listed job is one posting, by its `id` (or, without one, the last segment of its
 `jobUrl`); a job Ashby marks unlisted (`isListed: false`) is not on the board, so one stored

@@ -6,13 +6,16 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
+from board_helpers import board_postings, ingested, pulled
 from clipping_helpers import PASTED_TEXT, save_manual_entry
 from test_applications import move
 from test_cover_letter_drafts import delete_draft, generated_application, save_draft
 from test_cover_letters import RunTasks, cover_letter
+from test_discovery import a_search, filed, leads, result, run_sql
 from test_etl_api import ETL, report_adapters
 from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, set_frequency, title
 from test_searches import ask_due, search_run
+from test_watchlist import paste, watched, watchlist
 
 from job_scout import migrations
 from job_scout.config import Settings
@@ -401,3 +404,121 @@ async def test_a_reading_retried_before_tasks_said_when_they_were_queued_is_reco
     await run_queued_tasks()
     assert (await client.get(f"/api/clippings/{clipping['id']}")).json()["status"] == "done"
     assert len(fake_llm.manual_entry_extraction.calls) == 1
+
+
+def stored_boards(settings: Settings, table: str) -> list[tuple[Any, ...]]:
+    """The board each of the table's rows is stored under, by id."""
+    board = "company_slug" if table == "leads" else "ats_board"
+    with psycopg.connect(settings.database_url) as conn:
+        return conn.execute(f"SELECT id, {board} FROM {table} ORDER BY id").fetchall()
+
+
+async def test_an_ashby_board_stored_with_capitals_is_found_again_in_either_case(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "ashby", "smartrecruiters")
+    await watched(client, "https://jobs.ashbyhq.com/Solo%20Funds")
+    await watched(client, "https://jobs.smartrecruiters.com/AcmeCorp")
+    await ingested(client, pulled("open"), pulled("closed"), ats="ashby", ats_board="solo funds")
+    await ingested(client, pulled("open"), ats="ashby", ats_board="solo funds")
+    entries, postings = await watchlist(client), await board_postings(client)
+    assert {entry["ats_board"] for entry in entries} == {"solo funds", "AcmeCorp"}
+    migrations.downgrade(settings.database_url, "0036")
+    for table in ("watchlist_entries", "job_postings"):
+        run_sql(settings, f"UPDATE {table} SET ats_board = 'Solo Funds' WHERE ats = 'ashby'")
+
+    migrations.upgrade(settings.database_url)
+
+    assert await watchlist(client) == entries  # another ATS's board keeps its capitals
+    for board in ("Solo%20Funds", "solo%20funds"):
+        assert (await paste(client, f"https://jobs.ashbyhq.com/{board}")).status_code == 409
+    # Its next pull finds the postings already stored, and stores none a second time
+    came_to = await ingested(
+        client, pulled("open"), pulled("closed"), ats="ashby", ats_board="solo funds"
+    )
+    assert (came_to["new"], came_to["unchanged"], came_to["reopened"]) == (0, 2, 1)
+    assert {p["id"] for p in (await board_postings(client)).values()} == {
+        p["id"] for p in postings.values()
+    }
+
+
+async def test_an_ashby_lead_stored_with_capitals_is_found_again_in_either_case(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "greenhouse")  # neither Ashby nor SmartRecruiters
+    search_id = await a_search(client)
+    ashby = "https://jobs.ashbyhq.com/{}/0d0efac3-eac8-4a2d-ac25-f0858fccd7ef"
+    other = result("https://jobs.smartrecruiters.com/AcmeCorp/743999-data-engineer")
+    await filed(client, search_id, result(ashby.format("EliseAI")), other)
+    before = await leads(client)
+    migrations.downgrade(settings.database_url, "0036")
+    run_sql(settings, "UPDATE leads SET company_slug = 'EliseAI' WHERE ats = 'ashby'")
+
+    migrations.upgrade(settings.database_url)
+
+    for board in ("EliseAI", "eliseai"):
+        await filed(client, search_id, result(ashby.format(board)), other)
+    assert await leads(client) == before
+
+
+async def test_lowercasing_ashby_boards_is_refused_while_two_watchlist_entries_are_one_board(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "ashby")
+    first = await watched(client, "https://jobs.ashbyhq.com/placeholder")
+    unique = await watched(client, "https://jobs.ashbyhq.com/unique")
+    second = await watched(client, "https://jobs.ashbyhq.com/perplexity")
+    await client.delete(f"/api/watchlist/{second['id']}")  # removed, but still held
+    migrations.downgrade(settings.database_url, "0036")
+    for entry_id, board in ((first["id"], "Perplexity"), (unique["id"], "Unique")):
+        run_sql(
+            settings,
+            "UPDATE watchlist_entries SET ats_board = %(board)s WHERE id = %(id)s",
+            board=board,
+            id=entry_id,
+        )
+    before = stored_boards(settings, "watchlist_entries")
+
+    named = rf"Watchlist entries {first['id']} \(Perplexity\), {second['id']} \(perplexity\)\."
+    with pytest.raises(RuntimeError, match=named):
+        migrations.upgrade(settings.database_url)
+
+    # Not even the board stored once is changed
+    assert stored_boards(settings, "watchlist_entries") == before
+
+
+async def test_lowercasing_ashby_boards_is_refused_while_two_leads_are_one_posting(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "greenhouse")
+    search_id = await a_search(client)
+    posting = "0d0efac3-eac8-4a2d-ac25-f0858fccd7ef"
+    for board in ("placeholder", "eliseai"):
+        await filed(client, search_id, result(f"https://jobs.ashbyhq.com/{board}/{posting}"))
+    migrations.downgrade(settings.database_url, "0036")
+    run_sql(settings, "UPDATE leads SET company_slug = 'EliseAI' WHERE company_slug <> 'eliseai'")
+    before = stored_boards(settings, "leads")
+    (first, _), (second, _) = before
+
+    with pytest.raises(RuntimeError, match=rf"Leads {first} \(EliseAI\), {second} \(eliseai\)\."):
+        migrations.upgrade(settings.database_url)
+
+    assert stored_boards(settings, "leads") == before
+
+
+async def test_lowercasing_ashby_boards_is_refused_while_two_job_postings_are_one_posting(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await report_adapters(client, "ashby")
+    for board in ("placeholder", "cohere"):
+        await watched(client, f"https://jobs.ashbyhq.com/{board}")
+        await ingested(client, pulled("same"), pulled(board), ats="ashby", ats_board=board)
+    migrations.downgrade(settings.database_url, "0036")
+    run_sql(settings, "UPDATE job_postings SET ats_board = 'Cohere' WHERE ats_board <> 'cohere'")
+    before = stored_boards(settings, "job_postings")
+
+    # Only the posting both boards hold, not the one on each alone
+    with pytest.raises(RuntimeError, match=r"twice: Job Postings \d+ \(Cohere\), \d+ \(cohere\)\."):
+        migrations.upgrade(settings.database_url)
+
+    assert stored_boards(settings, "job_postings") == before
