@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
@@ -7,39 +7,37 @@ from conftest import DEFAULT_CHOICE, TEST_KEY
 
 from job_scout.clippings import domain as clippings
 from job_scout.clippings.models import Clipping
-from job_scout.config import Settings
 from job_scout.llm import Failure
 from job_scout.llm.fake import FakeLlm, FakeModelLister
 from job_scout.llm.interface import STEPS
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.prompts import MANUAL_ENTRY_EXTRACTION
-from job_scout.runtime import Runtime, open_runtime
+from job_scout.runtime import Runtime
 from job_scout.settings import domain as provider_settings
 
 # The Clipping rules, at the package's interface
 
 
 @pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
+async def runtime(shared_runtime: Runtime) -> Runtime:
     """The resources the package works with, the local user set up with Anthropic and a
     default for every step."""
-    async with open_runtime(settings) as runtime:
-        async with runtime.sessions() as session:
-            await provider_settings.save_key(
-                session,
-                FakeModelLister(),
-                runtime.task_queue,
-                owner_id=LOCAL_USER_ID,
-                provider="anthropic",
-                api_key=TEST_KEY,
-            )
-            await provider_settings.save_defaults(
-                session,
-                FakeModelLister(),
-                owner_id=LOCAL_USER_ID,
-                choices=dict.fromkeys(STEPS, DEFAULT_CHOICE),
-            )
-        yield runtime
+    async with shared_runtime.sessions() as session:
+        await provider_settings.save_key(
+            session,
+            FakeModelLister(),
+            shared_runtime.task_queue,
+            owner_id=LOCAL_USER_ID,
+            provider="anthropic",
+            api_key=TEST_KEY,
+        )
+        await provider_settings.save_defaults(
+            session,
+            FakeModelLister(),
+            owner_id=LOCAL_USER_ID,
+            choices=dict.fromkeys(STEPS, DEFAULT_CHOICE),
+        )
+    return shared_runtime
 
 
 async def a_clipping(

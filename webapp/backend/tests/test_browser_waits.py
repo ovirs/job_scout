@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 import pytest
 from playwright.async_api import Page, expect
-from test_waits import NO_CREDIT, api, refused, runtime  # noqa: F401  # fixtures
+from test_waits import NO_CREDIT, api, refused  # noqa: F401  # fixtures
 
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm
 from job_scout.runtime import Runtime
@@ -22,12 +22,13 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
     page: Page,
     api_url: str,
     api: httpx.AsyncClient,  # noqa: F811  # the fixture imported
-    runtime: Runtime,  # noqa: F811
+    runtime: Runtime,
     fake_llm: FakeLlm,
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     ids = await refused(api, runtime, fake_llm, run_queued_tasks)
 
+    await page.clock.install()
     await page.goto(f"/#/job-postings/{ids['newer']}")
 
     banner = page.get_by_role("status", name="Automatic work on Anthropic waits")
@@ -42,7 +43,8 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
     await expect(banner.get_by_role("button", name="Try again")).to_be_enabled()
     await run_queued_tasks()
 
-    # Work resumed: the page shows it on its own, without a reload
+    # Work resumed: advance past the 10-second polling interval so the page updates on its own
+    await page.clock.fast_forward(10_000)
     await expect(banner).to_be_hidden(timeout=RECOVERY_SHOWN_MS)
     await expect(page.get_by_text("Automatic work on this posting waits")).to_be_hidden(
         timeout=RECOVERY_SHOWN_MS

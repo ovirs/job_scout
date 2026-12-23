@@ -1,7 +1,7 @@
 """The Cover Letter rules, at the package's interface: the lock, the inputs a generation
 needs, the Evaluation case the user confirms, and what a revision revises."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, get_args
 
@@ -21,13 +21,7 @@ from job_scout.llm import Failure
 from job_scout.llm.fake import FakeLlm, FakeModelLister
 from job_scout.llm_runs import domain as llm_runs
 from job_scout.owners import LOCAL_USER_ID
-from job_scout.runtime import Runtime, open_runtime
-
-
-@pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
-    async with open_runtime(settings) as runtime:
-        yield runtime
+from job_scout.runtime import Runtime
 
 
 @pytest.fixture

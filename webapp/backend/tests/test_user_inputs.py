@@ -1,12 +1,11 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
 
-from job_scout.config import Settings
 from job_scout.owners import LOCAL_USER_ID
-from job_scout.runtime import Runtime, open_runtime
+from job_scout.runtime import Runtime
 from job_scout.user_inputs import domain as user_inputs
 from job_scout.user_inputs.models import DealBreakerSetVersion, DocumentVersion
 
@@ -22,12 +21,6 @@ async def test_editing_the_inputs_enqueues_nothing(
     await client.delete(f"/api/deal-breakers/{deal_breaker_id}")
 
     assert await queued_tasks() == []
-
-
-@pytest.fixture
-async def runtime(settings: Settings) -> AsyncIterator[Runtime]:
-    async with open_runtime(settings) as runtime:
-        yield runtime
 
 
 async def save_document(runtime: Runtime, text: str) -> DocumentVersion:
