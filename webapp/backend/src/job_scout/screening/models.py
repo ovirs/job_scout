@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import ForeignKey, String, false
+from sqlalchemy import ForeignKey, String, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,7 @@ class ScreeningRun(Base, LlmRun):
     # What it screens: the posting's content hash, the Screening Rules version and the hash
     # of what Screening reads of it
     content_hash: Mapped[str]
+    screening_version: Mapped[int] = mapped_column(server_default=text("0"))  # the posting's
     screening_rules_version_id: Mapped[int] = mapped_column(
         ForeignKey("screening_rules_versions.id")
     )

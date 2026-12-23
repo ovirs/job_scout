@@ -61,7 +61,7 @@ class ScreeningTask:
             focuses = inputs.rules.focuses_of(inputs.scored.matched_target_title())
             return await _ask_focuses(llm, inputs, inputs.scored, focuses)
         first_request = questions.first_request(inputs.rules, inputs.posting)
-        kept = ANSWERED_FIRST.take(inputs.model, first_request)
+        kept = ANSWERED_FIRST.take(inputs, first_request)
         first_at = datetime.now(UTC)
         first = kept or await llm.decide(first_request)
         if isinstance(first.result, Failure):
@@ -86,7 +86,7 @@ class ScreeningTask:
         except Exception as error:
             return replace(_worded(first, _unexpected(error)), usage=None, earlier_calls=earlier)
         if isinstance(second.result, Failure) and second.result.put_off_for is not None:
-            ANSWERED_FIRST.keep(inputs.model, first_request, first)
+            ANSWERED_FIRST.keep(inputs, first_request, first)
         return replace(second, earlier_calls=earlier)
 
     async def record(
@@ -118,28 +118,29 @@ async def _ask_focuses(
 class AnsweredFirst:
     """The answered first requests of runs whose second request was put off, until each run
     goes on: the oldest forgotten past `KEPT_AT_MOST`. Kept by what was asked, with which
-    model, so that one is only ever used for the very same request."""
+    model and for which version of the posting's Screening, so that one is only ever used for
+    the very same request, and for none once that Screening was withdrawn."""
 
     KEPT_AT_MOST = 1_000
 
     def __init__(self) -> None:
         self._kept: OrderedDict[str, Outcome[Answers]] = OrderedDict()
 
-    def keep(self, model: str, request: DecisionRequest, outcome: Outcome[Answers]) -> None:
+    def keep(self, inputs: Inputs, request: DecisionRequest, outcome: Outcome[Answers]) -> None:
         # Its tokens are recorded with the attempt that asked it
-        self._kept[_asked(model, request)] = replace(outcome, usage=None, earlier_calls=())
+        self._kept[_asked(inputs, request)] = replace(outcome, usage=None, earlier_calls=())
         while len(self._kept) > self.KEPT_AT_MOST:
             self._kept.popitem(last=False)
 
-    def take(self, model: str, request: DecisionRequest) -> Outcome[Answers] | None:
-        return self._kept.pop(_asked(model, request), None)
+    def take(self, inputs: Inputs, request: DecisionRequest) -> Outcome[Answers] | None:
+        return self._kept.pop(_asked(inputs, request), None)
 
     def forget(self) -> None:
         self._kept.clear()
 
 
-def _asked(model: str, request: DecisionRequest) -> str:
-    asked = json.dumps({"model": model, "request": asdict(request)}, sort_keys=True)
+def _asked(inputs: Inputs, request: DecisionRequest) -> str:
+    asked = json.dumps([inputs.model, inputs.version, asdict(request)], sort_keys=True)
     return hashlib.sha256(asked.encode()).hexdigest()
 
 

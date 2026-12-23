@@ -14,7 +14,6 @@ posting.
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import ColumnElement, func, select
@@ -58,7 +57,6 @@ class ScreeningSettings:
     model: str
     posting: PostingThresholds
     discovery: DiscoveryThresholds
-    model_chosen_at: datetime | None = None  # None while it was never switched
 
 
 # The models the owner may choose, each with its shipped thresholds, measured on the same
@@ -103,7 +101,6 @@ async def read(
         discovery=DiscoveryThresholds(
             aggregator=row.aggregator_threshold, it_services=row.it_services_threshold
         ),
-        model_chosen_at=row.model_chosen_at,
     )
 
 
@@ -120,7 +117,6 @@ async def save(session: AsyncSession, settings: ScreeningSettings, *, owner_id: 
         row = ScreeningModel(owner_id=owner_id)
         session.add(row)
     row.model = settings.model
-    row.model_chosen_at = settings.model_chosen_at
     row.title_threshold = settings.posting.title
     row.location_threshold = settings.posting.location
     row.focus_threshold = settings.posting.focus

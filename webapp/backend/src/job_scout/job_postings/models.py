@@ -76,6 +76,10 @@ class JobPosting(Base):
     screening_rules_version_id: Mapped[int | None] = mapped_column(
         ForeignKey("screening_rules_versions.id")
     )
+    # How many times what its Screening reads changed: its text, the Screening Rules or the
+    # screening model. A Screening begun on an earlier version is not of what it is now, even
+    # once all three are the same again
+    screening_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     screened_content_hash: Mapped[str | None]
     screened_rules_hash: Mapped[str | None]
     # The model that gave the scores, which mean something only by that model's thresholds

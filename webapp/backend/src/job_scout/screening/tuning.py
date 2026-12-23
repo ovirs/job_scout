@@ -291,8 +291,7 @@ async def switch_model(
     await screening_settings.lock_for_change(session, owner_id=owner_id)
     if (await screening_settings.read(session, owner_id=owner_id)).model == model:
         return
-    chosen = replace(MODELS[model], model_chosen_at=datetime.now(UTC))
-    await screening_settings.save(session, chosen, owner_id=owner_id)
+    await screening_settings.save(session, MODELS[model], owner_id=owner_id)
     await job_postings.withdraw_screenings(session, owner_id=owner_id)
     await session.commit()
     await queue.screen_soon(task_queue)

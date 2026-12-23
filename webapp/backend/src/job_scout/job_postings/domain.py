@@ -109,21 +109,21 @@ async def withdraw_screenings(session: AsyncSession, *, owner_id: uuid.UUID) -> 
     """Make the Screening of every Pipeline posting of the owner's out of date, what Screening
     reads besides them having changed: none is cleared by it any longer, and the open ones are
     screened again. Closed ones too, so that one that reopens is screened first; what the
-    Screening found stays shown meanwhile. The caller holds the Screening settings locked for
-    change, so that no result by what was read before is stored after this."""
-    screened = and_(
-        JobPosting.owner_id == owner_id,
-        JobPosting.ats.is_not(None),
-        or_(JobPosting.screened_content_hash.is_not(None), JobPosting.focus_check_due),
-    )
+    Screening found stays shown meanwhile. A Screening under way is of an earlier version, and
+    its result clears nothing. The caller holds the Screening settings locked for change."""
+    pulled = and_(JobPosting.owner_id == owner_id, JobPosting.ats.is_not(None))
     # In the order every operation that locks several postings takes them
     await session.execute(
-        select(JobPosting.id).where(screened).order_by(JobPosting.id).with_for_update()
+        select(JobPosting.id).where(pulled).order_by(JobPosting.id).with_for_update()
     )
     await session.execute(
         update(JobPosting)
-        .where(screened)
-        .values(screened_content_hash=None, focus_check_due=False)
+        .where(pulled)
+        .values(
+            screening_version=JobPosting.screening_version + 1,
+            screened_content_hash=None,
+            focus_check_due=False,
+        )
         .execution_options(synchronize_session=False)
     )
 
@@ -166,6 +166,7 @@ def set_text(
         posting.content_version = (posting.content_version or 0) + 1
         if posting.ats is not None:
             posting.extracted_fields = None
+            posting.screening_version = (posting.screening_version or 0) + 1
             posting.screened_content_hash = None
             posting.focus_check_due = False
 
