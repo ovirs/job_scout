@@ -389,6 +389,45 @@ async def test_a_run_counts_in_the_month_it_was_handed_out_however_late_it_is_re
     assert (serper["requests"], serper["held"]) == (0, 0)
 
 
+async def test_this_months_requests_are_read_whole_while_a_run_is_reported(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    search_id = await lever_on_serper(client)
+    await leave(client, "serper", 7)
+    (run,) = await due(client)
+
+    # A report of the run, recorded under Discovery's lock as Endpoints 5 and 6 record it,
+    # and committed only once the read of this month's requests is waiting for it
+    with psycopg.connect(settings.database_url) as reporting:
+        reporting.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"discovery:{LOCAL_USER_ID}",),
+        )
+        reporting.execute(
+            "INSERT INTO search_runs (owner_id, run_id, search_id, host, search_provider,"
+            " kind, requests, pages, companies_added, companies_over_limit, status)"
+            " VALUES (%s, %s, %s, %s, 'serper', 'full', 4, 1, 0, 0, 'failed')",
+            (LOCAL_USER_ID, run["run_id"], search_id, LEVER),
+        )
+        read = asyncio.create_task(usage(client))
+        for _ in range(500):
+            waiting = reporting.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            ).fetchone()
+            if waiting == (1,):
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("the read never waited for the report")
+        reporting.commit()
+        serper = (await read)["serper"]
+
+    # The report whole: its requests, and no hold
+    assert (serper["requests"], serper["held"], serper["left"]) == (5, 0, 3)
+    assert serper["stopped"] is True
+
+
 async def test_a_lower_page_count_fits_what_is_left(client: httpx.AsyncClient) -> None:
     await lever_on_serper(client)
     await leave(client, "serper", 3)

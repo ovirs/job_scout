@@ -119,7 +119,9 @@ async def usage(
     session: AsyncSession, *, owner_id: uuid.UUID, now: datetime | None = None
 ) -> dict[SearchProvider, Usage]:
     """What each Search Provider used of its Monthly Cap this month, in the order Discovery
-    uses them."""
+    uses them. Read under Discovery's lock, so that a run being reported, or handed out, is
+    seen either before or after, never as neither its hold nor its requests."""
+    await runs.lock(session, owner_id)
     month = month_of(now or _now())
     start, end = _start(month), _start(_next_month(month))
     counted_at = func.coalesce(SearchRunLease.handed_out_at, SearchRun.ran_at)

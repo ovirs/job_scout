@@ -538,9 +538,10 @@ function RequestsEstimate({ searchProviders }: { searchProviders: SearchProvider
     <section aria-label="A month of searches">
       <h4>A month of searches</h4>
       <p className="hint">
-        What 30 days of Discovery would make at the settings on screen, saved or not, from how
-        many requests past runs on each ATS took (each page read, and each retry), or each run's
-        pages before any ran. Target Titles are searched as often as the Screening Rules say.
+        What 30 days of Discovery would make at the settings on screen, saved or not, at a
+        request a page: the pages past runs on each ATS read on average, or each run's pages
+        before any ran. Retries are not foreseen, though they count toward this month's
+        requests. Target Titles are searched as often as the Screening Rules say.
       </p>
       {onScreen.isError && <p role="alert">Could not estimate a month of searches.</p>}
       {onScreen.data && (
