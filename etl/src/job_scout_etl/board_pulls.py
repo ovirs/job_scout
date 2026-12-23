@@ -11,7 +11,9 @@ other refusal (a refused credential, say), fails the run.
 An adapter reads a board over HTTP through `get_json`, which retries a request the ATS could
 not answer (see `retries`) and fails the pull on any other error answer, or on one still
 unanswered after the last attempt. One the ATS answered 429 to the last time is rate
-limited, which the webapp records without counting it towards a broken board.
+limited, which the webapp records without counting it towards a broken board. An adapter
+that needs an answer of any status (such as a 404) asks through `answer`, which retries the
+same way.
 """
 
 import logging
@@ -191,10 +193,35 @@ async def get_json(
 ) -> Any:
     """The ATS's JSON answer to `GET url`. Raises `PullFailed`, or `RateLimited` when the ATS
     answered the last attempt with a 429."""
+    response = await answer(
+        http, ats, "GET", url, retry_wait_seconds=retry_wait_seconds, params=params
+    )
+    if not response.is_success:
+        detail = response.text.strip()[:_DETAIL_LENGTH]
+        failed = RateLimited if response.status_code == 429 else PullFailed
+        raise failed(f"{ats} answered {response.status_code}" + (f": {detail}" if detail else ""))
     try:
-        response = await retries.request(
+        return response.json()
+    except ValueError as error:
+        raise PullFailed(f"{ats} answered with something other than JSON") from error
+
+
+async def answer(
+    http: httpx2.AsyncClient,
+    ats: str,
+    method: str,
+    url: str,
+    *,
+    retry_wait_seconds: float,
+    params: dict[str, str] | None = None,
+) -> httpx2.Response:
+    """The ATS's answer to the request, whatever its status, once retried while the ATS could
+    not answer it. A redirect is an answer: it is not followed. Raises `PullFailed` when the
+    ATS gave no answer, or one that could not be read."""
+    try:
+        return await retries.request(
             http,
-            "GET",
+            method,
             url,
             attempts=ATTEMPTS,
             wait_seconds=retry_wait_seconds,
@@ -204,14 +231,6 @@ async def get_json(
         raise PullFailed(f"{ats} could not be reached: {type(error).__name__}") from error
     except httpx2.RequestError as error:  # an answer that could not be read: not retried
         raise PullFailed(f"{ats}'s answer could not be read: {type(error).__name__}") from error
-    if not response.is_success:
-        detail = response.text.strip()[:_DETAIL_LENGTH]
-        failed = RateLimited if response.status_code == 429 else PullFailed
-        raise failed(f"{ats} answered {response.status_code}" + (f": {detail}" if detail else ""))
-    try:
-        return response.json()
-    except ValueError as error:
-        raise PullFailed(f"{ats} answered with something other than JSON") from error
 
 
 def unknown_shape(ats: str, what: str) -> PullFailed:

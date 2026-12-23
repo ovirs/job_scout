@@ -58,7 +58,15 @@ def daily() -> None:
         does not fail the task."""
         return asdict(asyncio.run(tasks.pull_ashby(EtlSettings())))
 
-    report_adapters() >> discovery() >> [pull_greenhouse(), pull_ashby()]
+    @task
+    def pull_lever() -> dict[str, int]:
+        """Pull every watched Lever site in one request each, pay included, and submit it as
+        a complete snapshot (Endpoints 1 to 3); a site that lists no postings is first checked
+        on Lever's job site, and one Lever no longer has is a failed pull. A failed pull is
+        reported to the webapp and does not fail the task."""
+        return asdict(asyncio.run(tasks.pull_lever(EtlSettings())))
+
+    report_adapters() >> discovery() >> [pull_greenhouse(), pull_ashby(), pull_lever()]
 
 
 daily()
