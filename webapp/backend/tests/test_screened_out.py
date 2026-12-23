@@ -374,3 +374,43 @@ async def test_an_automatic_run_of_an_earlier_text_never_holds_back_evaluate_any
     found = await posting(api, "p1")
     assert (found["screened_in"], found["evaluate_anyway"]) == (False, True)
     assert found["evaluation"]["outdated"] is False
+
+
+@pytest.mark.parametrize(
+    "rerun",
+    ["/api/job-postings/{id}/evaluations", "/api/evaluations/rerun-unacted"],
+    ids=["of the posting", "of every unacted posting"],
+)
+async def test_an_evaluation_the_user_started_of_an_earlier_text_never_holds_it_back(
+    api: httpx.AsyncClient,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    rerun: str,
+) -> None:
+    """While the user's re-run of the posting's Evaluation reads its first text, the posting
+    is edited and the user asks to evaluate it anyway: the edited text is evaluated at once,
+    as the user's work."""
+    asked: list[int] = []  # asserted here, since the worker would retry a failed hook
+
+    async def while_evaluating(_: Any) -> None:
+        if len(fake_llm.evaluation.calls) == 2 and not asked:
+            await ingested(api, pulled("p1", title=CHEF, description="Bake bread."))
+            response = await evaluate_anyway(api, (await posting(api, "p1"))["id"])
+            asked.append(response.status_code)
+
+    fake_llm.decisions.decide_with(screen_out(CHEF))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    fake_llm.evaluation.while_answering(while_evaluating)
+
+    assert (await api.post(rerun.format(id=posting_id))).status_code == 201
+    await run_queued_tasks()
+
+    assert asked == [200]
+    assert [call["automatic"] for call in calls(settings, "evaluation")] == [True, False, False]
+    assert evaluated(fake_llm) == [DATA, DATA, CHEF]
+    found = await posting(api, "p1")
+    assert found["evaluation"]["outdated"] is False
+    assert await listed(api, "inbox") == [CHEF]

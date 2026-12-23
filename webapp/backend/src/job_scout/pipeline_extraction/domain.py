@@ -258,20 +258,31 @@ async def _clear_for_the_user[R: (PipelineExtraction, Evaluation)](
     session: AsyncSession, posting: JobPosting, run_type: type[R]
 ) -> bool:
     """Whether a run of the table the user starts can be queued for the posting's current
-    text: none is done on it, and none is under way, but an automatic one still waiting, or
-    a stuck one, which is replaced. An automatic run for an earlier text never counts (see
-    `_under_way`): it is skipped as its turn comes, or its result is of a text the posting
-    no longer has."""
+    text: none is done on it, and none is under way for it (see `_of_its_text`), but an
+    automatic one still waiting, or a stuck one, which is replaced. A run of an earlier text
+    never counts: it is skipped as its turn comes, or its result is of a text the posting no
+    longer has."""
     found = await session.scalars(
         select(run_type).where(run_type.job_posting_id == posting.id).order_by(run_type.id.desc())
     )
-    runs = [run for run in found if not run.automatic or _reads_its_text(run, posting)]
+    runs = [run for run in found if _of_its_text(run, posting)]
     try:
         await llm_runs.clear_the_way(session, runs)
     except llm_runs.RunUnderWay:
         return False
     # Read again by `clear_the_way` when under way: one may have finished since
     return not any(run.status == "done" and _reads_its_text(run, posting) for run in runs)
+
+
+def _of_its_text(run: PipelineExtraction | Evaluation, posting: JobPosting) -> bool:
+    """Whether the run is, or will be, of the posting's current text: one for it, or one the
+    user started that is still queued, which reads the posting as it starts; unless that one
+    was asked for only with the rest, for the text that screened in (see
+    `applications.rerun_unacted`), which is skipped once the text changed."""
+    if _reads_its_text(run, posting):
+        return True
+    for_screened_text = isinstance(run, Evaluation) and run.for_screened_text
+    return not run.automatic and run.status == "queued" and not for_screened_text
 
 
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
