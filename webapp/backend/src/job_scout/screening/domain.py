@@ -50,9 +50,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
 from job_scout.job_postings.models import JobPosting
-from job_scout.llm.interface import AnsweredCall, FailureKind, ModelChoice
+from job_scout.llm.decisions import Answers
+from job_scout.llm.interface import FailureKind, ModelChoice, Outcome
 from job_scout.llm_runs import domain as llm_runs
-from job_scout.llm_usage import domain as llm_usage
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import (
     Focus,
@@ -368,8 +368,10 @@ class Inputs:
     thresholds: PostingThresholds
     # The posting's scores, when only the Focuses its Target Title has are left to ask
     scored: ScreeningScores | None
-    # Called between a run's two requests: see `keep_first`
-    keep_first: Callable[[ScreeningScores, AnsweredCall | None], Awaitable[bool]]
+    # Called between a run's two requests, in this order: the first request, sent then, is
+    # recorded, so that it counts toward the cap for every worker; then see `keep_first`
+    record_first: Callable[[Outcome[Answers], datetime], Awaitable[None]]
+    keep_first: Callable[[ScreeningScores], Awaitable[bool]]
 
 
 async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
@@ -406,11 +408,7 @@ def _to_ask_focuses(
 
 
 async def keep_first(
-    session: AsyncSession,
-    run_id: int,
-    started_at: datetime,
-    scores: ScreeningScores,
-    answered: AnsweredCall | None,
+    session: AsyncSession, run_id: int, started_at: datetime, scores: ScreeningScores
 ) -> bool:
     """Store on the posting what the first request of the run's attempt started then gave, by
     the thresholds now, and say whether to go on to its Focuses. The posting is then due that
@@ -419,8 +417,7 @@ async def keep_first(
     asks the Focuses alone. Not to go on once the thresholds no longer call for the check, the
     posting closed, or what the run read changed, whose scores are not the posting's; nor once
     Google's Monthly Cap is reached, unless in a First Run: the check is then left to a run of
-    its own, which waits. `answered` is the first request, which counts toward the cap here,
-    though it is recorded only as the attempt ends."""
+    its own, which waits. The first request was recorded before, so it counts toward the cap."""
     run = await session.get_one(ScreeningRun, run_id, with_for_update=True)
     if (run.status, run.started_at) != ("running", started_at):
         return False  # given up on as stuck meanwhile
@@ -435,14 +432,7 @@ async def keep_first(
         return True
     choice = run.requested
     assert choice is not None  # queued with its choice
-    unrecorded = (
-        caps.NOTHING
-        if answered is None
-        else await llm_usage.spent_by(session, owner_id=run.owner_id, choice=choice, call=answered)
-    )
-    return not await caps.reached(
-        session, owner_id=run.owner_id, provider=choice.provider, unrecorded=unrecorded
-    )
+    return not await caps.reached(session, owner_id=run.owner_id, provider=choice.provider)
 
 
 async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.Refusal:
@@ -463,7 +453,7 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
     run.screening_rules_version_id = version.id
     run.rules_hash = rules.hash()
     assert run.requested is not None  # queued with its choice
-    model = run.requested.model
+    choice, model = run.requested, run.requested.model
     thresholds = (await screening_settings.read(session, owner_id=run.owner_id, lock=True)).posting
     scored = (
         _to_ask_focuses(rules, posting, thresholds)
@@ -473,11 +463,15 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
     run.focus_only = scored is not None
     run_id, started_at = run.id, run.started_at
     assert started_at is not None  # marked running
+    context = llm_runs.call_context("screening", run, posting)
     sessions = async_sessionmaker(session.bind)
 
-    async def keep(scores: ScreeningScores, answered: AnsweredCall | None) -> bool:
+    async def record_first(first: Outcome[Answers], sent_at: datetime) -> None:
+        await llm_runs.record_call(sessions, context, choice, first, sent_at)
+
+    async def keep(scores: ScreeningScores) -> bool:
         async with sessions.begin() as between:
-            return await keep_first(between, run_id, started_at, scores, answered)
+            return await keep_first(between, run_id, started_at, scores)
 
     return Inputs(
         rules=rules,
@@ -485,6 +479,7 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
         model=model,
         thresholds=thresholds,
         scored=scored,
+        record_first=record_first,
         keep_first=keep,
     )
 

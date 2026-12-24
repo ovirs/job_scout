@@ -24,7 +24,7 @@ from test_board_checks import (
 )
 from test_costs import called, costs, spent
 from test_llm_usage import run_sql
-from test_model_prices import UNPRICED, save_price
+from test_model_prices import UNPRICED, queue_automatic_on, save_price
 from test_monthly_caps import next_month
 from test_run_order import (
     NEWER,
@@ -46,6 +46,7 @@ from job_scout.config import Settings
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_usage import domain as llm_usage
 from job_scout.runtime import Runtime
 from job_scout.screening import domain as screening
 
@@ -459,6 +460,32 @@ async def test_a_try_whose_run_the_cap_holds_first_is_given_to_other_work(
     assert [wait["reason"] for wait in await waiting(api)] == ["monthly_cap"]
 
 
+# With other workers
+
+
+@pytest.fixture
+def another_worker(
+    run_queued_tasks: RunTasks, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Callable[[], Awaitable[None]], list[asyncio.Future[None]]]:
+    """What has another worker take what is queued, returning once that starts to take the
+    locks a run starts with, for the caller to hold; and the workers so started."""
+    locking = asyncio.Event()
+    workers: list[asyncio.Future[None]] = []
+    start = llm_runs._start
+
+    async def say_so(*args: Any, **kwargs: Any) -> Any:
+        asyncio.get_running_loop().call_later(0.3, locking.set)
+        return await start(*args, **kwargs)
+
+    async def takes_it() -> None:
+        monkeypatch.setattr(llm_runs, "_start", say_so)
+        workers.append(asyncio.ensure_future(run_queued_tasks()))
+        await asyncio.wait_for(locking.wait(), timeout=10)
+
+    return takes_it, workers
+
+
+@pytest.mark.parametrize("lifted", ["the refusal", "the cap"])
 async def test_work_another_worker_takes_as_it_is_queued_again_still_waits_at_the_cap(
     api: httpx.AsyncClient,  # noqa: F811
     settings: Settings,
@@ -466,41 +493,78 @@ async def test_work_another_worker_takes_as_it_is_queued_again_still_waits_at_th
     fake_llm: FakeLlm,
     monkeypatch: pytest.MonkeyPatch,
     run_queued_tasks: RunTasks,
+    another_worker: tuple[Callable[[], Awaitable[None]], list[asyncio.Future[None]]],
+    lifted: str,
 ) -> None:
-    """Runs are put on the queue before the commit that queues them, so a second worker may
-    read one while it still says it is held."""
-    ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
-    spend(settings, 25)
-    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
-    fake_llm.evaluation.calls.clear()
-    # The call that goes through lifts the refusal, and what it held is queued again
-    assert (await evaluate(api, ids["by_the_user"])).status_code == 201
-
-    looked = asyncio.Event()
-    others: list[asyncio.Future[None]] = []
-    enqueue, wait_at_the_cap = llm_runs._enqueue, llm_runs._wait_at_the_cap
+    """Runs are put on the queue before the commit that lifts their wait and queues them, so
+    another worker may take one before that. The cap is reached by then."""
+    takes_it, workers = another_worker
+    enqueue = llm_runs._enqueue
 
     async def then_another_worker_takes_it(*args: Any, **kwargs: Any) -> None:
+        if not workers and lifted == "the cap":
+            spend(settings, 0.01)  # since the cap was found reached no longer
         await enqueue(*args, **kwargs)
-        if not others:
-            looked.clear()
-            others.append(asyncio.ensure_future(run_queued_tasks()))
-            await asyncio.wait_for(looked.wait(), timeout=10)
+        if not workers:
+            await takes_it()
 
-    async def and_say_so(*args: Any, **kwargs: Any) -> None:
-        await wait_at_the_cap(*args, **kwargs)
-        looked.set()
+    if lifted == "the refusal":
+        ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
+        spend(settings, 25)
+        fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+        fake_llm.evaluation.calls.clear()
+        # The call that goes through lifts the refusal
+        assert (await evaluate(api, ids["by_the_user"])).status_code == 201
+        called_by_then, held = ["by_the_user"], 3
+    else:
+        spend(settings, 25)
+        await queue_automatic(runtime, *(await board(api, newest=NEWEST)).values())
+        await run_queued_tasks()
+        assert (await set_cap(api, 25.01)).status_code == 200
+        called_by_then, held = [], 1
 
     monkeypatch.setattr(llm_runs, "_enqueue", then_another_worker_takes_it)
-    monkeypatch.setattr(llm_runs, "_wait_at_the_cap", and_say_so)
     await run_queued_tasks()
-    await asyncio.gather(*others)
+    await asyncio.gather(*workers)
     await run_queued_tasks()
 
-    assert len(others) == 1
-    assert evaluated(fake_llm) == ["by_the_user"]
+    assert len(workers) == 1
+    assert evaluated(fake_llm) == called_by_then
     assert [(wait["reason"], wait["waiting_postings"]) for wait in await waiting(api)] == [
-        ("monthly_cap", 3)
+        ("monthly_cap", held)
+    ]
+
+
+async def test_work_starting_as_a_first_price_fills_in_the_costs_that_reach_the_cap_waits(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    fake_lister: FakeModelLister,
+    monkeypatch: pytest.MonkeyPatch,
+    another_worker: tuple[Callable[[], Awaitable[None]], list[asyncio.Future[None]]],
+) -> None:
+    fake_lister.listings["openai"] = [UNPRICED]
+    await api.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
+    on_openai: dict[str, Any] = {"provider": "openai", "model": UNPRICED.id}
+    spend(settings, None, **on_openai, requested_model=UNPRICED.id, input_tokens=25_000_000)
+    await queue_automatic_on(runtime, UNPRICED, *(await board(api, newest=NEWEST)).values())
+
+    takes_it, workers = another_worker
+    fill = llm_usage.fill_unknown_costs
+
+    async def then_another_worker_starts_the_work(*args: Any, **kwargs: Any) -> None:
+        await fill(*args, **kwargs)
+        await takes_it()
+
+    monkeypatch.setattr(llm_usage, "fill_unknown_costs", then_another_worker_starts_the_work)
+    assert (await save_price(api)).status_code == 204
+    monkeypatch.setattr(llm_usage, "fill_unknown_costs", fill)
+    await asyncio.gather(*workers)
+
+    assert evaluated(fake_llm) == []
+    assert [(wait["reason"], wait["waiting_postings"]) for wait in await waiting(api)] == [
+        ("monthly_cap", 1)
     ]
 
 

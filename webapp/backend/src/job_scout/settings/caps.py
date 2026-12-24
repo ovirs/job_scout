@@ -7,12 +7,14 @@ price. What a Provider used is always read from the calls themselves, against th
 set now, so a new month, a changed cap and a cost filled in later all count at once.
 
 At the cap, automatic work on the Provider waits (see `llm_runs`, which asks before each call,
-and looks every minute for caps no longer reached). Calls under way finish, so the month may
-pass the cap slightly. Work the user starts is never held back.
+and looks every minute for caps no longer reached). Each call is recorded as soon as it is
+answered, for the next to count it. Calls under way finish, those let through before the call
+that reached the cap was recorded, so the month may pass the cap slightly. Work the user starts
+is never held back.
 """
 
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -27,8 +29,6 @@ from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import Spent
 from job_scout.months import month_of, next_month
 from job_scout.settings.models import DEFAULT_MONTHLY_CAP, ProviderCap
-
-NOTHING = Spent()
 
 
 @dataclass(frozen=True)
@@ -78,17 +78,9 @@ async def use(
     }
 
 
-async def reached(
-    session: AsyncSession,
-    *,
-    owner_id: uuid.UUID,
-    provider: Provider,
-    unrecorded: Spent = NOTHING,
-) -> bool:
-    """Whether the Provider's Monthly Cap is reached now, with what calls answered but not
-    recorded yet cost, if any."""
-    found = (await use(session, owner_id=owner_id))[provider]
-    return replace(found, spent=found.spent + unrecorded).reached
+async def reached(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> bool:
+    """Whether the Provider's Monthly Cap is reached now, by the calls recorded."""
+    return (await use(session, owner_id=owner_id))[provider].reached
 
 
 async def save(

@@ -15,7 +15,7 @@ from decimal import Decimal
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_scout.llm.interface import AnsweredCall, ModelChoice, Provider, Usage
+from job_scout.llm.interface import ModelChoice, Provider, Usage
 from job_scout.llm_usage.models import CallOutcome, CallStep, LlmCall
 from job_scout.model_prices import domain as model_prices
 from job_scout.months import month_of, next_month, start
@@ -154,17 +154,6 @@ class SpentOn:
     automatic: bool
     day: date
     spent: Spent
-
-
-async def spent_by(
-    session: AsyncSession, *, owner_id: uuid.UUID, choice: ModelChoice, call: AnsweredCall
-) -> Spent:
-    """What a call of the model choice that is still to be recorded cost (see `record`)."""
-    prices = await model_prices.read(session, owner_id=owner_id)
-    price = prices.at(choice.provider, choice.model, call.called_at)
-    if price is None:
-        return Spent(calls=1, cost=None, unknown_cost_calls=1)
-    return Spent(calls=1, cost=price.cost(call.usage))
 
 
 async def month_spent(session: AsyncSession, *, owner_id: uuid.UUID, month: date) -> list[SpentOn]:

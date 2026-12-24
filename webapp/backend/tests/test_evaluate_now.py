@@ -28,6 +28,7 @@ from test_screening import BACKEND, DATA, STAFF, noul, rules, screen_now
 from test_screening_rules import title
 
 from job_scout.config import Settings
+from job_scout.llm.decisions import DecisionRequest
 from job_scout.llm.fake import OPUS, FakeLlm, FakeModelLister
 from job_scout.pipeline_extraction import routes
 
@@ -299,6 +300,43 @@ async def test_the_first_request_that_reaches_the_cap_leaves_the_focus_check_to_
     await run_queued_tasks()
     assert [list(call.questions) for call in fake_llm.decisions.calls[1:]] == [["focus_1"]]
     assert (await capped(api, "google"))["toward_cap"] == spent(3, 25.00004)
+
+
+async def test_a_first_request_counts_for_other_screenings_while_its_focus_check_is_under_way(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+    fake_llm.decisions.decide_with(lambda _: {})
+    spend(settings, 24.99992, provider="google")  # each first request costs $0.00004
+    asking, go_on = asyncio.Event(), asyncio.Event()
+
+    async def the_first_focus_check_takes_long(request: DecisionRequest) -> None:
+        if "focus_1" in request.questions and not asking.is_set():
+            asking.set()
+            await asyncio.wait_for(go_on.wait(), timeout=20)
+
+    fake_llm.decisions.while_answering(the_first_focus_check_takes_long)
+    await ingested(api, pulled("p1", title=STAFF), pulled("p2", title=STAFF))
+    await screen_now(settings)
+    one_worker = asyncio.ensure_future(run_queued_tasks())
+    await asyncio.wait_for(asking.wait(), timeout=20)
+
+    # Another worker screens the other posting, whose first request brings the month to the cap
+    await run_queued_tasks()
+    assert (await capped(api, "google"))["toward_cap"] == spent(3, 25)
+    go_on.set()
+    await one_worker
+
+    assert [list(call.questions) for call in fake_llm.decisions.calls].count(["focus_1"]) == 1
+    assert (await capped(api, "google"))["toward_cap"] == spent(4, 25.00004)
+    await screen_now(settings)
+    await run_queued_tasks()
+    assert len(fake_llm.decisions.calls) == 3
+    waits_for = [(await posting(api, each))["waits_for"] for each in ("p1", "p2")]
+    assert waits_for.count("screening") == 1
 
 
 @pytest.mark.parametrize("path", ["evaluate-now", "evaluate-anyway"])

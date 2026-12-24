@@ -4,8 +4,8 @@ an LLM run (see `llm_runs`), with one or two Decisions requests (see `questions`
 Each attempt reads the posting and the Screening Rules afresh. The second request is made
 only when the first passes title and location for a Target Title with Focuses, nothing it
 depends on changed meanwhile, and Google's Monthly Cap does not hold it; each request
-answered is recorded as a call of its own. The first one's scores are stored on the posting
-before the second is made. So a posting whose title and location scores are still good is
+answered is recorded as a call of its own. The first is recorded, and its scores stored on the
+posting, before the second is made. So a posting whose title and location scores are still good is
 asked the second request alone: once thresholds loosened since make it pass, or when its
 second request was put off, held, refused or failed.
 """
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from job_scout import queue
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers
-from job_scout.llm.interface import AnsweredCall, Failure, Llm, Outcome
+from job_scout.llm.interface import Failure, Llm, Outcome
 from job_scout.llm_runs.domain import Refusal
 from job_scout.llm_usage.models import CallStep
 from job_scout.screening import domain as screening
@@ -51,8 +51,9 @@ class ScreeningTask:
 
     async def call(self, llm: Llm, inputs: Inputs) -> Outcome[ScreeningScores]:
         """Ask the first request, unless its scores are still good, then the second if they
-        call for it. Whatever goes wrong once the first was answered, it is still reported,
-        so its tokens are recorded: an unexpected error is a failure to retry, not a raise."""
+        call for it. Whatever goes wrong once the first was answered, its tokens are recorded,
+        once: here, if the second may follow, else as this reports it, an unexpected error being
+        a failure to retry, not a raise."""
         if inputs.scored is not None:
             focuses = inputs.rules.focuses_of(inputs.scored.matched_target_title())
             return await _ask_focuses(llm, inputs, inputs.scored, focuses)
@@ -60,7 +61,6 @@ class ScreeningTask:
         first = await llm.decide(questions.first_request(inputs.rules, inputs.posting))
         if isinstance(first.result, Failure):
             return _worded(first, first.result)
-        answered = AnsweredCall(first_at, first.usage) if first.usage else None
         try:
             scores = questions.first_scores(inputs.rules, first.result)
             verdict = questions.judge(
@@ -69,18 +69,21 @@ class ScreeningTask:
                 inputs.thresholds,
                 has_description=inputs.posting.description is not None,
             )
-            if verdict != "needs_focus_check" or not await inputs.keep_first(scores, answered):
+            if verdict != "needs_focus_check":
                 return _worded(first, scores)
             focuses = inputs.rules.focuses_of(scores.matched_target_title())
+            await inputs.record_first(first, first_at)
         except Exception as error:
             return _worded(first, _unexpected(error))
-        # Recorded with the attempt that asked it, and only with that one
-        earlier = (answered,) if answered else ()
+        # Recorded, so not to be reported again
+        first = replace(first, usage=None, earlier_answered=first.usage is not None)
         try:
+            if not await inputs.keep_first(scores):
+                return _worded(first, scores)
             second = await _ask_focuses(llm, inputs, scores, focuses)
         except Exception as error:
-            return replace(_worded(first, _unexpected(error)), usage=None, earlier_calls=earlier)
-        return replace(second, earlier_calls=earlier)
+            return _worded(first, _unexpected(error))
+        return replace(second, earlier_answered=first.earlier_answered)
 
     async def record(
         self, session: AsyncSession, run: ScreeningRun, inputs: Inputs, result: ScreeningScores
@@ -123,7 +126,7 @@ def _worded(
         model=outcome.model,
         prompt_version=questions.WORDING_VERSION,
         usage=outcome.usage,
-        earlier_calls=outcome.earlier_calls,
+        earlier_answered=outcome.earlier_answered,
     )
 
 
