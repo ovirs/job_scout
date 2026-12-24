@@ -21,7 +21,8 @@ from test_pipeline_extraction import (
 )
 from test_provider_caps import set_cap, spend
 from test_run_choices import SONNET_HIGH
-from test_screening import DATA
+from test_screening import BACKEND, DATA, STAFF, noul, rules, screen_now
+from test_screening_rules import title
 
 from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, FakeLlm, FakeModelLister
@@ -157,6 +158,118 @@ async def test_a_posting_nothing_more_is_due_for_waits_for_nothing(
         "closed": None,
         "waits": "screening",
     }
+
+
+async def held(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    step: str,
+) -> dict[str, Any]:
+    """A posting screened in whose extraction, or Evaluation, Anthropic's cap holds."""
+
+    async def the_cap_is_reached(_: object) -> None:
+        spend(settings, 25)
+
+    if step == "evaluation":
+        fake_llm.pipeline_extraction.while_answering(the_cap_is_reached)
+    else:
+        spend(settings, 25)
+    one = await pulled_in(client, run_queued_tasks)
+    assert one["waits_for"] == step
+    return one
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+async def test_held_work_the_user_acting_on_the_posting_ended_waits_for_nothing(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    step: str,
+) -> None:
+    one = await held(api, settings, fake_llm, run_queued_tasks, step)
+
+    await triage(api, one["id"], "maybe")
+
+    assert (await posting(api, "p1"))["waits_for"] is None
+
+
+@pytest.mark.parametrize("step", ["extraction", "evaluation"])
+async def test_held_work_a_new_screening_ended_waits_for_nothing_or_for_that_screening(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    step: str,
+) -> None:
+    await held(api, settings, fake_llm, run_queued_tasks, step)
+
+    # New Screening Rules withdraw its Screening, and Google's cap holds the next one
+    await set_cap(api, 0.01, "google")
+    spend(settings, 1, provider="google")
+    await rules(api, locations=["remote in Canada"])
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["waits_for"] == "screening"
+
+    fake_llm.decisions.decide_with(screen_out(DATA))
+    await set_cap(api, None, "google")
+    await run_queued_tasks()
+    out = await posting(api, "p1")
+    assert (out["screened_in"], out["waits_for"]) == (False, None)
+
+
+async def test_an_evaluation_held_for_an_earlier_text_gives_way_to_the_new_texts_work(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await held(api, settings, fake_llm, run_queued_tasks, "evaluation")
+
+    await ingested(api, pulled("p1", description="Quite another description."))
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["waits_for"] == "extraction"
+
+    fake_llm.decisions.decide_with(screen_out(DATA))
+    await ingested(api, pulled("p1", description="And another."))
+    await run_queued_tasks()
+    assert (await posting(api, "p1"))["waits_for"] is None
+
+
+async def test_a_focus_check_the_cap_holds_waits_and_the_posting_is_evaluated_now(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+    fake_llm.decisions.respond_with({}, {"focus_1": noul(0.9)})
+
+    async def the_cap_is_reached(_: object) -> None:
+        spend(settings, 25, provider="google")
+
+    fake_llm.decisions.while_answering(the_cap_is_reached)
+
+    # The cap is reached between the two requests: the second is not made
+    await ingested(api, pulled("p1", title=STAFF))
+    await run_queued_tasks()
+    await screen_now(settings)
+    await run_queued_tasks()
+    assert len(fake_llm.decisions.calls) == 1
+    one = await posting(api, "p1")
+    assert (one["focus_check_due"], one["waits_for"]) == (True, "screening")
+
+    assert (await evaluate_now(api, one["id"])).json()["waits_for"] is None
+    await run_queued_tasks()
+    assert evaluated(fake_llm) == [STAFF]
+
+    # Once the cap is off, the Focuses are asked, alone
+    await set_cap(api, None, "google")
+    await run_queued_tasks()
+    assert [list(call.questions) for call in fake_llm.decisions.calls[1:]] == [["focus_1"]]
+    assert (await posting(api, "p1"))["screened_in"] is True
 
 
 async def test_with_no_google_key_a_posting_waits_for_the_key_and_not_for_a_limit(

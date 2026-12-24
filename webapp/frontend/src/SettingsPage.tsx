@@ -216,6 +216,9 @@ function CostThisMonth({ provider }: { provider: ProviderRead }) {
   )
 }
 
+/** The highest Monthly Cap in dollars the API takes. */
+const MAX_CAP = 1_000_000
+
 /** A Provider's Monthly Cap in dollars, or none, saved with its button, with what it cost this
  * month. */
 function ProviderCapForm({ provider }: { provider: ProviderRead }) {
@@ -229,7 +232,7 @@ function ProviderCapForm({ provider }: { provider: ProviderRead }) {
     onSuccess: () => queryClient.invalidateQueries(),
   })
   const cap = Number(amount)
-  const valid = !capped || (amount.trim() !== '' && cap >= 0.01)
+  const valid = !capped || (amount.trim() !== '' && cap >= 0.01 && cap <= MAX_CAP)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -260,6 +263,7 @@ function ProviderCapForm({ provider }: { provider: ProviderRead }) {
         <input
           type="number"
           min={0.01}
+          max={MAX_CAP}
           step={0.01}
           required={capped}
           disabled={!capped}

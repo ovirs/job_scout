@@ -21,6 +21,7 @@ from job_scout.applications.models import Application
 from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.prompt import Recommendation
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.posting_view.schemas import JobPostingRead, WaitingStep
@@ -114,17 +115,25 @@ async def _waiting_steps(
     )
 
     def step(posting: JobPosting) -> WaitingStep | None:
+        # Only work still due as its turn comes (see `pipeline_extraction.still_wanted`): a run
+        # held for an earlier text, or a Screening since withdrawn, is skipped then
+        if posting.id in acted_on:
+            return None
+        cleared = job_postings.is_cleared_for_evaluation(posting)
         run = latest.get(posting.id)
-        if run is not None and run.status == "waiting":
-            return "evaluation"
-        if run is not None and (
-            run.status in ("queued", "running") or run.content_version == posting.content_version
-        ):
-            return None  # it is being evaluated, or its current text was
-        if posting.id in extractions_waiting:
-            return "extraction"
-        if posting.id in acted_on or posting.evaluate_anyway:
-            return None  # nothing waits on its Screening
+        if run is not None:
+            if run.status in ("queued", "running"):
+                return None
+            of_its_text = (run.content_hash, run.content_version) == (
+                posting.content_hash,
+                posting.content_version,
+            )
+            if of_its_text and run.status != "waiting":
+                return None  # its text was evaluated, or failed to be
+            if of_its_text and cleared:
+                return "evaluation"
+        if cleared:
+            return "extraction" if posting.id in extractions_waiting else None
         return "screening" if screening_held.holds(posting) else None
 
     return {

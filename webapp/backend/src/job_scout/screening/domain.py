@@ -64,6 +64,7 @@ from job_scout.screening.questions import (
 )
 from job_scout.screening_rules import domain as screening_rules
 from job_scout.screening_rules.models import ScreeningRulesVersion
+from job_scout.settings import caps
 from job_scout.settings import domain as provider_settings
 from job_scout.settings import screening as screening_settings
 from job_scout.settings.models import ProviderKey
@@ -303,12 +304,13 @@ class Held:
     first_run: bool
 
     def holds(self, posting: JobPosting) -> bool:
-        """Whether the posting waits for its first Screening on its current text, its run held
-        or not yet queued: until then it goes on to nothing by itself."""
+        """Whether the posting waits for its first Screening on its current text, or for the
+        Focus check it is due, its run held or not yet queued: until then it goes on to nothing
+        by itself."""
         return (
             (self.first_run if posting.in_first_run else self.ongoing)
             and posting.ats is not None
-            and posting.screened_content_hash != posting.content_hash
+            and (posting.screened_content_hash != posting.content_hash or posting.focus_check_due)
         )
 
 
@@ -410,7 +412,9 @@ async def keep_first(
     check like any other, so whatever becomes of this one, its scores are never asked for
     again: they are judged afresh as thresholds change, and the run, if it is tried again,
     asks the Focuses alone. Not to go on once the thresholds no longer call for the check, the
-    posting closed, or what the run read changed, whose scores are not the posting's."""
+    posting closed, or what the run read changed, whose scores are not the posting's; nor once
+    Google's Monthly Cap is reached, by other calls meanwhile, unless in a First Run: the check
+    is then left to a run of its own, which waits."""
     run = await session.get_one(ScreeningRun, run_id, with_for_update=True)
     if (run.status, run.started_at) != ("running", started_at):
         return False  # given up on as stuck meanwhile
@@ -419,7 +423,11 @@ async def keep_first(
     if verdict != "needs_focus_check":
         return False
     run.focus_only = True
-    return posting.closed_at is None
+    if posting.closed_at is not None:
+        return False
+    return posting.in_first_run or not await caps.reached(
+        session, owner_id=run.owner_id, provider=provider_settings.SCREENING_PROVIDER
+    )
 
 
 async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.Refusal:

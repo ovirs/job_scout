@@ -57,6 +57,15 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
     await run_queued_tasks()
     await expect(page.get_by_text("Every untriaged posting is evaluated.")).to_be_visible()
 
+    # Acted on, a posting whose work is held is due none, so it no longer offers it
+    await ingested(api, pulled("p1"), pulled("p2"))
+    await run_queued_tasks()
+    await page.goto(f"/#/job-postings/{(await posting(api, 'p2'))['id']}")
+    await expect(page.get_by_role("button", name="Evaluate now")).to_be_visible()
+    await page.get_by_role("button", name="Maybe").click()
+    await expect(page.get_by_text("This posting has not been evaluated yet.")).to_be_visible()
+    await expect(page.get_by_role("button", name="Evaluate now")).to_be_hidden()
+
     # Turned off, nothing waits any more
     await set_cap(api, None, "google")
     await run_queued_tasks()

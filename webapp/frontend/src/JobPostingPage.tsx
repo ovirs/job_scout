@@ -34,14 +34,17 @@ export function JobPostingPage({ id }: { id: number }) {
     },
   })
   const waits = Boolean(posting.data?.waits_for)
+  const status = posting.data?.evaluation_status
   const runs = useQuery({
     ...listEvaluationsOptions({ path }),
-    // Poll while the latest Evaluation is under way, and not stuck; more slowly while it waits
+    // Poll while the latest Evaluation is under way, and not stuck, or is not yet as the posting
+    // says; more slowly while the posting's work waits
     refetchInterval: (query) => {
       const latest = latestOf(query.state.data ?? [])
       const underWay = latest?.status === 'queued' || latest?.status === 'running'
       if (underWay && !latest.stuck) return 1000
-      return waits || latest?.status === 'waiting' ? WAITING_REFRESH_MS : false
+      if (status && status !== 'waiting' && status !== latest?.status) return 1000
+      return waits ? WAITING_REFRESH_MS : false
     },
   })
 

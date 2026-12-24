@@ -130,7 +130,12 @@ export function EvaluationPanel({
   return (
     <section className="evaluation panel">
       <h3>Evaluation</h3>
-      <LatestRun postingId={postingId} latest={latest} waitsFor={waitsFor} />
+      <LatestRun
+        postingId={postingId}
+        latest={latest}
+        evaluated={current !== undefined}
+        waitsFor={waitsFor}
+      />
       {current && (
         <>
           {latest !== current && <h4>The current Evaluation, from {age(current.created_at)}</h4>}
@@ -145,10 +150,12 @@ export function EvaluationPanel({
 function LatestRun({
   postingId,
   latest,
+  evaluated,
   waitsFor,
 }: {
   postingId: number
   latest: EvaluationRead | undefined
+  evaluated: boolean // whether any of its Evaluations is done
   waitsFor: JobPostingRead['waits_for'] // what its work on its current text waits for
 }) {
   const queryClient = useQueryClient()
@@ -166,22 +173,25 @@ function LatestRun({
   const evaluateNow = useMutation({ ...evaluateNowMutation(), onSuccess })
   const start = waitsFor ? evaluateNow : rerun
   const underWay = (latest?.status === 'queued' || latest?.status === 'running') && !latest.stuck
-  const waiting = !underWay && (waitsFor !== null || latest?.status === 'waiting')
+  // A run held that is no longer due, once the user acted on the posting say, waits for nothing
+  const waiting = !underWay && waitsFor !== null
   const retrying =
     !waiting && latest !== undefined && (latest.status === 'failed' || latest.stuck)
   // A retry repeats the run that failed, unless another model is picked
   const run = useRunChoice('evaluation', retrying ? latest.model_choice : null)
   const label = waiting
     ? 'Evaluate now'
-    : latest === undefined
-      ? 'Evaluate'
-      : retrying
-        ? 'Try again'
-        : 'Run the Evaluation again'
+    : retrying
+      ? 'Try again'
+      : evaluated
+        ? 'Run the Evaluation again'
+        : 'Evaluate'
 
   return (
     <div>
-      {latest === undefined && !waiting && <p>This posting has not been evaluated yet.</p>}
+      {!evaluated && !waiting && !underWay && !retrying && (
+        <p>This posting has not been evaluated yet.</p>
+      )}
       {underWay && <Working>Evaluating the posting…</Working>}
       {latest?.stuck && (
         <p role="alert">The Evaluation got stuck and never finished. Try again to replace it.</p>

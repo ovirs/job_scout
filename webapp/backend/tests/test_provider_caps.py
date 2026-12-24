@@ -292,6 +292,24 @@ async def test_a_retry_of_a_failed_call_waits_too_once_the_cap_is_reached(
     assert await statuses(api, ids["posting"]) == ["waiting"]
 
 
+async def test_a_task_left_from_a_run_since_replaced_places_no_wait(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    ids = await board(api, posting=NEWEST)
+    await queue_automatic(runtime, ids["posting"])
+    run_sql(settings, "UPDATE evaluations SET status = 'skipped'")
+    spend(settings, 25)
+
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == []
+    assert await waiting(api) == []
+
+
 # First Runs
 
 

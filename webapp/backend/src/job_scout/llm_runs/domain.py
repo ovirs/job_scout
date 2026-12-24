@@ -486,7 +486,7 @@ async def _start[R: LlmRun, I, T](
     """Mark the run running and gather what it needs; None when it ends without a call, is
     held by a wait, or is not this task's to run; `_Unmade` when it is held though it was the
     call tried for another wait."""
-    await _wait_at_the_cap(sessions, task, run_id)
+    await _wait_at_the_cap(sessions, task, run_id, queued_at)
     async with sessions.begin() as session:
         unlocked = await session.get_one(task.run_type, run_id)
         # Before the waits, and those before the run
@@ -548,16 +548,21 @@ def _in_first_run(run: LlmRun, posting: JobPosting | None) -> bool:
 
 
 async def _wait_at_the_cap[R: LlmRun](
-    sessions: async_sessionmaker[AsyncSession], task: LlmRunTask[R, Any, Any], run_id: int
+    sessions: async_sessionmaker[AsyncSession],
+    task: LlmRunTask[R, Any, Any],
+    run_id: int,
+    queued_at: datetime,
 ) -> None:
     """Place the wait for the Monthly Cap of the run's Provider, unless one is in place, if the
-    cap is reached and the run's call would count toward it. In a transaction of its own,
-    before the one that starts the run, which then finds the wait: a cap raised in between has
-    lifted it, or the next look does."""
+    cap is reached, the run is still this task's and its call would count toward it. In a
+    transaction of its own, before the one that starts the run, which then finds the wait: a
+    cap raised in between has lifted it, or the next look does."""
     async with sessions.begin() as session:
         run = await session.get_one(task.run_type, run_id)
         choice = run.requested
         if not run.automatic or choice is None:
+            return
+        if run.status not in ON_THE_QUEUE or run.queued_at != queued_at:
             return
         if not await caps.reached(session, owner_id=run.owner_id, provider=choice.provider):
             return

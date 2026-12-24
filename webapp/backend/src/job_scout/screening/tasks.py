@@ -2,12 +2,12 @@
 an LLM run (see `llm_runs`), with one or two Decisions requests (see `questions`).
 
 Each attempt reads the posting and the Screening Rules afresh. The second request is made
-only when the first passes title and location for a Target Title with Focuses, and nothing
-it depends on changed meanwhile; each request answered is recorded as a call of its own.
-The first one's scores are stored on the posting before the second is made. So a posting
-whose title and location scores are still good is asked the second request alone: once
-thresholds loosened since make it pass, or when its second request was put off, refused or
-failed.
+only when the first passes title and location for a Target Title with Focuses, nothing it
+depends on changed meanwhile, and Google's Monthly Cap does not hold it; each request
+answered is recorded as a call of its own. The first one's scores are stored on the posting
+before the second is made. So a posting whose title and location scores are still good is
+asked the second request alone: once thresholds loosened since make it pass, or when its
+second request was put off, held, refused or failed.
 """
 
 import logging
