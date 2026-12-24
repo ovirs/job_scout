@@ -9,7 +9,8 @@ Whoever acts on them (a Screening run as it starts, and as it stores its result)
 locked, and whoever changes them locks them for change, with what the change does to the
 postings, so that no result is judged by settings from before a change: see `read` and
 `lock_for_change`. That lock comes after any on a price, a wait or a run, and before any on a
-posting.
+posting. A board check is the exception: it is judged by the model and thresholds read as it
+began (see `board_checks`), since a change applies to the boards checked from then on.
 """
 
 import uuid

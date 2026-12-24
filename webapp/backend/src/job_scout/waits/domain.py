@@ -192,6 +192,17 @@ async def locked_if_due(session: AsyncSession, wait_id: int) -> Wait | None:
     )
 
 
+def refused_since_its_try(wait: Wait) -> bool:
+    """Whether the wait on an account refusal was refused again after a call was last picked to
+    try it with. Its next try is then `TRY_EVERY` from that refusal; else from the picking,
+    which only comes later than the refusal before it."""
+    return (
+        wait.refused_at is not None
+        and wait.next_try_at is not None
+        and wait.next_try_at <= wait.refused_at + TRY_EVERY
+    )
+
+
 async def ask_for_a_try(session: AsyncSession, wait: Wait) -> None:
     """Make the locked wait's try due at once, stamped by the database's clock, which a
     refusal under way compares it with (see `account_refused`). Uncommitted."""

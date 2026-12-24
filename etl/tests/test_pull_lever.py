@@ -8,8 +8,10 @@ import json
 from typing import Any
 
 import httpx2
+import psycopg
 import pytest
 from conftest import Etl, postings, support, watch, watchlist
+from job_scout.config import Settings
 
 from job_scout_etl import tasks
 
@@ -794,3 +796,31 @@ async def test_an_answer_of_an_unknown_shape_fails_the_pull(
     assert entry["last_pull_status"] == "failed"
     assert entry["last_pull_error"].startswith("Lever answered with")
     assert await postings(user) == {}
+
+
+# A site Discovery found, whose board the webapp checks before it takes the postings in
+
+
+async def test_the_webapp_has_the_time_to_check_a_found_site_and_leaving_it_out_fails_nothing(
+    etl: Etl, user: httpx2.AsyncClient, webapp_settings: Settings, lever: FakeLever
+) -> None:
+    await watching(user, "https://jobs.lever.co/acme-demo")
+    await watching(user, "https://jobs.lever.co/globex")
+    with psycopg.connect(webapp_settings.database_url) as conn:
+        conn.execute("UPDATE watchlist_entries SET origin = 'discovery'")
+    lever.site("acme-demo", job(1, site="acme-demo"))
+    lever.site("globex", job(2, site="globex"))  # with no Google key, not checked yet
+
+    assert await pull(etl) == tasks.BoardPulls(boards=2, failed=0)
+
+    entries = await watchlist(user)
+    assert entries["acme-demo"]["status"] == "rejected_by_discovery"
+    assert (entries["globex"]["status"], entries["globex"]["last_pull_status"]) == (
+        "active",
+        "unchecked",
+    )
+    assert await postings(user) == {}
+    sent = [r for r in etl.webapp.requests if r.url.path.endswith("/snapshots")]
+    assert len(sent) == 2
+    # Longer than the two minutes the webapp gives a check
+    assert all(request.extensions["timeout"]["read"] > 120 for request in sent)

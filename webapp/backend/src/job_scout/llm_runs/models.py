@@ -2,6 +2,7 @@
 failure."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar, Literal
 
@@ -19,6 +20,15 @@ RunStatus = Literal["queued", "running", "waiting", "done", "failed", "skipped"]
 # Why a run failed: its LLM call failed; the feature refused it, for an input the user has
 # to write first or a target that no longer takes its result; or it was stuck and replaced
 RunFailureKind = FailureKind | Literal["missing_input", "locked", "stuck"]
+
+
+@dataclass(frozen=True)
+class CheckedBoard:
+    """The board a run checks: its Watchlist entry, and whether Discovery found that in a First
+    Run, to which the check then belongs."""
+
+    watchlist_entry_id: int
+    in_first_run: bool
 
 
 class LlmRun:
@@ -39,6 +49,7 @@ class LlmRun:
     automatic: Mapped[bool] = mapped_column(default=False, server_default=false())
     # The wait that holds it while it waits, or that it is the one call tried for; null
     # otherwise. Not a foreign key, so that a test's own run table needs no `waits` table.
+    # Kept by a run that ended before the call tried was made, until another is tried
     wait_id: Mapped[int | None] = mapped_column(index=True)
     queued_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]  # when its latest attempt started; null while queued
@@ -59,6 +70,16 @@ class LlmRun:
     # Once failed
     failure_kind: Mapped[RunFailureKind | None] = mapped_column(String)
     failure_reason: Mapped[str | None]
+
+    @property
+    def board(self) -> CheckedBoard | None:
+        """The board it checks, for a run about a board rather than a posting. A pull waits for
+        its answer, so it starts before every other automatic run."""
+        return None
+
+    def let_go(self) -> None:
+        """Called as the run ends, however it does: a run that keeps something only until then
+        drops it."""
 
     @property
     def requested(self) -> ModelChoice | None:

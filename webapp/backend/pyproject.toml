@@ -87,8 +87,9 @@ layers = [
     "notes | cover_letters | pipeline_extraction | costs",
     # Screening runs on what the Screening Rules hold. Discovery files what Searches find
     # into the Watchlist and Leads, and keeps a freshness filter from missing days, which
-    # reads the Target Titles' frequencies
-    "clippings | applications | screening | discovery",
+    # reads the Target Titles' frequencies. The board of a company it found is checked, as an
+    # LLM run, before the Watchlist takes its postings in
+    "clippings | applications | screening | discovery | board_checks",
     "triage | evaluations | screening_rules",
     # The posting text the LLM reads, shared by the prompts; the LLM job run lifecycle
     "posting_text | llm_runs | watchlist | leads | search_providers",

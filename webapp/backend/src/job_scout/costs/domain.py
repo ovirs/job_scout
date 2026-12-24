@@ -12,7 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.ats_registry.registry import KNOWN_ATS, KnownAts
@@ -23,6 +23,7 @@ from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import SPENT, Spent
 from job_scout.llm_usage.models import CallStep, LlmCall
 from job_scout.months import month_of, next_month, start
+from job_scout.watchlist.models import WatchlistEntry
 
 
 class NotBegun(Exception):
@@ -116,13 +117,17 @@ async def _first_runs(
     session: AsyncSession, *, owner_id: uuid.UUID, month: date
 ) -> list[FirstRunCost]:
     """What each ATS's First Run cost, in the registry's order: of its calls, each was about
-    a posting its first pulls brought in, which is never deleted and names its ATS."""
+    a posting its first pulls brought in, or was the check of a board before that; neither the
+    posting nor the board's Watchlist entry is ever deleted, and both name the ATS."""
     in_month = (LlmCall.called_at >= start(month)) & (LlmCall.called_at < start(next_month(month)))
+    ats_of_call = func.coalesce(JobPosting.ats, WatchlistEntry.ats)
     rows = await session.execute(
-        select(JobPosting.ats, in_month, *SPENT)
-        .join(JobPosting, JobPosting.id == LlmCall.job_posting_id)
+        select(ats_of_call, in_month, *SPENT)
+        .select_from(LlmCall)
+        .outerjoin(JobPosting, JobPosting.id == LlmCall.job_posting_id)
+        .outerjoin(WatchlistEntry, WatchlistEntry.id == LlmCall.watchlist_entry_id)
         .where(LlmCall.owner_id == owner_id, LlmCall.first_run)
-        .group_by(JobPosting.ats, in_month)
+        .group_by(ats_of_call, in_month)
     )
     found: defaultdict[str | None, dict[bool, Spent]] = defaultdict(
         lambda: {True: Spent(), False: Spent()}

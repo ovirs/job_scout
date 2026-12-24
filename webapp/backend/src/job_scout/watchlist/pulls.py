@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.job_postings import domain as job_postings
 from job_scout.watchlist import domain as watchlist
+from job_scout.watchlist import gate
 from job_scout.watchlist.models import WatchlistEntry
 
 # This many failed pulls in a row, and a board is broken
@@ -46,6 +47,32 @@ async def active_entry(
     return entry
 
 
+async def entry_of_snapshot(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
+) -> WatchlistEntry:
+    """The entry the pull's snapshot is of, locked as by `active_entry`; also when the company
+    is no longer pulled, but this very pull came to something before, whose answer was lost:
+    Discovery rejected the company on it, or left its board unchecked. Raises `NotWatched`."""
+    entry = await _entry(session, owner_id, ats, ats_board)
+    if entry is None or not (
+        entry.status == "active"
+        or gate.rejected_on(entry, pull_id)
+        or entry.last_unchecked_pull_id == pull_id
+    ):
+        raise NotWatched(ats, ats_board)
+    return entry
+
+
+async def overtaken(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
+) -> bool:
+    """Whether another pull was heard of after this one's board came in, which then changes
+    nothing, even if the company is no longer pulled. The entry stays locked, as by
+    `active_entry`."""
+    entry = await _entry(session, owner_id, ats, ats_board)
+    return entry is not None and entry.last_pull_id != pull_id
+
+
 async def _entry(
     session: AsyncSession, owner_id: uuid.UUID, ats: str, ats_board: str
 ) -> WatchlistEntry | None:
@@ -73,6 +100,15 @@ def already_stored(entry: WatchlistEntry, pull_id: str) -> bool:
     return entry.last_snapshot_pull_id == pull_id
 
 
+def record_board_read(entry: WatchlistEntry, pull_id: str) -> None:
+    """The pull read the board, whatever comes of it, which may take a while: it is the last
+    heard of, and the failures in a row end here, so that those of later pulls count from it.
+    A retry changes nothing. The caller holds the entry locked, and commits."""
+    if entry.last_pull_id != pull_id:
+        entry.last_pull_id = pull_id
+        entry.consecutive_failures = 0
+
+
 async def record_success(
     session: AsyncSession,
     entry: WatchlistEntry,
@@ -90,8 +126,40 @@ async def record_success(
     entry.last_pull_error = None
     entry.verified = True
     entry.consecutive_failures = 0
+    await _name_from_board(session, entry, board_name)
+
+
+async def _name_from_board(
+    session: AsyncSession, entry: WatchlistEntry, board_name: str | None
+) -> None:
     if board_name and not entry.user_renamed and board_name != entry.company_name:
         await watchlist.name_company(session, entry, board_name)
+
+
+async def record_rejected(
+    session: AsyncSession, entry: WatchlistEntry, *, board_name: str | None, now: datetime
+) -> None:
+    """The pull read the board, on which Discovery rejected the company, so nothing of it is
+    stored but the board's own name for the company, unless the user renamed it. A retry
+    changes nothing. The caller commits."""
+    decision = gate.decision(entry)
+    if decision is None or (entry.last_pull_at and entry.last_pull_at >= decision.decided_at):
+        return
+    entry.last_pull_at = now
+    entry.last_pull_status = "ok"
+    entry.last_pull_error = None
+    entry.consecutive_failures = 0
+    await _name_from_board(session, entry, board_name)
+
+
+def record_unchecked(entry: WatchlistEntry, *, pull_id: str, reason: str, now: datetime) -> None:
+    """The pull read the board, whose check could not be made, and why: nothing of it is
+    stored, and the next pull tries again. Not a failure of the board's. The caller commits."""
+    entry.last_pull_at = now
+    entry.last_pull_status = "unchecked"
+    entry.last_unchecked_pull_id = pull_id
+    entry.last_pull_error = reason
+    entry.consecutive_failures = 0
 
 
 def closes_missing(
@@ -130,7 +198,7 @@ async def record_failure(
     entry.last_pull_at = now
     entry.last_pull_status = "failed"
     entry.last_pull_error = error
-    entry.last_failed_pull_id = pull_id
+    entry.last_failed_pull_id = entry.last_pull_id = pull_id
     entry.consecutive_failures += 1
     if entry.consecutive_failures >= BROKEN_AFTER:
         entry.status = "broken"
@@ -158,7 +226,7 @@ async def record_rate_limited(
     entry.last_pull_at = now
     entry.last_pull_status = "rate_limited"
     entry.last_pull_error = error
-    entry.last_rate_limited_pull_id = pull_id
+    entry.last_rate_limited_pull_id = entry.last_pull_id = pull_id
 
 
 async def _entry_without_snapshot(

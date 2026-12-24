@@ -3026,7 +3026,7 @@
     "/api/watchlist": {
       "get": {
         "summary": "List Watchlist",
-        "description": "The watched companies, removed ones left out, by name.",
+        "description": "The watched companies and those Discovery rejected, removed ones left out, by name.",
         "operationId": "list_watchlist",
         "responses": {
           "200": {
@@ -3047,7 +3047,7 @@
       },
       "post": {
         "summary": "Add To Watchlist",
-        "description": "Watch the board a pasted URL names (the board's own, or one of its postings'). A\nremoved, rejected or broken entry comes back. Refused, saying why, unless the URL is on\na supported ATS: 409 when already watched, 422 otherwise.",
+        "description": "Watch the board a pasted URL names (the board's own, or one of its postings'). A\nremoved, rejected or broken entry comes back. Refused, saying why, unless the URL is on\na supported ATS: 409 when already watched, 422 otherwise. One Discovery found and has not\ndecided on yet is then watched at the user's word, with no check of its board.",
         "operationId": "add_to_watchlist",
         "requestBody": {
           "content": {
@@ -3150,6 +3150,46 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watchlist/{entry_id}/add-anyway": {
+      "post": {
+        "summary": "Add Rejected Company Anyway",
+        "description": "Watch a company Discovery rejected all the same: its next pull brings its Job Postings\nin, and it is never checked again. 409 unless it is rejected.",
+        "operationId": "add_rejected_company_anyway",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistEntryRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -3674,7 +3714,7 @@
     "/api/etl/boards/snapshots": {
       "post": {
         "summary": "Submit Board Snapshot",
-        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by its `pull_id`, changes nothing. The postings new or\nchanged are screened in the background, once there is a Google key and Screening Rules\nto screen against.",
+        "description": "Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed\n(`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are\nstored, unscreened; those stored already are updated when their text changed, and\nreopened when closed. A `complete` snapshot closes the open postings it does not\ncontain, except that a board with 5 or more open closes on an empty one only from the\nsecond pull's in a row. Records the pull as a success, which verifies the entry. 409 when\nthe board is not an active Watchlist entry. A snapshot without descriptions is refused\n(422) for now. A retry, known by its `pull_id`, changes nothing. The postings new or\nchanged are screened in the background, once there is a Google key and Screening Rules\nto screen against.\n\nThe board of a company Discovery found is checked on its first pull, before anything of it\nis stored, which may take up to two minutes. `board` says what it came to: `ingested`;\n`rejected`, the company being an Aggregator's, an IT Services Firm's or an ATS's test\nboard, never to be pulled again unless the user adds it anyway; or `undecided`, when the\ncheck could not be made, for its next pull to try again. A company is decided once.",
         "operationId": "submit_board_snapshot",
         "requestBody": {
           "content": {
@@ -4341,6 +4381,98 @@
         ],
         "title": "AtsFrequencyRead",
         "description": "A known ATS, and how often Discovery searches it."
+      },
+      "BoardDecisionRead": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Outcome"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Decided At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardScores"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "decided_at",
+          "reason",
+          "rule",
+          "scores"
+        ],
+        "title": "BoardDecisionRead",
+        "description": "What Discovery's rejection gate decided on the company's board, once, and by what: kept\nas it was made, whatever changed since."
+      },
+      "BoardScores": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "aggregator_score": {
+            "type": "number",
+            "title": "Aggregator Score"
+          },
+          "aggregator_threshold": {
+            "type": "number",
+            "title": "Aggregator Threshold"
+          },
+          "it_services_score": {
+            "type": "number",
+            "title": "It Services Score"
+          },
+          "it_services_threshold": {
+            "type": "number",
+            "title": "It Services Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "aggregator_score",
+          "aggregator_threshold",
+          "it_services_score",
+          "it_services_threshold"
+        ],
+        "title": "BoardScores",
+        "description": "What the screening model gave a board, from 0 to 1, and the thresholds that decided on\nit, which Settings held as its check began. A score that reaches its threshold rejects."
       },
       "CallStep": {
         "anyOf": [
@@ -7841,6 +7973,13 @@
         "title": "PullOutcome",
         "description": "A pull that produced no snapshot."
       },
+      "Rule": {
+        "type": "string",
+        "enum": [
+          "test_board",
+          "agency_wording"
+        ]
+      },
       "SalaryRange": {
         "properties": {
           "minimum": {
@@ -8750,6 +8889,15 @@
       },
       "SnapshotIngested": {
         "properties": {
+          "board": {
+            "type": "string",
+            "enum": [
+              "ingested",
+              "rejected",
+              "undecided"
+            ],
+            "title": "Board"
+          },
           "new": {
             "type": "integer",
             "title": "New"
@@ -8773,6 +8921,7 @@
         },
         "type": "object",
         "required": [
+          "board",
           "new",
           "changed",
           "unchanged",
@@ -8780,7 +8929,7 @@
           "closed"
         ],
         "title": "SnapshotIngested",
-        "description": "What a snapshot came to: all zeros for a retry of one already stored."
+        "description": "What a snapshot came to: all zeros for a retry of one already stored, and for the board\nof a company Discovery rejected, or could not check yet."
       },
       "SpentRead": {
         "properties": {
@@ -9380,6 +9529,16 @@
             ],
             "title": "Status"
           },
+          "board_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardDecisionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_pull_at": {
             "anyOf": [
               {
@@ -9399,7 +9558,8 @@
                 "enum": [
                   "ok",
                   "failed",
-                  "rate_limited"
+                  "rate_limited",
+                  "unchecked"
                 ]
               },
               {
@@ -9434,6 +9594,7 @@
           "discovered_at",
           "verified",
           "status",
+          "board_decision",
           "last_pull_at",
           "last_pull_status",
           "last_pull_error"

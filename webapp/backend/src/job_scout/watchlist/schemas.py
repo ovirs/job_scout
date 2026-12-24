@@ -1,10 +1,12 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from job_scout.ats_registry.registry import BY_NAME
 from job_scout.searches.models import Search
+from job_scout.watchlist import gate
+from job_scout.watchlist.gate import BoardDecision, BoardScores, Rule
 from job_scout.watchlist.models import Origin, PullStatus, Status, WatchlistEntry
 
 
@@ -24,6 +26,27 @@ class DiscoveringSearchRead(BaseModel):
     location_word: str
 
 
+class BoardDecisionRead(BaseModel):
+    """What Discovery's rejection gate decided on the company's board, once, and by what: kept
+    as it was made, whatever changed since."""
+
+    outcome: Literal["accepted", "rejected"]
+    decided_at: datetime
+    reason: str | None  # why it was rejected, as the user reads it
+    rule: Rule | None  # the rule the board broke; null when its scores decided
+    scores: BoardScores | None  # with the model and the thresholds used; null for a rule
+
+    @classmethod
+    def of(cls, made: BoardDecision) -> "BoardDecisionRead":
+        return cls(
+            outcome=made.outcome,
+            decided_at=made.decided_at,
+            reason=made.reason(),
+            rule=made.rule,
+            scores=made.scores,
+        )
+
+
 class WatchlistEntryRead(BaseModel):
     id: int
     ats: str
@@ -38,9 +61,12 @@ class WatchlistEntryRead(BaseModel):
     discovered_at: datetime | None
     verified: bool
     status: Status
+    # Null when its board is still to be checked, or never is, as the user pasted the company
+    board_decision: BoardDecisionRead | None
     last_pull_at: datetime | None  # null before the first pull
     last_pull_status: PullStatus | None
-    last_pull_error: str | None  # why it failed, or what the ATS said when it put it off
+    # Why it failed, what the ATS said when it put it off, or why the board was not checked
+    last_pull_error: str | None
 
     @classmethod
     def of(cls, entry: WatchlistEntry, found_by: dict[int, Search]) -> "WatchlistEntryRead":
@@ -50,6 +76,7 @@ class WatchlistEntryRead(BaseModel):
             if entry.discovered_by_search_id is None
             else found_by.get(entry.discovered_by_search_id)
         )
+        made = gate.decision(entry)
         return cls(
             id=entry.id,
             ats=entry.ats,
@@ -67,6 +94,7 @@ class WatchlistEntryRead(BaseModel):
             discovered_at=entry.discovered_at,
             verified=entry.verified,
             status=entry.status,
+            board_decision=None if made is None else BoardDecisionRead.of(made),
             last_pull_at=entry.last_pull_at,
             last_pull_status=entry.last_pull_status,
             last_pull_error=entry.last_pull_error,

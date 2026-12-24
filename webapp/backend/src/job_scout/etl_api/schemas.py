@@ -119,8 +119,10 @@ class BoardSnapshot(BaseModel):
 
 
 class SnapshotIngested(BaseModel):
-    """What a snapshot came to: all zeros for a retry of one already stored."""
+    """What a snapshot came to: all zeros for a retry of one already stored, and for the board
+    of a company Discovery rejected, or could not check yet."""
 
+    board: Literal["ingested", "rejected", "undecided"]
     new: int
     changed: int  # already stored, with another title, location or description
     unchanged: int
@@ -131,6 +133,7 @@ class SnapshotIngested(BaseModel):
     def of(cls, ingested: etl_api.Ingested) -> "SnapshotIngested":
         stored = ingested.stored
         return cls(
+            board=ingested.board,
             new=stored.new,
             changed=stored.changed,
             unchanged=stored.unchanged,

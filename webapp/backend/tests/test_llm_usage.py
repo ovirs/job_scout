@@ -92,6 +92,7 @@ async def test_a_clipping_extraction_is_recorded_with_its_model_choice_and_token
         "step": "extraction",
         "outcome": "ok",
         "job_posting_id": None,  # a Clipping is not a Job Posting
+        "watchlist_entry_id": None,
         "automatic": False,
         "first_run": False,
         "requested_model": "claude-opus-5-5",
@@ -198,8 +199,11 @@ async def api(client: httpx.AsyncClient) -> httpx.AsyncClient:
 
 
 async def discovered(api: httpx.AsyncClient, board: str) -> None:
-    """Discovery finds the Lever board during Lever's First Run."""
-    await filed(api, await a_search(api), result(f"https://jobs.lever.co/{board}"), host=LEVER)
+    """Discovery finds the Lever board during Lever's First Run, and the user pastes it before
+    its first pull, so that its board is not checked."""
+    url = f"https://jobs.lever.co/{board}"
+    await filed(api, await a_search(api), result(url), host=LEVER)
+    assert (await api.post("/api/watchlist", json={"url": url})).status_code == 201
 
 
 async def pull(api: httpx.AsyncClient, board: str, *posting_ids: str) -> None:

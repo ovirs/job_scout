@@ -16,6 +16,7 @@ import pytest
 from board_helpers import ingested, pulled
 from procrastinate.jobs import Job
 from procrastinate.manager import JobManager
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_run_order import (
@@ -54,6 +55,10 @@ RATE_LIMITED = Failure("rate_limited", "Anthropic put the call off for its rate 
 GPT = ListedModel(
     provider="openai", id="gpt-5.1", display_name="GPT-5.1", snapshot=False, efforts=("low",)
 )
+
+
+# The postings `refused` pulls but the newest, by when they were published
+REMAINING = {"old": OLD, "newer": NEWER}
 
 
 @pytest.fixture
@@ -693,6 +698,159 @@ async def test_work_queued_after_a_try_found_nothing_waits_for_the_next_try(
     assert [await statuses(api, ids[title]) for title in ("newer", "old", "oldest")] == [
         ["waiting"]
     ] * 3
+
+
+async def test_a_try_whose_posting_closes_before_its_call_goes_to_the_next_posting(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is queued as the call tried
+    await ingested(
+        api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+    )
+    await run_queued_tasks()
+    assert evaluated(fake_llm) == ["newest"]  # only the call refused
+    assert await statuses(api, ids["newest"]) == ["skipped"]
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newer", "old"]
+    assert await waiting(api) == []
+
+
+async def test_a_try_refused_before_its_call_for_a_missing_input_goes_to_the_next_posting(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    await write_career_profile(api, "")
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+
+    for _ in range(2):
+        await look()
+        await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest"]  # only the call refused
+    assert await statuses(api, ids["newest"]) == ["failed"]
+    assert await statuses(api, ids["newer"]) == ["failed"]
+    assert await statuses(api, ids["old"]) == ["waiting"]
+
+
+async def test_a_try_never_made_does_not_come_sooner_once_another_call_was_refused(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()
+    await ingested(
+        api,
+        *[
+            pulled(name, title=name, ats_published_at=at)
+            for name, at in {**REMAINING, "by_the_user": OLD}.items()
+        ],
+    )
+    assert (await evaluate(api, ids["by_the_user"])).status_code == 201
+    await run_queued_tasks()  # the user's is refused, and the newest skipped
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "by_the_user"]
+
+
+async def test_a_try_the_pacing_put_off_does_not_come_sooner_once_another_call_was_refused(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(
+        Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)
+    )
+
+    async def refuse_another_and_close(prompt: Any) -> None:
+        async with runtime.sessions.begin() as session:
+            await waits.account_refused(
+                session,
+                owner_id=LOCAL_USER_ID,
+                provider="anthropic",
+                detail=NO_CREDIT.reason,
+                now=datetime.now(UTC),
+            )
+        await ingested(
+            api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+        )
+
+    fake_llm.evaluation.while_answering(refuse_another_and_close)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is tried, put off, and skipped as its turn comes again
+    await run_queued_tasks()
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newest"]
+    [wait] = await waiting(api)
+    assert datetime.fromisoformat(wait["next_try_at"]) > datetime.now(UTC) + timedelta(minutes=14)
+
+
+async def test_a_try_never_made_is_forgotten_once_another_is_picked(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await refused(api, runtime, fake_llm, run_queued_tasks)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is queued as the call tried
+    tries_come_due(settings)  # the user saves a key
+    find_due = waits.due
+
+    async def after_the_newest_closed(session: AsyncSession) -> list[int]:
+        """Once the look has found no try to give back."""
+        monkeypatch.undo()
+        await ingested(
+            api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+        )
+        await run_queued_tasks()
+        return await find_due(session)
+
+    monkeypatch.setattr(waits, "due", after_the_newest_closed)
+    await look()  # the newer is queued as the call tried
+
+    async def look_meanwhile(prompt: Any) -> None:
+        await look()
+
+    fake_llm.evaluation.while_answering(look_meanwhile)
+    await run_queued_tasks()  # refused
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newer"]
+    assert await next_try_at(api) > datetime.now(UTC) + timedelta(minutes=14)
 
 
 async def test_a_waiting_posting_that_closed_is_skipped_when_work_resumes(
