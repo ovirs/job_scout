@@ -50,7 +50,7 @@ async def test_the_budget_is_set_and_once_spent_settings_the_banner_and_the_cost
     await expect(banner.get_by_role("button")).to_have_count(0)
 
     await page.goto("/#/costs")
-    await expect(page.get_by_text("First Run Budget: $9.50 of $9.50 spent.")).to_be_visible()
+    await expect(page.get_by_text("Spent of the First Run Budget: $9.50 of $9.50.")).to_be_visible()
 
     # Turned off, nothing waits any more
     await page.goto("/#/settings")
@@ -62,4 +62,5 @@ async def test_the_budget_is_set_and_once_spent_settings_the_banner_and_the_cost
     await expect(budget).to_contain_text("with the budget off")
     await expect(banner).to_be_hidden()
     await page.goto("/#/costs")
-    await expect(page.get_by_text("with the budget off")).to_be_visible()
+    # With the two Evaluations it held, at $0.0174 each
+    await expect(page.get_by_text("Budget: $9.5348, with the budget off.")).to_be_visible()

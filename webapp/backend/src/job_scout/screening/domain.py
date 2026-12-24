@@ -247,13 +247,7 @@ async def to_screen(
             continue
         postings += await session.scalars(
             select(JobPosting)
-            .where(
-                screenable(owner_id),
-                JobPosting.in_first_run.is_(in_first_run),
-                _needs_screening(found.rules_hash, found.model),
-                ~_run_under_way(),
-                ~_failed_the_same_way(now, found),
-            )
+            .where(_to_queue(owner_id, found, now), JobPosting.in_first_run.is_(in_first_run))
             .order_by(
                 func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),
                 JobPosting.id.desc(),
@@ -279,6 +273,37 @@ async def to_screen(
     ]
     session.add_all(runs)
     return runs
+
+
+def _to_queue(owner_id: uuid.UUID, found: Basis, now: datetime) -> ColumnElement[bool]:
+    """The owner's postings a look queues a Screening run for, room allowing."""
+    return and_(
+        screenable(owner_id),
+        _needs_screening(found.rules_hash, found.model),
+        ~_run_under_way(),
+        ~_failed_the_same_way(now, found),
+    )
+
+
+async def unqueued(session: AsyncSession, *, owner_id: uuid.UUID) -> list[llm_runs.Unqueued]:
+    """The owner's postings due a Screening run that no look has queued yet, for want of room
+    (see `QUEUED_AT_MOST`) or since none ran since: First Runs' apart from the others."""
+    found = await basis(session, owner_id=owner_id)
+    if found is None:
+        return []
+    rows = await session.execute(
+        select(JobPosting.in_first_run, JobPosting.id).where(_to_queue(owner_id, found, _now()))
+    )
+    due: dict[bool, set[int]] = {False: set(), True: set()}
+    for in_first_run, posting_id in rows:
+        due[in_first_run].add(posting_id)
+    choice = ModelChoice(
+        provider=provider_settings.SCREENING_PROVIDER, model=found.model, effort=None
+    )
+    return [
+        llm_runs.Unqueued(frozenset(ids), choice, first_run=in_first_run)
+        for in_first_run, ids in due.items()
+    ]
 
 
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:

@@ -422,7 +422,9 @@ async def test_a_first_runs_screening_waits_while_the_others_go_on_however_many_
     await rules(api)
     await run_queued_tasks()
     assert fake_llm.decisions.calls == []
-    assert [wait["reason"] for wait in await waiting(api)] == ["first_run_budget"]
+    [wait] = await waiting(api)
+    # The one there is no room to queue waits too
+    assert (wait["reason"], wait["waiting_postings"]) == ("first_run_budget", 3)
 
     # The two First Runs may have under way are held; the others are counted apart
     run_sql(
@@ -437,6 +439,44 @@ async def test_a_first_runs_screening_waits_while_the_others_go_on_however_many_
     await set_budget(api, None)
     await run_queued_tasks()
     assert all(one["screened_in"] for one in (await board_postings(api)).values())
+
+
+async def test_postings_beyond_the_queue_count_for_the_wait_that_would_hold_them_alone(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    run_queued_tasks: RunTasks,
+) -> None:
+    monkeypatch.setattr(screening, "QUEUED_AT_MOST", 1)
+    first_runs_spend(settings, 75)
+    spend(settings, 25, provider="google")
+    ids = await board(api, first_1=OLD, first_2=NEWER, first_3=NEWEST, on_1=OLD, on_2=NEWEST)
+    in_a_first_run(settings, *(ids[name] for name in ("first_1", "first_2", "first_3")))
+    await add_google_key(api)
+    await rules(api)
+    await run_queued_tasks()
+
+    held = {wait["reason"]: wait["waiting_postings"] for wait in await waiting(api)}
+    assert held == {"first_run_budget": 3, "monthly_cap": 2}
+
+
+async def test_a_posting_waiting_for_its_evaluation_and_beyond_the_queue_counts_once(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    monkeypatch: pytest.MonkeyPatch,
+    run_queued_tasks: RunTasks,
+) -> None:
+    monkeypatch.setattr(screening, "QUEUED_AT_MOST", 1)
+    first_runs_spend(settings, 75)
+    ids = await first_run_board(api, settings, old=OLD, newest=NEWEST)
+    await queue_automatic(runtime, *ids.values())
+    await add_google_key(api)
+    await rules(api)
+    await run_queued_tasks()
+
+    assert [await statuses(api, posting_id) for posting_id in ids.values()] == [["waiting"]] * 2
+    assert [wait["waiting_postings"] for wait in await waiting(api)] == [2]
 
 
 async def test_the_first_request_that_spends_it_leaves_the_focus_check_to_wait(

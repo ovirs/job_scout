@@ -249,7 +249,7 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
         the costs above, and may go on over several months. It draws on the First Run Budget, one
         amount for all First Runs, whatever the month, and not on the Monthly Caps.
       </p>
-      <p>First Run Budget: {spentOfBudget(costs.first_run_budget)} spent.</p>
+      <p>Spent of the First Run Budget: {spentOfBudget(costs.first_run_budget)}.</p>
       {costs.first_run_budget.reached && (
         <p role="alert">
           First Runs used up the First Run Budget: their work waits until you raise it in{' '}

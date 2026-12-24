@@ -71,7 +71,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 import procrastinate
 from sqlalchemy import ColumnElement, func, or_, select
@@ -186,6 +186,27 @@ class LlmRunTask[R: LlmRun, I, T](Protocol):
     async def record(self, session: AsyncSession, run: R, inputs: I, result: T) -> Refusal | None:
         """Store the result on the run, in the transaction that marks it done; or why it no
         longer can, storing nothing."""
+        ...
+
+
+@dataclass(frozen=True)
+class Unqueued:
+    """Postings whose automatic work is due but not queued yet, since the look that queues it
+    keeps to a number under way: the model choice their runs will call, and whether they belong
+    to a First Run."""
+
+    job_posting_ids: frozenset[int]
+    choice: ModelChoice
+    first_run: bool
+
+
+@runtime_checkable
+class QueuesUpToANumber(Protocol):
+    """A task whose look queues runs only up to a number under way at once. Those a wait holds
+    count among them, so the work due beyond them waits as well, with no run to show for it."""
+
+    async def unqueued(self, session: AsyncSession, owner_id: uuid.UUID) -> list[Unqueued]:
+        """The owner's work due and not queued yet."""
         ...
 
 
@@ -654,11 +675,17 @@ def _held_by(owner_waits: list[Wait], run: LlmRun, first_run: bool) -> Wait | No
     choice = run.requested
     if not run.automatic or choice is None:
         return None
+    others = [wait for wait in owner_waits if wait.id != run.wait_id]
+    return _holding(others, choice, first_run)
+
+
+def _holding(owner_waits: Iterable[Wait], choice: ModelChoice, first_run: bool) -> Wait | None:
+    """The wait that holds an automatic call of the choice, for a First Run or not, if one
+    does: the oldest, one on an account refusal last."""
     covering = [
         wait
         for wait in owner_waits
-        if wait.id != run.wait_id
-        and waits.covers(wait, provider=choice.provider, model=choice.model, first_run=first_run)
+        if waits.covers(wait, provider=choice.provider, model=choice.model, first_run=first_run)
     ]
     return min(covering, key=lambda wait: wait.reason == "account", default=None)
 
@@ -960,10 +987,40 @@ async def _try(
 
 
 async def held(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> int:
-    """How many postings the wait holds work on, the call tried for it included. Each run
-    held is automatic work on one Job Posting, and a posting may have more than one: work for
+    """How many postings the wait holds work on (see `_held_postings`)."""
+    in_place = await waits.listed(session, owner_id=wait.owner_id)
+    return await _held_postings(
+        session, every, wait, await _unqueued(session, every, wait.owner_id), in_place
+    )
+
+
+async def _unqueued(
+    session: AsyncSession, every: Sequence[AnyTask], owner_id: uuid.UUID
+) -> list[Unqueued]:
+    """The owner's work due that the tasks queueing up to a number have not queued yet."""
+    found: list[Unqueued] = []
+    for task in every:
+        if isinstance(task, QueuesUpToANumber):
+            found += await task.unqueued(session, owner_id)
+    return found
+
+
+async def _held_postings(
+    session: AsyncSession,
+    every: Sequence[AnyTask],
+    wait: Wait,
+    unqueued: Sequence[Unqueued],
+    in_place: Sequence[Wait],
+) -> int:
+    """How many postings the wait holds work on, the call tried for it included, and those
+    whose work is not queued yet but which it, of the owner's waits in place, would hold. Each
+    run held is automatic work on one Job Posting, and a posting may have more than one: work for
     an earlier version of its text, which is skipped as its turn comes, and its current one's."""
     postings: set[int] = set()
+    for each in unqueued:
+        holding = _holding(in_place, each.choice, each.first_run)
+        if holding is not None and holding.id == wait.id:
+            postings |= each.job_posting_ids
     others = 0
     for task in {task.run_type: task for task in every}.values():
         run_type = task.run_type
@@ -986,9 +1043,10 @@ async def shown(
     Two that hold nothing are left out, though they stay in place, for the work to come: one
     on an account refusal whose try is due, since the Provider may well take calls again by
     then; and one for a model's price, since nothing may use that model any more."""
+    in_place = await waits.listed(session, owner_id=owner_id)
+    unqueued = await _unqueued(session, every, owner_id) if in_place else []
     listed = [
-        (wait, await held(session, every, wait))
-        for wait in await waits.listed(session, owner_id=owner_id)
+        (wait, await _held_postings(session, every, wait, unqueued, in_place)) for wait in in_place
     ]
     return [
         (wait, count)
