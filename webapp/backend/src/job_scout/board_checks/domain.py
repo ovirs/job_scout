@@ -11,8 +11,10 @@ The questions are asked by the worker, like every call to a Provider, as an auto
 ahead of the others, with their pacing, waits, prices and record of use. Only the pull has the
 board, which is not stored, so its snapshot waits for the answer: up to `ANSWER_WITHIN`. The
 worker keeps the decision on the entry itself, so an answer is never lost with the snapshot's
-request. What a run holds of the board goes as the run ends, and a look every minute ends those
-no request is left to wait for (see `register`).
+request. A company has one check under way at most: one its worker is at when a later pull comes
+is that pull's from then on. What a run holds of the board goes as the run ends, or as its pull
+stops waiting for it, and a look every minute sees to those no request is left to wait for (see
+`register`).
 
 A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
 tries again: with no Google key, while Google refuses calls for the account or the model has no
@@ -90,6 +92,28 @@ async def check(
     anything about it changes.
     Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
     board = replace(board, postings=job_postings.distinct(board.postings))
+    begun: Verdict | BoardCheckRun | None = None
+    while begun is None:
+        begun = await _begin(session, task_queue, task, owner_id, pull_id, board)
+    if not isinstance(begun, BoardCheckRun):
+        return begun
+    unanswered = await _wait_for(session, task_queue, begun)
+    entry = await _entry(session, owner_id, pull_id, board)
+    settled = await _settled(session, entry, pull_id, board)
+    return settled or await _undecided(session, entry, pull_id, unanswered)
+
+
+async def _begin(
+    session: AsyncSession,
+    task_queue: procrastinate.App,
+    task: llm_runs.AnyTask,
+    owner_id: uuid.UUID,
+    pull_id: str,
+    board: Board,
+) -> Verdict | BoardCheckRun | None:
+    """What the board comes to with no answer to wait for; else the check the pull waits for,
+    committed, with nothing held. None when an earlier pull's check changed as this one was to
+    take it over: to begin again."""
     entry = await _entry(session, owner_id, pull_id, board)
     settled = await _settled(session, entry, pull_id, board)
     if settled is not None:
@@ -104,16 +128,21 @@ async def check(
     if not board.postings:
         return await _undecided(session, entry, pull_id, NO_POSTINGS)
     run = await _run_of(session, entry, pull_id)
-    if run is None:
-        google = provider_settings.SCREENING_PROVIDER
-        if await provider_settings.api_key(session, owner_id=owner_id, provider=google) is None:
-            return await _undecided(session, entry, pull_id, NO_KEY)
-        run = await _queue(session, task_queue, task, entry, pull_id, board)
-    await session.commit()  # nothing is held while waiting
-    unanswered = await _wait_for(session, task_queue, run)
-    entry = await _entry(session, owner_id, pull_id, board)
-    settled = await _settled(session, entry, pull_id, board)
-    return settled or await _undecided(session, entry, pull_id, unanswered)
+    if run is not None:
+        await session.commit()
+        return run
+    # Those an earlier pull left behind, waiting their turn: this one's board is newer
+    await llm_runs.skip_not_started(
+        session, BoardCheckRun, BoardCheckRun.watchlist_entry_id == entry.id
+    )
+    earlier = await _under_way(session, entry)
+    if earlier is not None:
+        await session.commit()  # its worker may be waiting for the entry
+        return await _take_over(session, earlier, pull_id)
+    google = provider_settings.SCREENING_PROVIDER
+    if await provider_settings.api_key(session, owner_id=owner_id, provider=google) is None:
+        return await _undecided(session, entry, pull_id, NO_KEY)
+    return await _queue(session, task_queue, task, entry, pull_id, board)
 
 
 async def _entry(
@@ -154,7 +183,7 @@ async def _undecided(
 async def _run_of(
     session: AsyncSession, entry: WatchlistEntry, pull_id: str
 ) -> BoardCheckRun | None:
-    """The check queued for this pull already, whose snapshot was sent again before what it
+    """The check this pull waits for already, whose snapshot was sent again before what it
     came to was recorded."""
     return await session.scalar(
         select(BoardCheckRun)
@@ -162,6 +191,33 @@ async def _run_of(
         .order_by(BoardCheckRun.id.desc())
         .limit(1)
     )
+
+
+async def _under_way(session: AsyncSession, entry: WatchlistEntry) -> BoardCheckRun | None:
+    """The entry's check a worker is at, or is just starting."""
+    return await session.scalar(
+        select(BoardCheckRun)
+        .where(
+            BoardCheckRun.watchlist_entry_id == entry.id,
+            BoardCheckRun.status.in_(llm_runs.UNDER_WAY),
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _take_over(
+    session: AsyncSession, run: BoardCheckRun, pull_id: str
+) -> BoardCheckRun | None:
+    """Have an earlier pull's check, whose call may still decide on the board, be this pull's,
+    committed: a second would be paid for, and could answer otherwise. None when, once locked,
+    its worker is no longer at it."""
+    await session.refresh(run, with_for_update=True)
+    taken = run.status == "running"
+    if taken:
+        run.pull_id = pull_id
+        run.wanted_until = _now() + ANSWER_WITHIN
+    await session.commit()
+    return run if taken else None
 
 
 async def _queue(
@@ -172,10 +228,7 @@ async def _queue(
     pull_id: str,
     board: Board,
 ) -> BoardCheckRun:
-    """Queue a check of the board, in place of any an earlier pull left behind; committed."""
-    await llm_runs.skip_not_started(
-        session, BoardCheckRun, BoardCheckRun.watchlist_entry_id == entry.id
-    )
+    """Queue a check of the board, committed."""
     settings = await screening_settings.read(session, owner_id=entry.owner_id)
     run = BoardCheckRun(
         owner_id=entry.owner_id,
@@ -234,8 +287,8 @@ async def _wait_of(session: AsyncSession, run: BoardCheckRun) -> Wait | None:
 async def _give_up(session: AsyncSession, run: BoardCheckRun) -> str | None:
     """End the run, committed, and return why it brings no answer; None when, once locked, it
     turns out to have ended, or to be the call its wait is tried with, which may bring one.
-    One its worker is at is left to it: what a call under way answers still decides on the
-    board, for the next pull."""
+    One its worker is at is left to it, without what it held of the board, which its call has
+    already: what that answers still decides on the board, for the next pull."""
     await session.refresh(run, with_for_update=True)
     if not llm_runs.under_way(run):
         return None
@@ -243,7 +296,9 @@ async def _give_up(session: AsyncSession, run: BoardCheckRun) -> str | None:
     wait = await _wait_of(session, run)
     if not late and (wait is None or waits.due_by(wait, _now())):
         return None
-    if run.status != "running":
+    if run.status == "running":
+        run.let_go()
+    else:
         llm_runs.withdraw(run)
     reason = NO_ANSWER if wait is None else _why(wait)
     await session.commit()
@@ -274,22 +329,27 @@ def register(task_queue: procrastinate.App) -> None:
 
 
 async def let_go_of_expired(sessions: async_sessionmaker[AsyncSession]) -> None:
-    """End the checks whose pull no longer waits for them, unless their worker is at them: its
-    request ends its own, unless the webapp stopped meanwhile. And those whose worker died."""
+    """End the checks whose pull no longer waits for them, as its request does for its own,
+    unless the webapp stopped meanwhile. One its worker is at only lets go of what it held of
+    the board, and is ended once it is stuck: its worker died, say."""
     expired = BoardCheckRun.wanted_until < _now()
     async with sessions.begin() as session:
         await llm_runs.skip_not_started(session, BoardCheckRun, expired)
-        for run in await session.scalars(
-            select(BoardCheckRun).where(expired, BoardCheckRun.status == "running")
-        ):
+        running = await session.scalars(
+            select(BoardCheckRun)
+            .where(expired, BoardCheckRun.status == "running")
+            .with_for_update(skip_locked=True)
+        )
+        for run in running:
             await llm_runs.give_up_if_stuck(session, run)
+            run.let_go()
 
 
 async def still_wanted(session: AsyncSession, run: BoardCheckRun) -> bool:
-    """Whether the run's pull still waits for it, and its board is still to be checked: not once
-    the user pasted or removed the company, say."""
+    """Whether the run's pull still waits for it, with what it asks about at hand, and its board
+    is still to be checked: not once the user pasted or removed the company, say."""
     entry = await session.get_one(WatchlistEntry, run.watchlist_entry_id, populate_existing=True)
-    return _now() < run.wanted_until and gate.applies(entry)
+    return _now() < run.wanted_until and run.summary is not None and gate.applies(entry)
 
 
 async def record(session: AsyncSession, run: BoardCheckRun, answers: Answers) -> None:

@@ -16,6 +16,7 @@ import pytest
 from board_helpers import ingested, pulled
 from procrastinate.jobs import Job
 from procrastinate.manager import JobManager
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_run_order import (
@@ -811,6 +812,45 @@ async def test_a_try_the_pacing_put_off_does_not_come_sooner_once_another_call_w
     assert evaluated(fake_llm) == ["newest", "newest"]
     [wait] = await waiting(api)
     assert datetime.fromisoformat(wait["next_try_at"]) > datetime.now(UTC) + timedelta(minutes=14)
+
+
+async def test_a_try_never_made_is_forgotten_once_another_is_picked(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await refused(api, runtime, fake_llm, run_queued_tasks)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is queued as the call tried
+    tries_come_due(settings)  # the user saves a key
+    find_due = waits.due
+
+    async def after_the_newest_closed(session: AsyncSession) -> list[int]:
+        """Once the look has found no try to give back."""
+        monkeypatch.undo()
+        await ingested(
+            api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+        )
+        await run_queued_tasks()
+        return await find_due(session)
+
+    monkeypatch.setattr(waits, "due", after_the_newest_closed)
+    await look()  # the newer is queued as the call tried
+
+    async def look_meanwhile(prompt: Any) -> None:
+        await look()
+
+    fake_llm.evaluation.while_answering(look_meanwhile)
+    await run_queued_tasks()  # refused
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newer"]
+    assert await next_try_at(api) > datetime.now(UTC) + timedelta(minutes=14)
 
 
 async def test_a_waiting_posting_that_closed_is_skipped_when_work_resumes(

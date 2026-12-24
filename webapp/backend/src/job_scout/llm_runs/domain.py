@@ -810,7 +810,8 @@ async def _try(
     model has no price is passed over, and one of those the wait holds, from before models
     needed a price, queued again in its place, to wait for that instead as it starts. While
     the call tried last is under way, and not stuck, the try stays due, for once that call is
-    refused.
+    refused. Whatever became of it otherwise, it is the wait's try no longer: a wait has one at
+    most, so that `_give_back` never takes an earlier one for the one under way.
 
     A wait that covers nothing stays in place, its try due, for the next look to try what
     has come by then: a try never lifts a wait. Only `_lift` does, once a call sent after
@@ -825,6 +826,7 @@ async def _try(
         wait = await waits.locked_if_due(session, wait_id)
         if wait is None or await _trying(session, every, wait):
             return
+        await _free_tried(session, every, wait)
         prices = await model_prices.read(session, owner_id=wait.owner_id)
         covered = []
         for each in await _held_in_order(session, every, wait, queued_too=True):
@@ -962,16 +964,23 @@ async def _resume(
     resumed = await _held_in_order(session, every, wait)
     for each in resumed:
         _queue_again(each.run)
-    for run_type in _run_types(every):
-        tried = await session.scalars(
-            select(run_type).where(run_type.wait_id == wait.id).with_for_update()
-        )
-        for run in tried:
-            run.wait_id = None
+    await _free_tried(session, every, wait)
     await session.delete(wait)
     for each in resumed:
         await _enqueue(task_queue, each.run, _priority(each.run, each.published_at))
     await session.commit()
+
+
+async def _free_tried(session: AsyncSession, every: Sequence[AnyTask], wait: Wait) -> None:
+    """Have the call tried for the locked wait, whatever became of it, be its try no longer."""
+    for run_type in _run_types(every):
+        tried = await session.scalars(
+            select(run_type)
+            .where(run_type.wait_id == wait.id, run_type.status != "waiting")
+            .with_for_update()
+        )
+        for run in tried:
+            run.wait_id = None
 
 
 async def _held_in_order(
