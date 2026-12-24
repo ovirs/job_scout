@@ -4,7 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from job_scout.costs import domain as costs
-from job_scout.costs.schemas import CostsRead
+from job_scout.costs.discovery_results import discovery_results
+from job_scout.costs.schemas import CostsRead, DiscoveryResultsRead
 from job_scout.routing import Owner, Session
 
 router = APIRouter(prefix="/api")
@@ -27,3 +28,13 @@ async def get_costs(
         return CostsRead.of(await costs.costs(session, owner_id=owner, month=month))
     except costs.NotBegun:
         raise HTTPException(status_code=422, detail="That month has not begun") from None
+
+
+@router.get("/costs/discovery")
+async def get_discovery_results(session: Session, owner: Owner) -> DiscoveryResultsRead:
+    """What Discovery found for its requests, in the last 30 days and all time, whatever the
+    month: per ATS, per Search Provider, and for Fresh Runs against Full Sweeps. For each, the
+    requests its Search Runs made, the companies they added to the Watchlist, and how many of
+    those have at least one posting screened in. A company is credited to the Search Run that
+    found it first; one Discovery rejected does not count."""
+    return DiscoveryResultsRead.of(await discovery_results(session, owner_id=owner))

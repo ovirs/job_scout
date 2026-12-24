@@ -164,6 +164,22 @@ export type AtsFrequencyRead = {
 };
 
 /**
+ * AtsYieldRead
+ */
+export type AtsYieldRead = {
+    last_30_days: FoundRead;
+    all_time: FoundRead;
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Label
+     */
+    label: string;
+};
+
+/**
  * BoardDecisionRead
  *
  * What Discovery's rejection gate decided on the company's board, once, and by what: kept
@@ -767,6 +783,27 @@ export type DiscoveryOptionsBody = {
 };
 
 /**
+ * DiscoveryResultsRead
+ *
+ * What Discovery found for its requests. An ATS, a Search Provider or a kind with no
+ * Search Run ever is left out.
+ */
+export type DiscoveryResultsRead = {
+    /**
+     * Atss
+     */
+    atss: Array<AtsYieldRead>;
+    /**
+     * Search Providers
+     */
+    search_providers: Array<SearchProviderYieldRead>;
+    /**
+     * Kinds
+     */
+    kinds: Array<KindYieldRead>;
+};
+
+/**
  * DiscoveryThresholdsBody
  *
  * The score at which each question about a board Discovery found rejects it: whether it
@@ -1236,6 +1273,26 @@ export type FocusScore = {
     score: number;
 };
 
+/**
+ * FoundRead
+ *
+ * What some Search Runs found for the requests their Search Provider answered.
+ */
+export type FoundRead = {
+    /**
+     * Requests
+     */
+    requests: number;
+    /**
+     * Companies Added
+     */
+    companies_added: number;
+    /**
+     * Companies Screened In
+     */
+    companies_screened_in: number;
+};
+
 export type Frequency = 'off' | 'weekly' | 'every_3_days' | 'daily';
 
 /**
@@ -1375,6 +1432,18 @@ export type JobPostingRead = {
     evaluation: EvaluationBriefRead | null;
     triage: TriageRead | null;
     application: ApplicationBriefRead | null;
+};
+
+/**
+ * KindYieldRead
+ */
+export type KindYieldRead = {
+    last_30_days: FoundRead;
+    all_time: FoundRead;
+    /**
+     * Kind
+     */
+    kind: 'fresh' | 'full';
 };
 
 /**
@@ -2230,6 +2299,19 @@ export type SearchProviderRead = {
      * Monthly Cap
      */
     monthly_cap: number | null;
+};
+
+/**
+ * SearchProviderYieldRead
+ */
+export type SearchProviderYieldRead = {
+    last_30_days: FoundRead;
+    all_time: FoundRead;
+    search_provider: SearchProvider;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -4733,6 +4815,22 @@ export type GetCostsResponses = {
 };
 
 export type GetCostsResponse = GetCostsResponses[keyof GetCostsResponses];
+
+export type GetDiscoveryResultsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/costs/discovery';
+};
+
+export type GetDiscoveryResultsResponses = {
+    /**
+     * Successful Response
+     */
+    200: DiscoveryResultsRead;
+};
+
+export type GetDiscoveryResultsResponse = GetDiscoveryResultsResponses[keyof GetDiscoveryResultsResponses];
 
 export type ListWaitsData = {
     body?: never;
