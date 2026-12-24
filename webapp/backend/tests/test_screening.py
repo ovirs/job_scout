@@ -732,8 +732,13 @@ async def test_screening_waits_while_google_refuses_calls_for_the_account(
     assert {each["screened_in"] for each in (await board_postings(api)).values()} == {None}
 
 
+@pytest.mark.parametrize("in_first_run", [[], ["newest", "old"]])
 async def test_screening_runs_the_newest_published_posting_first(
-    api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
+    api: httpx.AsyncClient,
+    settings: Settings,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,
+    in_first_run: list[str],  # whichever of them a First Run brought in
 ) -> None:
     await ingested(
         api,
@@ -741,6 +746,10 @@ async def test_screening_runs_the_newest_published_posting_first(
         pulled("newest", title="Newest", ats_published_at="2026-12-01T00:00:00Z"),
         pulled("new", title="New", ats_published_at="2026-11-01T00:00:00Z"),
     )
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "UPDATE job_postings SET in_first_run = ats_posting_id = ANY(%s)", (in_first_run,)
+        )
     await run_queued_tasks()
 
     # As automatic work: behind the user's own, as `test_run_order` shows of every such run

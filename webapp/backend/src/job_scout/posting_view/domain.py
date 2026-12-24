@@ -21,13 +21,17 @@ from job_scout.applications.models import Application
 from job_scout.evaluations import domain as evaluations
 from job_scout.evaluations.models import Evaluation
 from job_scout.evaluations.prompt import Recommendation
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
-from job_scout.posting_view.schemas import JobPostingRead
+from job_scout.pipeline_extraction import domain as pipeline_extraction
+from job_scout.posting_view.schemas import JobPostingRead, WaitingStep
+from job_scout.screening import domain as screening
 from job_scout.screening.questions import ScreeningScores
 from job_scout.settings import screening as screening_settings
 from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage import domain as triage
 from job_scout.triage.models import Triage
+from job_scout.waits import domain as waits
 
 ListName = Literal[
     "inbox", "screened-out", "skip", "not-evaluated", "shortlist", "later", "ignored"
@@ -45,6 +49,7 @@ class Entry:
     current_evaluation: Evaluation | None  # the latest done one
     application: Application | None  # the live one
     thresholds: PostingThresholds  # the owner's, which its scores are shown against
+    waits_for: WaitingStep | None  # of its automatic work, off the queue
 
     def screening_scores(self) -> ScreeningScores | None:
         scores = self.posting.screening_scores
@@ -76,6 +81,8 @@ async def entries(
         session, owner_id=owner_id, job_posting_ids=ids
     )
     thresholds = (await screening_settings.read(session, owner_id=owner_id)).posting
+    acted_on = {*triages, *live_applications}
+    steps = await _waiting_steps(session, owner_id, postings, latest, acted_on)
     return [
         Entry(
             posting,
@@ -84,9 +91,57 @@ async def entries(
             current.get(posting.id),
             live_applications.get(posting.id),
             thresholds,
+            steps.get(posting.id),
         )
         for posting in postings
     ]
+
+
+async def _waiting_steps(
+    session: AsyncSession,
+    owner_id: uuid.UUID,
+    postings: list[JobPosting],
+    latest: dict[int, Evaluation],
+    acted_on: set[int],
+) -> dict[int, WaitingStep]:
+    """The step each posting waits for, of those on their way to an Evaluation of their current
+    text that a wait holds."""
+    in_place = await waits.listed(session, owner_id=owner_id)
+    if not in_place:
+        return {}
+    screening_held = await screening.held(session, owner_id=owner_id, now_waiting=in_place)
+    extractions_waiting = await pipeline_extraction.waiting(
+        session, owner_id=owner_id, job_posting_ids=[posting.id for posting in postings]
+    )
+
+    def step(posting: JobPosting) -> WaitingStep | None:
+        # Only work still due as its turn comes (see `pipeline_extraction.still_wanted`): a run
+        # held for an earlier text, or a Screening since withdrawn, is skipped then
+        if posting.id in acted_on:
+            return None
+        cleared = job_postings.is_cleared_for_evaluation(posting)
+        run = latest.get(posting.id)
+        if run is not None:
+            if run.status in ("queued", "running"):
+                return None
+            of_its_text = (run.content_hash, run.content_version) == (
+                posting.content_hash,
+                posting.content_version,
+            )
+            if of_its_text and run.status != "waiting":
+                return None  # its text was evaluated, or failed to be
+            if of_its_text and cleared:
+                return "evaluation"
+        if cleared:
+            return "extraction" if posting.id in extractions_waiting else None
+        return "screening" if screening_held.holds(posting) else None
+
+    return {
+        posting.id: found
+        for posting in postings
+        # A closed posting gets no more automatic work
+        if posting.closed_at is None and (found := step(posting)) is not None
+    }
 
 
 async def reads(
@@ -110,6 +165,7 @@ def read_of(entry: Entry) -> JobPostingRead:
         triage=entry.triage,
         application=entry.application,
         thresholds=entry.thresholds,
+        waits_for=entry.waits_for,
     )
 
 

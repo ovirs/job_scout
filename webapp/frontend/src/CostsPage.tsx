@@ -4,7 +4,7 @@ import { getCostsOptions, getDiscoveryResultsOptions } from './api/@tanstack/rea
 import type { CostsRead, FoundRead, SpentRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
-import { costText } from './ModelPrices'
+import { costText, dollars } from './ModelPrices'
 import { STEP_NAMES } from './steps'
 import { Loading } from './Waiting'
 
@@ -171,21 +171,39 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
   return (
     <>
       <h3>LLM Providers</h3>
+      <p>
+        At its Monthly Cap, automatic work on a Provider waits until the next month. Every call
+        counts toward it but those of First Runs.
+        {!isThisMonth && ' The caps are those set now, which may not be those of then.'}
+      </p>
       {costs.providers.length === 0 ? (
         <p className="hint">No LLM calls in {name}.</p>
       ) : (
-        <CostTable label="Cost per LLM Provider" columns={['Provider', 'Calls', 'Cost']}>
+        <CostTable
+          label="Cost per LLM Provider"
+          columns={[
+            'Provider',
+            'Calls',
+            'Cost',
+            'Toward its Monthly Cap',
+            isThisMonth ? 'Monthly Cap' : 'Monthly Cap now',
+          ]}
+        >
           {costs.providers.map((each) => (
             <tr key={each.provider}>
               <td>{PROVIDER_NAMES[each.provider]}</td>
               <td>{each.calls.toLocaleString()}</td>
               <td>{costText(each)}</td>
+              <td>{costText(each.toward_cap)}</td>
+              <td>{each.monthly_cap === null ? 'Off' : dollars(each.monthly_cap, 2)}</td>
             </tr>
           ))}
           <tr>
             <th scope="row">Total</th>
             <td>{costs.total.calls.toLocaleString()}</td>
             <td>{costText(costs.total)}</td>
+            <td />
+            <td />
           </tr>
         </CostTable>
       )}

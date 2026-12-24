@@ -85,31 +85,23 @@ class Usage:
 
 
 @dataclass(frozen=True)
-class AnsweredCall:
-    """A call the Provider answered: when it was sent, and the tokens it used."""
-
-    called_at: datetime
-    usage: Usage
-
-
-@dataclass(frozen=True)
 class Outcome[T]:
     """What one LLM call produced, and with what Provider, model and prompt version; the
     model is the id the Provider reports back. `usage` is the tokens the call used, when the
     Provider answered: a refused or malformed answer has some; a call that failed before any
     answer, or was never sent, has none.
 
-    `earlier_calls` are the calls made before this one for the same result, each answered, in
-    order: a Screening's first Decisions request, when it went on to a second. Each is
-    recorded as a call of its own; `called_at` is then when this one was sent, None for a call
-    sent as its attempt began."""
+    `earlier_answered` says that the Provider answered a call made before this one for the same
+    result, recorded already as a call of its own: a Screening's first Decisions request, when
+    a second may follow. `called_at` is then when this one was sent, None for a call sent as
+    its attempt began."""
 
     result: T | Failure
     provider: Provider
     model: str
     prompt_version: str
     usage: Usage | None = None
-    earlier_calls: tuple[AnsweredCall, ...] = ()
+    earlier_answered: bool = False
     called_at: datetime | None = None
 
     def with_result[U](self, result: U | Failure) -> Outcome[U]:
@@ -120,7 +112,7 @@ class Outcome[T]:
             model=self.model,
             prompt_version=self.prompt_version,
             usage=self.usage,
-            earlier_calls=self.earlier_calls,
+            earlier_answered=self.earlier_answered,
             called_at=self.called_at,
         )
 

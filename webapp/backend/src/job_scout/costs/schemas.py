@@ -7,28 +7,18 @@ from job_scout.costs.domain import Costs
 from job_scout.discovery.caps import Usage
 from job_scout.discovery.models import RunKind
 from job_scout.llm.interface import Provider
-from job_scout.llm_usage.domain import Spent
 from job_scout.llm_usage.models import CallStep
+from job_scout.llm_usage.schemas import SpentRead
 from job_scout.search_providers.key_check import SEARCH_PROVIDER_NAMES
 from job_scout.search_providers.models import SearchProvider
 
 
-class SpentRead(BaseModel):
-    """What a number of calls cost. `cost`, in dollars, is that of the calls whose cost is
-    known, null when there were calls and none is: an unknown cost, of a call of a model with
-    no price, is not 0."""
-
-    calls: int
-    cost: float | None
-    unknown_cost_calls: int
-
-    @classmethod
-    def of(cls, spent: Spent) -> "SpentRead":
-        return cls.model_validate(spent, from_attributes=True)
-
-
 class ProviderCostRead(SpentRead):
+    """What a Provider's calls cost in the month."""
+
     provider: Provider
+    toward_cap: SpentRead  # those that count toward its Monthly Cap: all but First Runs'
+    monthly_cap: float | None  # in dollars, as it is set today, whatever the month; null when off
 
 
 class StepCostRead(BaseModel):
@@ -87,7 +77,12 @@ class CostsRead(BaseModel):
             months=costs.months,
             total=SpentRead.of(costs.total),
             providers=[
-                ProviderCostRead(provider=provider, **vars(SpentRead.of(spent)))
+                ProviderCostRead(
+                    provider=provider,
+                    toward_cap=SpentRead.of(costs.cap_uses[provider].spent),
+                    monthly_cap=costs.cap_uses[provider].monthly_cap,
+                    **vars(SpentRead.of(spent)),
+                )
                 for provider, spent in costs.providers.items()
             ],
             steps=[

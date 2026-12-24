@@ -77,6 +77,11 @@ def spent(calls: int, cost: float | None, unknown: int = 0) -> dict[str, Any]:
     return {"calls": calls, "cost": cost, "unknown_cost_calls": unknown}
 
 
+def provider_cost(provider: str, cost: dict[str, Any]) -> dict[str, Any]:
+    """A Provider's row, all of whose calls count toward its cap, which is the default."""
+    return {"provider": provider, **cost, "toward_cap": cost, "monthly_cap": 25}
+
+
 # The LLM Providers and the steps
 
 
@@ -94,9 +99,9 @@ async def test_a_month_is_summed_per_provider_and_per_step_automatic_apart_from_
     assert june["month"] == "2026-06-01"
     assert june["total"] == spent(5, 2.23)
     assert june["providers"] == [
-        {"provider": "anthropic", **spent(3, 0.7)},
-        {"provider": "google", **spent(1, 0.03)},
-        {"provider": "openai", **spent(1, 1.5)},
+        provider_cost("anthropic", spent(3, 0.7)),
+        provider_cost("google", spent(1, 0.03)),
+        provider_cost("openai", spent(1, 1.5)),
     ]
     assert june["steps"] == [
         {"step": "cover_letter", "automatic": NOTHING, "user_started": spent(1, 1.5)},
@@ -130,9 +135,9 @@ async def test_an_unknown_cost_is_counted_apart_and_is_not_zero(
 
     assert june["total"] == spent(4, 0.5, unknown=2)
     assert june["providers"] == [
-        {"provider": "anthropic", **spent(1, None, unknown=1)},
-        {"provider": "google", **spent(1, 0)},
-        {"provider": "openai", **spent(2, 0.5, unknown=1)},
+        provider_cost("anthropic", spent(1, None, unknown=1)),
+        provider_cost("google", spent(1, 0)),
+        provider_cost("openai", spent(2, 0.5, unknown=1)),
     ]
     assert june["evaluation_days"][0] == {"day": "2026-06-03", **spent(1, None, unknown=1)}
 

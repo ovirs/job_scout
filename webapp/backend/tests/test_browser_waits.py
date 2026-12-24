@@ -41,8 +41,9 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
     await expect(page.get_by_text("Automatic work on this posting waits")).to_be_visible()
 
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
-    await banner.get_by_role("button", name="Try again").click()
-    await expect(banner.get_by_role("button", name="Try again")).to_be_enabled()
+    # Its try is queued once the API answers: the button is still enabled just after the click
+    async with page.expect_response("**/try-again"):
+        await banner.get_by_role("button", name="Try again").click()
     await run_queued_tasks()
 
     # Work resumed: advance past the 10-second polling interval so the page updates on its own

@@ -1425,6 +1425,10 @@ export type JobPostingRead = {
      */
     evaluate_anyway: boolean;
     /**
+     * Waits For
+     */
+    waits_for: 'screening' | 'extraction' | 'evaluation' | null;
+    /**
      * Evaluation Status
      */
     evaluation_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
@@ -1893,7 +1897,22 @@ export type PriceSourceRead = {
 export type Provider = 'anthropic' | 'openai' | 'google';
 
 /**
+ * ProviderCapSave
+ *
+ * The most a Provider may cost in a calendar month (UTC), in dollars and whole cents; null
+ * turns the cap off.
+ */
+export type ProviderCapSave = {
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | string | null;
+};
+
+/**
  * ProviderCostRead
+ *
+ * What a Provider's calls cost in the month.
  */
 export type ProviderCostRead = {
     /**
@@ -1909,6 +1928,11 @@ export type ProviderCostRead = {
      */
     unknown_cost_calls: number;
     provider: Provider;
+    toward_cap: SpentRead;
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
 };
 
 /**
@@ -1965,7 +1989,8 @@ export type ProviderModelsRead = {
 /**
  * ProviderRead
  *
- * A Provider: whether it can be set up yet (it has an adapter), and the owner's key.
+ * A Provider: whether it can be set up yet (it has an adapter), the owner's key, and what
+ * it used of its Monthly Cap this month.
  */
 export type ProviderRead = {
     provider: Provider;
@@ -1978,6 +2003,15 @@ export type ProviderRead = {
      */
     available: boolean;
     key: ProviderKeyRead | null;
+    /**
+     * Monthly Cap
+     */
+    monthly_cap: number | null;
+    toward_cap: SpentRead;
+    /**
+     * Cap Resumes On
+     */
+    cap_resumes_on: string | null;
 };
 
 /**
@@ -2852,7 +2886,8 @@ export type ViolatedDealBreakerRead = {
  * `provider` is null for the First Run Budget, which covers every Provider; `model` is the
  * model with no price, null for the other reasons; `detail` is what the Provider said, for an
  * account refusal; `next_try_at` is when one call is tried again, for an account refusal
- * only.
+ * only; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds
+ * resumes unless the cap is raised before, null for the other reasons.
  */
 export type WaitRead = {
     /**
@@ -2880,6 +2915,10 @@ export type WaitRead = {
      * Next Try At
      */
     next_try_at: string | null;
+    /**
+     * Resumes On
+     */
+    resumes_on: string | null;
     /**
      * Waiting Postings
      */
@@ -3616,6 +3655,39 @@ export type EvaluateAnywayResponses = {
 };
 
 export type EvaluateAnywayResponse = EvaluateAnywayResponses[keyof EvaluateAnywayResponses];
+
+export type EvaluateNowData = {
+    /**
+     * Body
+     */
+    body?: LlmRunStart | null;
+    path: {
+        /**
+         * Job Posting Id
+         */
+        job_posting_id: number;
+    };
+    query?: never;
+    url: '/api/job-postings/{job_posting_id}/evaluate-now';
+};
+
+export type EvaluateNowErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EvaluateNowError = EvaluateNowErrors[keyof EvaluateNowErrors];
+
+export type EvaluateNowResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobPostingRead;
+};
+
+export type EvaluateNowResponse = EvaluateNowResponses[keyof EvaluateNowResponses];
 
 export type GetCoverLetterData = {
     body?: never;
@@ -4497,6 +4569,36 @@ export type SaveProviderKeyResponses = {
 };
 
 export type SaveProviderKeyResponse = SaveProviderKeyResponses[keyof SaveProviderKeyResponses];
+
+export type SaveProviderMonthlyCapData = {
+    body: ProviderCapSave;
+    path: {
+        /**
+         * Provider
+         */
+        provider: 'anthropic' | 'openai' | 'google';
+    };
+    query?: never;
+    url: '/api/settings/providers/{provider}/monthly-cap';
+};
+
+export type SaveProviderMonthlyCapErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveProviderMonthlyCapError = SaveProviderMonthlyCapErrors[keyof SaveProviderMonthlyCapErrors];
+
+export type SaveProviderMonthlyCapResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProviderRead;
+};
+
+export type SaveProviderMonthlyCapResponse = SaveProviderMonthlyCapResponses[keyof SaveProviderMonthlyCapResponses];
 
 export type ListOfferedModelsData = {
     body?: never;

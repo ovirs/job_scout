@@ -21,7 +21,7 @@ const PRICE_FIELDS = {
 const FIELDS = Object.keys(PRICE_FIELDS) as (keyof PriceRead)[]
 
 /** Dollars, down to `digits` after the point where they are not zeros. */
-function dollars(value: number, digits: number): string {
+export function dollars(value: number, digits: number): string {
   return value.toLocaleString([], {
     style: 'currency',
     currency: 'USD',

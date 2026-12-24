@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { age } from './age'
 import {
+  evaluateNowMutation,
   getJobPostingQueryKey,
   listEvaluationsQueryKey,
   listJobPostingsQueryKey,
@@ -12,6 +13,7 @@ import type {
   DealBreakerVerdictRead,
   EvaluationRead,
   EvidenceMatch,
+  JobPostingRead,
 } from './api/types.gen'
 import { Badge, type Tone } from './Badge'
 import { type Highlight, type HighlightKind, quoteKey } from './Highlighted'
@@ -113,12 +115,14 @@ export function EvaluationPanel({
   runs,
   current,
   triaged,
+  waitsFor,
   showQuote,
 }: {
   postingId: number
   runs: EvaluationRead[] // the latest first
   current: EvaluationRead | undefined
   triaged: boolean
+  waitsFor: JobPostingRead['waits_for']
   showQuote: ShowQuote
 }) {
   const latest = latestOf(runs)
@@ -126,7 +130,12 @@ export function EvaluationPanel({
   return (
     <section className="evaluation panel">
       <h3>Evaluation</h3>
-      <LatestRun postingId={postingId} latest={latest} />
+      <LatestRun
+        postingId={postingId}
+        latest={latest}
+        evaluated={current !== undefined}
+        waitsFor={waitsFor}
+      />
       {current && (
         <>
           {latest !== current && <h4>The current Evaluation, from {age(current.created_at)}</h4>}
@@ -138,48 +147,64 @@ export function EvaluationPanel({
   )
 }
 
-function LatestRun({ postingId, latest }: { postingId: number; latest: EvaluationRead | undefined }) {
+function LatestRun({
+  postingId,
+  latest,
+  evaluated,
+  waitsFor,
+}: {
+  postingId: number
+  latest: EvaluationRead | undefined
+  evaluated: boolean // whether any of its Evaluations is done
+  waitsFor: JobPostingRead['waits_for'] // what its work on its current text waits for
+}) {
   const queryClient = useQueryClient()
-  const rerun = useMutation({
-    ...rerunEvaluationMutation(),
-    onSuccess: async () => {
-      const path = { job_posting_id: postingId }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: listEvaluationsQueryKey({ path }) }),
-        queryClient.invalidateQueries({ queryKey: getJobPostingQueryKey({ path }) }),
-        queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
-        // A waiting posting's automatic run is replaced, and no longer waits
-        queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
-      ])
-    },
-  })
+  const onSuccess = async () => {
+    const path = { job_posting_id: postingId }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: listEvaluationsQueryKey({ path }) }),
+      queryClient.invalidateQueries({ queryKey: getJobPostingQueryKey({ path }) }),
+      queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+      // A waiting posting's automatic run is replaced, and no longer waits
+      queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
+    ])
+  }
+  const rerun = useMutation({ ...rerunEvaluationMutation(), onSuccess })
+  const evaluateNow = useMutation({ ...evaluateNowMutation(), onSuccess })
+  const start = waitsFor ? evaluateNow : rerun
   const underWay = (latest?.status === 'queued' || latest?.status === 'running') && !latest.stuck
-  const retrying = latest !== undefined && (latest.status === 'failed' || latest.stuck)
+  // A run held that is no longer due, once the user acted on the posting say, waits for nothing
+  const waiting = !underWay && waitsFor !== null
+  const retrying =
+    !waiting && latest !== undefined && (latest.status === 'failed' || latest.stuck)
   // A retry repeats the run that failed, unless another model is picked
   const run = useRunChoice('evaluation', retrying ? latest.model_choice : null)
-  const label =
-    latest === undefined
-      ? 'Evaluate'
-      : retrying
-        ? 'Try again'
-        : latest.status === 'waiting'
-          ? 'Evaluate now'
-          : 'Run the Evaluation again'
+  const label = waiting
+    ? 'Evaluate now'
+    : retrying
+      ? 'Try again'
+      : evaluated
+        ? 'Run the Evaluation again'
+        : 'Evaluate'
 
   return (
     <div>
-      {latest === undefined && <p>This posting has not been evaluated yet.</p>}
+      {!evaluated && !waiting && !underWay && !retrying && (
+        <p>This posting has not been evaluated yet.</p>
+      )}
       {underWay && <Working>Evaluating the posting…</Working>}
       {latest?.stuck && (
         <p role="alert">The Evaluation got stuck and never finished. Try again to replace it.</p>
       )}
-      {latest?.status === 'waiting' && (
+      {waiting && (
         <p>
-          <strong>Waiting.</strong> Automatic work on this posting waits; the notice at the top of
-          the page says why, and what resumes it. Evaluate it now to try it yourself.
+          <strong>Waiting.</strong> Automatic work on this posting waits
+          {(waitsFor === 'screening' || waitsFor === 'extraction') && ` for its ${waitsFor}`}; the
+          notice at the top of the page says why, and what resumes it. Evaluate it now to try it
+          yourself.
         </p>
       )}
-      {latest?.status === 'failed' && (
+      {!waiting && latest?.status === 'failed' && (
         <>
           <p>
             <strong>Not evaluated.</strong>
@@ -191,23 +216,23 @@ function LatestRun({ postingId, latest }: { postingId: number; latest: Evaluatio
       <div className="actions">
         <button
           type="button"
-          disabled={rerun.isPending || underWay}
-          aria-busy={rerun.isPending}
+          disabled={start.isPending || underWay}
+          aria-busy={start.isPending}
           onClick={() =>
-            rerun.mutate({
+            start.mutate({
               path: { job_posting_id: postingId },
               body: { model_choice: run.choice },
             })
           }
         >
-          {rerun.isPending ? 'Queuing…' : label}
+          {start.isPending ? 'Queuing…' : label}
         </button>
         {underWay && (
           <span className="hint">Wait for this Evaluation to finish to run it again.</span>
         )}
       </div>
-      {rerun.isError && (
-        <p role="alert">{refusal(rerun.error) ?? 'Could not start the Evaluation. Try again.'}</p>
+      {start.isError && (
+        <p role="alert">{refusal(start.error) ?? 'Could not start the Evaluation. Try again.'}</p>
       )}
     </div>
   )

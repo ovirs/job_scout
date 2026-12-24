@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import String, UniqueConstraint
@@ -22,6 +23,23 @@ class ProviderKey(Base):
     provider: Mapped[Provider] = mapped_column(String)
     api_key: Mapped[str]
     saved_at: Mapped[datetime]
+
+
+# The most each Provider may cost in a calendar month (UTC), in dollars, unless the owner says
+DEFAULT_MONTHLY_CAP = Decimal(25)
+
+
+class ProviderCap(Base):
+    """The owner's Monthly Cap on a Provider, in dollars, when they chose one: null turns it
+    off. Without a row, `DEFAULT_MONTHLY_CAP`."""
+
+    __tablename__ = "provider_caps"
+    __table_args__ = (UniqueConstraint("owner_id", "provider"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    provider: Mapped[Provider] = mapped_column(String)
+    monthly_cap: Mapped[Decimal | None]
 
 
 class ModelListing(Base):

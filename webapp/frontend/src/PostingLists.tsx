@@ -4,6 +4,7 @@ import { age } from './age'
 import { ApplicationStateBadge } from './ApplicationPage'
 import {
   evaluateAnywayMutation,
+  evaluateNowMutation,
   listJobPostingsOptions,
   listJobPostingsQueryKey,
   listWaitsQueryKey,
@@ -66,7 +67,7 @@ export function PostingLists() {
     refetchInterval: (query) => {
       const statuses = query.state.data?.map((p) => p.evaluation_status) ?? []
       if (statuses.some((status) => status === 'queued' || status === 'running')) return 1000
-      return statuses.includes('waiting') ? WAITING_REFRESH_MS : false
+      return query.state.data?.some((p) => p.waits_for) ? WAITING_REFRESH_MS : false
     },
   })
 
@@ -173,7 +174,7 @@ function PostingRow({ posting }: { posting: JobPostingRead }) {
       {screenedOutOf(posting) ? (
         <ScreenedOut posting={posting} />
       ) : (
-        !evaluation && <NotEvaluated posting={posting} />
+        (!evaluation || posting.waits_for) && <NotEvaluated posting={posting} />
       )}
       <TriageButtons posting={posting} />
     </li>
@@ -210,18 +211,16 @@ function RerunUnacted() {
   )
 }
 
-/** Why a posting has no Evaluation yet, with a retry when it failed. */
+/** What a posting whose work waits is waiting for. */
+const WAITING_LABELS: Record<NonNullable<JobPostingRead['waits_for']>, string> = {
+  screening: 'Screening waiting',
+  extraction: 'Extraction waiting',
+  evaluation: 'Evaluation waiting',
+}
+
+/** Why a posting has no Evaluation of its text yet, with a retry when it failed, and a way past
+ * what its work waits for. */
 function NotEvaluated({ posting }: { posting: JobPostingRead }) {
-  const queryClient = useQueryClient()
-  const rerun = useMutation({
-    ...rerunEvaluationMutation(),
-    // A waiting posting's automatic run is replaced, and no longer waits
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
-      ]),
-  })
   const status = posting.evaluation_status
   const underWay = status === 'queued' || status === 'running'
   const label =
@@ -229,29 +228,54 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
       ? 'Evaluation queued'
       : status === 'running'
         ? 'Evaluating…'
-        : status === 'waiting'
-          ? 'Evaluation waiting'
+        : posting.waits_for
+          ? WAITING_LABELS[posting.waits_for]
           : 'Not evaluated'
   return (
     <p className="hint">
       <Badge tone={underWay ? 'accent' : 'neutral'} busy={underWay}>
         {label}
       </Badge>
-      {posting.evaluation_failure && ` ${posting.evaluation_failure.reason}`}
-      {(status === 'failed' || status === 'waiting') && (
+      {!posting.waits_for && posting.evaluation_failure && ` ${posting.evaluation_failure.reason}`}
+      {(status === 'failed' || posting.waits_for) && (
         <>
           {' '}
-          <button
-            type="button"
-            disabled={rerun.isPending}
-            aria-busy={rerun.isPending}
-            onClick={() => rerun.mutate({ path: { job_posting_id: posting.id } })}
-          >
-            {status === 'waiting' ? 'Evaluate now' : 'Try again'}
-          </button>
+          <StartEvaluation posting={posting} />
         </>
       )}
     </p>
+  )
+}
+
+/** Evaluates a posting whose work waits now, or one whose Evaluation failed again. */
+function StartEvaluation({ posting }: { posting: JobPostingRead }) {
+  const queryClient = useQueryClient()
+  // A waiting posting's automatic run is replaced, and no longer waits
+  const onSuccess = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() }),
+    ])
+  const rerun = useMutation({ ...rerunEvaluationMutation(), onSuccess })
+  const evaluateNow = useMutation({ ...evaluateNowMutation(), onSuccess })
+  const start = posting.waits_for ? evaluateNow : rerun
+  return (
+    <>
+      <button
+        type="button"
+        disabled={start.isPending}
+        aria-busy={start.isPending}
+        onClick={() => start.mutate({ path: { job_posting_id: posting.id } })}
+      >
+        {posting.waits_for ? 'Evaluate now' : 'Try again'}
+      </button>
+      {start.isError && (
+        <span role="alert">
+          {' '}
+          {refusal(start.error) ?? 'Could not queue the Evaluation. Try again.'}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -303,6 +327,12 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
       >
         {evaluate.isPending ? 'Queuing…' : 'Evaluate anyway'}
       </button>
+      {posting.waits_for && (
+        <>
+          {' '}
+          <StartEvaluation posting={posting} />
+        </>
+      )}
       {evaluate.isError && (
         <span role="alert">
           {' '}

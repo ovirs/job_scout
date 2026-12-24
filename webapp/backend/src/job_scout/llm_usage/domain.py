@@ -177,6 +177,24 @@ async def month_spent(session: AsyncSession, *, owner_id: uuid.UUID, month: date
     ]
 
 
+async def month_toward_caps(
+    session: AsyncSession, *, owner_id: uuid.UUID, month: date
+) -> dict[Provider, Spent]:
+    """What the owner's calls of the calendar month in UTC that count toward the Monthly Caps
+    cost, by Provider: all but a First Run's. A Provider with none is left out."""
+    rows = await session.execute(
+        select(LlmCall.provider, *SPENT)
+        .where(
+            LlmCall.owner_id == owner_id,
+            LlmCall.called_at >= start(month),
+            LlmCall.called_at < start(next_month(month)),
+            ~LlmCall.first_run,
+        )
+        .group_by(LlmCall.provider)
+    )
+    return {provider: Spent(calls, cost, unknown) for provider, calls, cost, unknown in rows}
+
+
 async def first_call_at(session: AsyncSession, *, owner_id: uuid.UUID) -> datetime | None:
     return await session.scalar(
         select(func.min(LlmCall.called_at)).where(LlmCall.owner_id == owner_id)
