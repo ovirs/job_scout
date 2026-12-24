@@ -1,12 +1,15 @@
 """Evaluate now: a posting whose automatic work waits, for a Monthly Cap here, can be evaluated
 without waiting, whichever step waits; through the webapp's HTTP API against a real Postgres."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 from board_helpers import ingested, pulled
+from test_costs import spent
 from test_models import SONNET
 from test_pipeline_extraction import (
     api,  # noqa: F401  # a fixture
@@ -19,13 +22,14 @@ from test_pipeline_extraction import (
     screen_out,
     triage,
 )
-from test_provider_caps import set_cap, spend
+from test_provider_caps import capped, set_cap, spend
 from test_run_choices import SONNET_HIGH
 from test_screening import BACKEND, DATA, STAFF, noul, rules, screen_now
 from test_screening_rules import title
 
 from job_scout.config import Settings
 from job_scout.llm.fake import OPUS, FakeLlm, FakeModelLister
+from job_scout.pipeline_extraction import routes
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -270,6 +274,71 @@ async def test_a_focus_check_the_cap_holds_waits_and_the_posting_is_evaluated_no
     await run_queued_tasks()
     assert [list(call.questions) for call in fake_llm.decisions.calls[1:]] == [["focus_1"]]
     assert (await posting(api, "p1"))["screened_in"] is True
+
+
+async def test_the_first_request_that_reaches_the_cap_leaves_the_focus_check_to_wait(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await rules(api, [title(STAFF, focuses=[BACKEND])])
+    fake_llm.decisions.respond_with({}, {"focus_1": noul(0.9)})
+    spend(settings, 24.99996, provider="google")  # the first request costs $0.00004
+
+    await ingested(api, pulled("p1", title=STAFF))
+    await run_queued_tasks()
+    await screen_now(settings)
+    await run_queued_tasks()
+
+    assert len(fake_llm.decisions.calls) == 1
+    assert (await capped(api, "google"))["toward_cap"] == spent(2, 25)
+    assert (await posting(api, "p1"))["waits_for"] == "screening"
+
+    await set_cap(api, 30, "google")
+    await run_queued_tasks()
+    assert [list(call.questions) for call in fake_llm.decisions.calls[1:]] == [["focus_1"]]
+    assert (await capped(api, "google"))["toward_cap"] == spent(3, 25.00004)
+
+
+@pytest.mark.parametrize("path", ["evaluate-now", "evaluate-anyway"])
+async def test_asked_while_the_worker_moves_the_held_run_the_posting_is_still_evaluated(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    path: str,
+) -> None:
+    one = await held(api, settings, fake_llm, run_queued_tasks, "evaluation")
+
+    with psycopg.connect(settings.database_url) as worker:
+        worker.execute("SELECT 1 FROM evaluations FOR UPDATE")
+        asking = asyncio.create_task(api.post(f"/api/job-postings/{one['id']}/{path}"))
+        await asyncio.sleep(0.3)
+        assert not asking.done()
+    assert (await asking).status_code == 200
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == [DATA]
+
+
+async def test_asked_while_the_held_run_stays_locked_it_is_refused_and_changes_nothing(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    fake_llm: FakeLlm,
+    monkeypatch: pytest.MonkeyPatch,
+    run_queued_tasks: RunTasks,
+) -> None:
+    monkeypatch.setattr(routes, "BUSY_TRIES", 2)
+    one = await held(api, settings, fake_llm, run_queued_tasks, "evaluation")
+
+    with psycopg.connect(settings.database_url) as worker:
+        worker.execute("SELECT 1 FROM evaluations FOR UPDATE")
+        refused = await evaluate_now(api, one["id"])
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The posting's work is being moved right now. Try again."
+    assert (await posting(api, "p1"))["waits_for"] == "evaluation"
 
 
 async def test_with_no_google_key_a_posting_waits_for_the_key_and_not_for_a_limit(

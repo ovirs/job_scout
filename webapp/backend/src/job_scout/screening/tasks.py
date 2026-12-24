@@ -60,6 +60,7 @@ class ScreeningTask:
         first = await llm.decide(questions.first_request(inputs.rules, inputs.posting))
         if isinstance(first.result, Failure):
             return _worded(first, first.result)
+        answered = AnsweredCall(first_at, first.usage) if first.usage else None
         try:
             scores = questions.first_scores(inputs.rules, first.result)
             verdict = questions.judge(
@@ -68,13 +69,13 @@ class ScreeningTask:
                 inputs.thresholds,
                 has_description=inputs.posting.description is not None,
             )
-            if verdict != "needs_focus_check" or not await inputs.keep_first(scores):
+            if verdict != "needs_focus_check" or not await inputs.keep_first(scores, answered):
                 return _worded(first, scores)
             focuses = inputs.rules.focuses_of(scores.matched_target_title())
         except Exception as error:
             return _worded(first, _unexpected(error))
         # Recorded with the attempt that asked it, and only with that one
-        earlier = (AnsweredCall(first_at, first.usage),) if first.usage else ()
+        earlier = (answered,) if answered else ()
         try:
             second = await _ask_focuses(llm, inputs, scores, focuses)
         except Exception as error:

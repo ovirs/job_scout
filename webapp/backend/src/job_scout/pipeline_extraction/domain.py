@@ -253,7 +253,8 @@ async def _started_by_the_user(
     the facts (ADR 0003). Each only while none is done on the current text and none is under
     way, so asking again queues nothing more, but one that failed is tried again; one automatic
     and still waiting, or stuck, is replaced, and an automatic one for an earlier text, which no
-    longer counts, is left to be skipped or to end."""
+    longer counts, is left to be skipped or to end. Raises `llm_runs.RunBusy` while one is
+    locked: the caller rolls back, which lets go of the posting, and asks again."""
     extraction = None
     if posting.ats is not None and await _clear_for_the_user(session, posting, PipelineExtraction):
         extraction = PipelineExtraction(
@@ -298,13 +299,16 @@ async def _clear_for_the_user[R: (PipelineExtraction, Evaluation)](
     text: none is done on it, and none is under way for it (see `_of_its_text`), but an
     automatic one still waiting, or a stuck one, which is replaced. A run of an earlier text
     never counts: it is skipped as its turn comes, or its result is of a text the posting no
-    longer has."""
+    longer has. Raises `llm_runs.RunBusy`, rather than take a run that is only being held or
+    queued again for one under way."""
     found = await session.scalars(
         select(run_type).where(run_type.job_posting_id == posting.id).order_by(run_type.id.desc())
     )
     runs = [run for run in found if _of_its_text(run, posting)]
     try:
         await llm_runs.clear_the_way(session, runs)
+    except llm_runs.RunBusy:
+        raise
     except llm_runs.RunUnderWay:
         return False
     # Read again by `clear_the_way` when under way: one may have finished since

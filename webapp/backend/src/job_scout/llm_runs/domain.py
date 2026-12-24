@@ -192,6 +192,11 @@ class RunUnderWay(Exception):
     """A run of the same thing is queued or running, and neither stuck nor to be replaced."""
 
 
+class RunBusy(RunUnderWay):
+    """A run of the same thing is locked: its worker is starting or ending it, or it is being
+    queued again or held. What becomes of it shows within a moment, once that commits."""
+
+
 class NotRetryable(Exception):
     """Only a failed or a stuck run can be requeued."""
 
@@ -486,7 +491,7 @@ async def _start[R: LlmRun, I, T](
     """Mark the run running and gather what it needs; None when it ends without a call, is
     held by a wait, or is not this task's to run; `_Unmade` when it is held though it was the
     call tried for another wait."""
-    await _wait_at_the_cap(sessions, task, run_id, queued_at)
+    await _wait_at_the_cap(sessions, task, run_id)
     async with sessions.begin() as session:
         unlocked = await session.get_one(task.run_type, run_id)
         # Before the waits, and those before the run
@@ -551,18 +556,21 @@ async def _wait_at_the_cap[R: LlmRun](
     sessions: async_sessionmaker[AsyncSession],
     task: LlmRunTask[R, Any, Any],
     run_id: int,
-    queued_at: datetime,
 ) -> None:
     """Place the wait for the Monthly Cap of the run's Provider, unless one is in place, if the
-    cap is reached, the run is still this task's and its call would count toward it. In a
-    transaction of its own, before the one that starts the run, which then finds the wait: a
-    cap raised in between has lifted it, or the next look does."""
+    cap is reached and the run's call would count toward it. In a transaction of its own,
+    before the one that starts the run, which then finds the wait: a cap raised in between has
+    lifted it, or the next look does.
+
+    Only a run that ended is passed over, a task left from one since replaced, say: no automatic
+    run comes back from that. Whether the run is this task's is not asked, since what queues it
+    may not have committed yet (see `_resume`), and the run is then started as it is by then."""
     async with sessions.begin() as session:
         run = await session.get_one(task.run_type, run_id)
         choice = run.requested
         if not run.automatic or choice is None:
             return
-        if run.status not in ON_THE_QUEUE or run.queued_at != queued_at:
+        if not under_way(run):
             return
         if not await caps.reached(session, owner_id=run.owner_id, provider=choice.provider):
             return
@@ -1248,14 +1256,15 @@ async def clear_the_way(session: AsyncSession, runs: Sequence[LlmRun]) -> None:
     """Before a run the user starts of the same thing as `runs`: refused while one of them
     is under way, except that an automatic one still waiting, in the queue or held, is
     skipped, and a stuck one failed, so that it is replaced. The runs are read again: one
-    may have finished since."""
+    may have finished since. `RunBusy`, a `RunUnderWay`, when one is locked, so whether it is
+    to be replaced cannot be told."""
     replaced: list[LlmRun] = []
     lost: list[LlmRun] = []
     for run in runs:
         if not under_way(run):
             continue
         if not await _take(session, run):
-            raise RunUnderWay
+            raise RunBusy
         if run.automatic and run.status in ("queued", "waiting"):
             replaced.append(run)
         elif await stuck(session, run):

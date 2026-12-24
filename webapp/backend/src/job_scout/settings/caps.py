@@ -12,7 +12,7 @@ pass the cap slightly. Work the user starts is never held back.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -27,6 +27,8 @@ from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import Spent
 from job_scout.months import month_of, next_month
 from job_scout.settings.models import DEFAULT_MONTHLY_CAP, ProviderCap
+
+NOTHING = Spent()
 
 
 @dataclass(frozen=True)
@@ -76,9 +78,17 @@ async def use(
     }
 
 
-async def reached(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> bool:
-    """Whether the Provider's Monthly Cap is reached now."""
-    return (await use(session, owner_id=owner_id))[provider].reached
+async def reached(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    provider: Provider,
+    unrecorded: Spent = NOTHING,
+) -> bool:
+    """Whether the Provider's Monthly Cap is reached now, with what calls answered but not
+    recorded yet cost, if any."""
+    found = (await use(session, owner_id=owner_id))[provider]
+    return replace(found, spent=found.spent + unrecorded).reached
 
 
 async def save(

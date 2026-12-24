@@ -4,6 +4,7 @@ but a First Run's. At the cap, automatic work on that Provider waits, until the 
 cap is raised; work the user starts runs, and counts. `test_evaluate_now` covers evaluating a
 waiting posting now."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -37,13 +38,14 @@ from test_run_order import (
     statuses,
 )
 from test_screening import add_google_key, rules, screen_now
-from test_waits import NO_CREDIT, fifteen_minutes_pass, tries_come_due, waiting
+from test_waits import NO_CREDIT, fifteen_minutes_pass, refused, tries_come_due, waiting
 from test_waits import the_look_every_minute as the_tries
 
 from job_scout import migrations, queue
 from job_scout.config import Settings
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
+from job_scout.llm_runs import domain as llm_runs
 from job_scout.runtime import Runtime
 from job_scout.screening import domain as screening
 
@@ -455,6 +457,51 @@ async def test_a_try_whose_run_the_cap_holds_first_is_given_to_other_work(
 
     assert evaluated(fake_llm) == ["first_run"]
     assert [wait["reason"] for wait in await waiting(api)] == ["monthly_cap"]
+
+
+async def test_work_another_worker_takes_as_it_is_queued_again_still_waits_at_the_cap(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    monkeypatch: pytest.MonkeyPatch,
+    run_queued_tasks: RunTasks,
+) -> None:
+    """Runs are put on the queue before the commit that queues them, so a second worker may
+    read one while it still says it is held."""
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
+    spend(settings, 25)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    fake_llm.evaluation.calls.clear()
+    # The call that goes through lifts the refusal, and what it held is queued again
+    assert (await evaluate(api, ids["by_the_user"])).status_code == 201
+
+    looked = asyncio.Event()
+    others: list[asyncio.Future[None]] = []
+    enqueue, wait_at_the_cap = llm_runs._enqueue, llm_runs._wait_at_the_cap
+
+    async def then_another_worker_takes_it(*args: Any, **kwargs: Any) -> None:
+        await enqueue(*args, **kwargs)
+        if not others:
+            looked.clear()
+            others.append(asyncio.ensure_future(run_queued_tasks()))
+            await asyncio.wait_for(looked.wait(), timeout=10)
+
+    async def and_say_so(*args: Any, **kwargs: Any) -> None:
+        await wait_at_the_cap(*args, **kwargs)
+        looked.set()
+
+    monkeypatch.setattr(llm_runs, "_enqueue", then_another_worker_takes_it)
+    monkeypatch.setattr(llm_runs, "_wait_at_the_cap", and_say_so)
+    await run_queued_tasks()
+    await asyncio.gather(*others)
+    await run_queued_tasks()
+
+    assert len(others) == 1
+    assert evaluated(fake_llm) == ["by_the_user"]
+    assert [(wait["reason"], wait["waiting_postings"]) for wait in await waiting(api)] == [
+        ("monthly_cap", 3)
+    ]
 
 
 # Costs

@@ -1,3 +1,7 @@
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+
 import procrastinate
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +23,15 @@ from job_scout.settings.routes import SET_UP, run_choice_refusals
 
 router = APIRouter(prefix="/api")
 
+# What queues the runs the user asked for of a posting, its extraction and its Evaluation
+type QueueRuns = Callable[
+    [AsyncSession, JobPosting], Awaitable[tuple[PipelineExtraction | None, Evaluation | None]]
+]
+
+# How often, and how far apart, a posting whose run is locked is asked for again
+BUSY_TRIES = 20
+BUSY_RETRY_SECONDS = 0.1
+
 
 @router.post("/job-postings/{job_posting_id}/evaluate-anyway", dependencies=[SET_UP])
 async def evaluate_anyway(
@@ -30,9 +43,10 @@ async def evaluate_anyway(
     started, ahead of every automatic run, on each step's default model choice; asked again,
     nothing more is queued while they are under way or once they are done, but one that
     failed is tried again. Refused for a Manual Entry, which is never screened."""
-    posting = await job_posting_or_404(session, owner, job_posting_id)
     try:
-        extraction, evaluation = await pipeline_extraction.evaluate_anyway(session, posting)
+        posting, extraction, evaluation = await _once_free(
+            session, owner, job_posting_id, pipeline_extraction.evaluate_anyway
+        )
     except pipeline_extraction.NotScreened:
         raise HTTPException(
             status_code=409,
@@ -56,10 +70,29 @@ async def evaluate_now(
     step's default. Its Screening is left to come, and decides as ever on which list it shows.
     Asked again, nothing more is queued while they are under way or once they are done, but one
     that failed is tried again."""
-    posting = await job_posting_or_404(session, owner, job_posting_id)
-    extraction, evaluation = await pipeline_extraction.evaluate_now(session, posting)
+    posting, extraction, evaluation = await _once_free(
+        session, owner, job_posting_id, pipeline_extraction.evaluate_now
+    )
     chosen = None if body is None else body.choice()
     return await _start(session, task_queue, lister, posting, extraction, evaluation, chosen)
+
+
+async def _once_free(
+    session: AsyncSession, owner: uuid.UUID, job_posting_id: int, queue_runs: QueueRuns
+) -> tuple[JobPosting, PipelineExtraction | None, Evaluation | None]:
+    """The posting, with the runs `queue_runs` queued for it. While one of its runs is locked,
+    being held or queued again, say, which takes a moment, it is asked again, with the posting
+    let go of in between; refused if that lasts, so the user never takes it for done."""
+    for _ in range(BUSY_TRIES):
+        posting = await job_posting_or_404(session, owner, job_posting_id)
+        try:
+            return posting, *await queue_runs(session, posting)
+        except llm_runs.RunBusy:
+            await session.rollback()
+            await asyncio.sleep(BUSY_RETRY_SECONDS)
+    raise HTTPException(
+        status_code=409, detail="The posting's work is being moved right now. Try again."
+    )
 
 
 async def _start(
