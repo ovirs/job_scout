@@ -3,8 +3,9 @@
 LLM calls are summed at the cost saved with each, unknown costs counted apart (see
 `llm_usage`), and a Provider's again as its Monthly Cap counts them (see `settings.caps`), as a
 Search Provider's requests are (see `discovery.caps`). A First Run may go on from one month into
-the next, so what it cost is also given in all. Everything is read from one snapshot of the
-database, so that the figures agree though a call is recorded, or gets its cost, meanwhile.
+the next, so what it cost is also given in all, as the First Run Budget counts it. Everything is
+read from one snapshot of the database, so that the figures agree though a call is recorded, or
+gets its cost, meanwhile.
 """
 
 import uuid
@@ -24,7 +25,7 @@ from job_scout.llm_usage.domain import SPENT, Spent
 from job_scout.llm_usage.models import CallStep, LlmCall
 from job_scout.months import month_of, next_month, start
 from job_scout.settings import caps as provider_caps
-from job_scout.settings.caps import CapUse
+from job_scout.settings.caps import BudgetUse, CapUse
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -63,6 +64,7 @@ class Costs:
     steps: list[StepCost]
     evaluation_days: dict[date, Spent]
     first_runs: list[FirstRunCost]
+    first_run_budget: BudgetUse  # what they used of it in all, whatever the month
     search_providers: list[caps.Usage]  # against the caps as they are set today
 
 
@@ -99,6 +101,7 @@ async def costs(session: AsyncSession, *, owner_id: uuid.UUID, month: date | Non
         ],
         evaluation_days=dict(sorted(evaluation_days.items())),
         first_runs=await _first_runs(session, owner_id=owner_id, month=month),
+        first_run_budget=await provider_caps.first_run_budget_use(session, owner_id=owner_id),
         search_providers=list(usage.values()),
     )
 

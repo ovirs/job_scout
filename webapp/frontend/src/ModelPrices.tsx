@@ -5,7 +5,13 @@ import {
   resetModelPriceMutation,
   saveModelPriceMutation,
 } from './api/@tanstack/react-query.gen'
-import type { ModelChoiceBody, ModelPriceRead, PriceRead, SpentRead } from './api/types.gen'
+import type {
+  FirstRunBudgetRead,
+  ModelChoiceBody,
+  ModelPriceRead,
+  PriceRead,
+  SpentRead,
+} from './api/types.gen'
 import { Badge } from './Badge'
 import { refusal } from './refusal'
 import { Loading } from './Waiting'
@@ -39,6 +45,18 @@ export function costText({
   if (cost === null) return 'unknown'
   const known = cost > 0 && cost < 0.0001 ? '<$0.0001' : dollars(cost, 4)
   return unknown === 0 ? known : `${known} + ${unknown} unknown`
+}
+
+/** How many calls those were, such as "2 calls". */
+export function callCount({ calls }: Pick<SpentRead, 'calls'>): string {
+  return calls === 1 ? '1 call' : `${calls.toLocaleString()} calls`
+}
+
+/** What First Runs spent of the First Run Budget, such as "$12.50 of $75.00". */
+export function spentOfBudget({ budget, spent }: FirstRunBudgetRead): string {
+  return budget === null
+    ? `${costText(spent)}, with the budget off`
+    : `${costText(spent)} of ${dollars(budget, 2)}`
 }
 
 /** A price saved or reset can fill in costs, make a default usable and resume waiting work, so

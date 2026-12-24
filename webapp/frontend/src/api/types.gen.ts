@@ -406,6 +406,7 @@ export type CostsRead = {
      * First Runs
      */
     first_runs: Array<FirstRunCostRead>;
+    first_run_budget: FirstRunBudgetRead;
     /**
      * Search Providers
      */
@@ -1209,6 +1210,36 @@ export type ExtractedFields = {
      * Nice To Have Technologies
      */
     nice_to_have_technologies: Array<Technology>;
+};
+
+/**
+ * FirstRunBudgetRead
+ *
+ * The First Run Budget, and what First Runs spent of it in all, on every Provider.
+ */
+export type FirstRunBudgetRead = {
+    /**
+     * Budget
+     */
+    budget: number | null;
+    spent: SpentRead;
+    /**
+     * Reached
+     */
+    reached: boolean;
+};
+
+/**
+ * FirstRunBudgetSave
+ *
+ * The most First Runs may cost, all together, in dollars and whole cents; null turns the
+ * budget off.
+ */
+export type FirstRunBudgetSave = {
+    /**
+     * Budget
+     */
+    budget: number | string | null;
 };
 
 /**
@@ -2887,7 +2918,8 @@ export type ViolatedDealBreakerRead = {
  * model with no price, null for the other reasons; `detail` is what the Provider said, for an
  * account refusal; `next_try_at` is when one call is tried again, for an account refusal
  * only; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds
- * resumes unless the cap is raised before, null for the other reasons.
+ * resumes unless the cap is raised before, null for the other reasons: work the First Run Budget
+ * holds resumes only once that is raised.
  */
 export type WaitRead = {
     /**
@@ -4599,6 +4631,47 @@ export type SaveProviderMonthlyCapResponses = {
 };
 
 export type SaveProviderMonthlyCapResponse = SaveProviderMonthlyCapResponses[keyof SaveProviderMonthlyCapResponses];
+
+export type GetFirstRunBudgetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/first-run-budget';
+};
+
+export type GetFirstRunBudgetResponses = {
+    /**
+     * Successful Response
+     */
+    200: FirstRunBudgetRead;
+};
+
+export type GetFirstRunBudgetResponse = GetFirstRunBudgetResponses[keyof GetFirstRunBudgetResponses];
+
+export type SaveFirstRunBudgetData = {
+    body: FirstRunBudgetSave;
+    path?: never;
+    query?: never;
+    url: '/api/settings/first-run-budget';
+};
+
+export type SaveFirstRunBudgetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveFirstRunBudgetError = SaveFirstRunBudgetErrors[keyof SaveFirstRunBudgetErrors];
+
+export type SaveFirstRunBudgetResponses = {
+    /**
+     * Successful Response
+     */
+    200: FirstRunBudgetRead;
+};
+
+export type SaveFirstRunBudgetResponse = SaveFirstRunBudgetResponses[keyof SaveFirstRunBudgetResponses];
 
 export type ListOfferedModelsData = {
     body?: never;

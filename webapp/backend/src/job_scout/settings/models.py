@@ -42,6 +42,21 @@ class ProviderCap(Base):
     monthly_cap: Mapped[Decimal | None]
 
 
+# The most First Runs may cost, all together, in dollars, unless the owner says
+DEFAULT_FIRST_RUN_BUDGET = Decimal(75)
+
+
+class FirstRunBudget(Base):
+    """The owner's First Run Budget, in dollars, when they chose one: null turns it off.
+    Without a row, `DEFAULT_FIRST_RUN_BUDGET`."""
+
+    __tablename__ = "first_run_budgets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
+    budget: Mapped[Decimal | None]
+
+
 class ModelListing(Base):
     """The models one Provider listed for the owner's key, as its filtering rules kept them:
     the cache every picker offers from, refetched once it is a day old. Each model is

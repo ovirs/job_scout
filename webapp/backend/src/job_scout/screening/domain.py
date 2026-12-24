@@ -21,9 +21,10 @@ board snapshot stored; Screening Rules, thresholds, the model or a Google key sa
 queues a Screening run (see `llm_runs`) for each posting that needs one, the newest published
 first, up to `QUEUED_AT_MOST` under way at once, so that a First Run's tens of thousands of
 postings never flood the queue. First Runs' postings and the others are counted apart, since
-Google's Monthly Cap may hold the others alone, for weeks. A run is automatic work: it waits
-behind every user-started run, and waits off the queue while Google refuses calls because of
-the account, say (see `waits`). Its calls are recorded with their tokens.
+Google's Monthly Cap may hold the others alone, for weeks, and the First Run Budget only theirs.
+A run is automatic work: it waits behind every user-started run, and waits off the queue while
+Google refuses calls because of the account, say (see `waits`). Its calls are recorded with their
+tokens.
 
 Without a Google key, or without a Target Title and an Acceptable Location, nothing is
 screened: the postings are stored unscreened, and wait. No keyword rule stands in.
@@ -246,13 +247,7 @@ async def to_screen(
             continue
         postings += await session.scalars(
             select(JobPosting)
-            .where(
-                screenable(owner_id),
-                JobPosting.in_first_run.is_(in_first_run),
-                _needs_screening(found.rules_hash, found.model),
-                ~_run_under_way(),
-                ~_failed_the_same_way(now, found),
-            )
+            .where(_to_queue(owner_id, found, now), JobPosting.in_first_run.is_(in_first_run))
             .order_by(
                 func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),
                 JobPosting.id.desc(),
@@ -278,6 +273,37 @@ async def to_screen(
     ]
     session.add_all(runs)
     return runs
+
+
+def _to_queue(owner_id: uuid.UUID, found: Basis, now: datetime) -> ColumnElement[bool]:
+    """The owner's postings a look queues a Screening run for, room allowing."""
+    return and_(
+        screenable(owner_id),
+        _needs_screening(found.rules_hash, found.model),
+        ~_run_under_way(),
+        ~_failed_the_same_way(now, found),
+    )
+
+
+async def unqueued(session: AsyncSession, *, owner_id: uuid.UUID) -> list[llm_runs.Unqueued]:
+    """The owner's postings due a Screening run that no look has queued yet, for want of room
+    (see `QUEUED_AT_MOST`) or since none ran since: First Runs' apart from the others."""
+    found = await basis(session, owner_id=owner_id)
+    if found is None:
+        return []
+    rows = await session.execute(
+        select(JobPosting.in_first_run, JobPosting.id).where(_to_queue(owner_id, found, _now()))
+    )
+    due: dict[bool, set[int]] = {False: set(), True: set()}
+    for in_first_run, posting_id in rows:
+        due[in_first_run].add(posting_id)
+    choice = ModelChoice(
+        provider=provider_settings.SCREENING_PROVIDER, model=found.model, effort=None
+    )
+    return [
+        llm_runs.Unqueued(frozenset(ids), choice, first_run=in_first_run)
+        for in_first_run, ids in due.items()
+    ]
 
 
 async def _lock(session: AsyncSession, owner_id: uuid.UUID) -> None:
@@ -369,7 +395,7 @@ class Inputs:
     # The posting's scores, when only the Focuses its Target Title has are left to ask
     scored: ScreeningScores | None
     # Called between a run's two requests, in this order: the first request, sent then, is
-    # recorded, so that it counts toward the cap for every worker; then see `keep_first`
+    # recorded, so that it counts toward its limit for every worker; then see `keep_first`
     record_first: Callable[[Outcome[Answers], datetime], Awaitable[None]]
     keep_first: Callable[[ScreeningScores], Awaitable[bool]]
 
@@ -416,8 +442,8 @@ async def keep_first(
     again: they are judged afresh as thresholds change, and the run, if it is tried again,
     asks the Focuses alone. Not to go on once the thresholds no longer call for the check, the
     posting closed, or what the run read changed, whose scores are not the posting's; nor once
-    Google's Monthly Cap is reached, unless in a First Run: the check is then left to a run of
-    its own, which waits. The first request was recorded before, so it counts toward the cap."""
+    the limit the check counts toward is reached (see `caps.reached`): it is then left to a run
+    of its own, which waits. The first request was recorded before, so it counts toward it."""
     run = await session.get_one(ScreeningRun, run_id, with_for_update=True)
     if (run.status, run.started_at) != ("running", started_at):
         return False  # given up on as stuck meanwhile
@@ -428,11 +454,14 @@ async def keep_first(
     run.focus_only = True
     if posting.closed_at is not None:
         return False
-    if posting.in_first_run:
-        return True
     choice = run.requested
     assert choice is not None  # queued with its choice
-    return not await caps.reached(session, owner_id=run.owner_id, provider=choice.provider)
+    return not await caps.reached(
+        session,
+        owner_id=run.owner_id,
+        provider=choice.provider,
+        first_run=posting.in_first_run,
+    )
 
 
 async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.Refusal:

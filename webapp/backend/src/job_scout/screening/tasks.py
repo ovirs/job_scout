@@ -3,7 +3,8 @@ an LLM run (see `llm_runs`), with one or two Decisions requests (see `questions`
 
 Each attempt reads the posting and the Screening Rules afresh. The second request is made
 only when the first passes title and location for a Target Title with Focuses, nothing it
-depends on changed meanwhile, and Google's Monthly Cap does not hold it; each request
+depends on changed meanwhile, and the limit in dollars it counts toward, Google's Monthly Cap or
+the First Run Budget, does not hold it; each request
 answered is recorded as a call of its own. The first is recorded, and its scores stored on the
 posting, before the second is made. So a posting whose title and location scores are still good is
 asked the second request alone: once thresholds loosened since make it pass, or when its
@@ -11,6 +12,7 @@ second request was put off, held, refused or failed.
 """
 
 import logging
+import uuid
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -21,6 +23,7 @@ from job_scout import queue
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import Failure, Llm, Outcome
+from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.domain import Refusal
 from job_scout.llm_usage.models import CallStep
 from job_scout.screening import domain as screening
@@ -45,6 +48,9 @@ class ScreeningTask:
 
     async def still_wanted(self, session: AsyncSession, run: ScreeningRun) -> bool:
         return await screening.still_wanted(session, run)
+
+    async def unqueued(self, session: AsyncSession, owner_id: uuid.UUID) -> list[llm_runs.Unqueued]:
+        return await screening.unqueued(session, owner_id=owner_id)
 
     async def gather(self, session: AsyncSession, run: ScreeningRun) -> Inputs | Refusal:
         return await screening.gather(session, run)

@@ -11,6 +11,7 @@ from job_scout.llm_usage.models import CallStep
 from job_scout.llm_usage.schemas import SpentRead
 from job_scout.search_providers.key_check import SEARCH_PROVIDER_NAMES
 from job_scout.search_providers.models import SearchProvider
+from job_scout.settings.schemas import FirstRunBudgetRead
 
 
 class ProviderCostRead(SpentRead):
@@ -68,6 +69,7 @@ class CostsRead(BaseModel):
     steps: list[StepCostRead]
     evaluation_days: list[DayCostRead]
     first_runs: list[FirstRunCostRead]
+    first_run_budget: FirstRunBudgetRead  # as it is set today, spent in all, whatever the month
     search_providers: list[SearchProviderCostRead]
 
     @classmethod
@@ -106,6 +108,7 @@ class CostsRead(BaseModel):
                 )
                 for each in costs.first_runs
             ],
+            first_run_budget=FirstRunBudgetRead.of(costs.first_run_budget),
             search_providers=[SearchProviderCostRead.of(each) for each in costs.search_providers],
         )
 

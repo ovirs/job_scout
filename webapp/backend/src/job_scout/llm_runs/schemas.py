@@ -45,7 +45,8 @@ class WaitRead(BaseModel):
     model with no price, null for the other reasons; `detail` is what the Provider said, for an
     account refusal; `next_try_at` is when one call is tried again, for an account refusal
     only; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds
-    resumes unless the cap is raised before, null for the other reasons."""
+    resumes unless the cap is raised before, null for the other reasons: work the First Run Budget
+    holds resumes only once that is raised."""
 
     id: int
     reason: WaitReason

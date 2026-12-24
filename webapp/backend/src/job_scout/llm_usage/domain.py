@@ -195,6 +195,15 @@ async def month_toward_caps(
     return {provider: Spent(calls, cost, unknown) for provider, calls, cost, unknown in rows}
 
 
+async def first_runs_spent(session: AsyncSession, *, owner_id: uuid.UUID) -> Spent:
+    """What the calls of the owner's First Runs cost in all, on every Provider."""
+    rows = await session.execute(
+        select(*SPENT).where(LlmCall.owner_id == owner_id, LlmCall.first_run)
+    )
+    calls, cost, unknown = rows.one()
+    return Spent(calls, cost, unknown) if calls else Spent()
+
+
 async def first_call_at(session: AsyncSession, *, owner_id: uuid.UUID) -> datetime | None:
     return await session.scalar(
         select(func.min(LlmCall.called_at)).where(LlmCall.owner_id == owner_id)

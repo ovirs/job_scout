@@ -363,6 +363,7 @@ async def test_screening_waits_at_googles_cap_while_a_first_runs_goes_on_however
     assert fake_llm.decisions.calls == []
     [wait] = await waiting(api)
     assert (wait["reason"], wait["provider"]) == ("monthly_cap", "google")
+    assert wait["waiting_postings"] == 3  # the one there is no room to queue too
 
     # The two it may have under way are held; those of a First Run are counted apart
     in_a_first_run(settings, ids["old"])
