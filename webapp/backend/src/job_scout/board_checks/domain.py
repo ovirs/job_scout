@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import procrastinate
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -130,10 +130,10 @@ async def _settled(
     """What the board comes to with no check to make; None while it is still to be checked.
     A pull that came to something already comes to the same when sent again, even if the user
     asked for the company since: only a pull made after that is taken in."""
+    if entry.last_unchecked_pull_id == pull_id:
+        return "undecided"  # even when its check was answered after all, too late for it
     if gate.rejected_on(entry, pull_id):
         return await _rejected(session, entry, board)
-    if entry.last_unchecked_pull_id == pull_id:
-        return "undecided"
     return None if gate.applies(entry) else "take_in"
 
 
@@ -173,8 +173,9 @@ async def _queue(
     board: Board,
 ) -> BoardCheckRun:
     """Queue a check of the board, in place of any an earlier pull left behind; committed."""
-    # The worker may be at one, and wait for the entry, locked here
-    await _let_go(session, BoardCheckRun.watchlist_entry_id == entry.id)
+    await llm_runs.skip_not_started(
+        session, BoardCheckRun, BoardCheckRun.watchlist_entry_id == entry.id
+    )
     settings = await screening_settings.read(session, owner_id=entry.owner_id)
     run = BoardCheckRun(
         owner_id=entry.owner_id,
@@ -202,8 +203,8 @@ async def _queue(
 async def _wait_for(
     session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
 ) -> str:
-    """Wait until the run ends, or can bring no answer in time, which ends it. Returns why it
-    came to no decision, if it did not."""
+    """Wait until the run ends, or can bring no answer in time. Returns why it came to no
+    decision, if it did not."""
     asked = False
     while True:
         await session.refresh(run)
@@ -232,7 +233,9 @@ async def _wait_of(session: AsyncSession, run: BoardCheckRun) -> Wait | None:
 
 async def _give_up(session: AsyncSession, run: BoardCheckRun) -> str | None:
     """End the run, committed, and return why it brings no answer; None when, once locked, it
-    turns out to have ended, or to be the call its wait is tried with, which may bring one."""
+    turns out to have ended, or to be the call its wait is tried with, which may bring one.
+    One its worker is at is left to it: what a call under way answers still decides on the
+    board, for the next pull."""
     await session.refresh(run, with_for_update=True)
     if not llm_runs.under_way(run):
         return None
@@ -240,7 +243,8 @@ async def _give_up(session: AsyncSession, run: BoardCheckRun) -> str | None:
     wait = await _wait_of(session, run)
     if not late and (wait is None or waits.due_by(wait, _now())):
         return None
-    llm_runs.withdraw(run)
+    if run.status != "running":
+        llm_runs.withdraw(run)
     reason = NO_ANSWER if wait is None else _why(wait)
     await session.commit()
     return reason
@@ -258,19 +262,6 @@ def _why(wait: Wait) -> str:
             return "First Runs used up the First Run Budget"
 
 
-async def _let_go(session: AsyncSession, which: ColumnElement[bool]) -> None:
-    """End the checks, if they have not ended; but one another transaction is at is left to
-    it."""
-    runs = await session.scalars(
-        select(BoardCheckRun)
-        .where(which, BoardCheckRun.finished_at.is_(None))
-        .with_for_update(skip_locked=True)
-        .execution_options(populate_existing=True)
-    )
-    for run in runs:
-        llm_runs.withdraw(run)
-
-
 def register(task_queue: procrastinate.App) -> None:
     """Register the look that ends the checks no pull waits for any longer, every minute."""
 
@@ -283,10 +274,15 @@ def register(task_queue: procrastinate.App) -> None:
 
 
 async def let_go_of_expired(sessions: async_sessionmaker[AsyncSession]) -> None:
-    """End the checks whose pull no longer waits for them, wherever they are: its request ends
-    its own, unless the webapp stopped meanwhile."""
+    """End the checks whose pull no longer waits for them, unless their worker is at them: its
+    request ends its own, unless the webapp stopped meanwhile. And those whose worker died."""
+    expired = BoardCheckRun.wanted_until < _now()
     async with sessions.begin() as session:
-        await _let_go(session, BoardCheckRun.wanted_until < _now())
+        await llm_runs.skip_not_started(session, BoardCheckRun, expired)
+        for run in await session.scalars(
+            select(BoardCheckRun).where(expired, BoardCheckRun.status == "running")
+        ):
+            await llm_runs.give_up_if_stuck(session, run)
 
 
 async def still_wanted(session: AsyncSession, run: BoardCheckRun) -> bool:

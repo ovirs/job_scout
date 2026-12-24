@@ -774,6 +774,45 @@ async def test_a_try_never_made_does_not_come_sooner_once_another_call_was_refus
     assert evaluated(fake_llm) == ["newest", "by_the_user"]
 
 
+async def test_a_try_the_pacing_put_off_does_not_come_sooner_once_another_call_was_refused(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(
+        Failure("rate_limited", "Held back for the pacing", put_off_for=0.0)
+    )
+
+    async def refuse_another_and_close(prompt: Any) -> None:
+        async with runtime.sessions.begin() as session:
+            await waits.account_refused(
+                session,
+                owner_id=LOCAL_USER_ID,
+                provider="anthropic",
+                detail=NO_CREDIT.reason,
+                now=datetime.now(UTC),
+            )
+        await ingested(
+            api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+        )
+
+    fake_llm.evaluation.while_answering(refuse_another_and_close)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is tried, put off, and skipped as its turn comes again
+    await run_queued_tasks()
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newest"]
+    [wait] = await waiting(api)
+    assert datetime.fromisoformat(wait["next_try_at"]) > datetime.now(UTC) + timedelta(minutes=14)
+
+
 async def test_a_waiting_posting_that_closed_is_skipped_when_work_resumes(
     api: httpx.AsyncClient, runtime: Runtime, fake_llm: FakeLlm, run_queued_tasks: RunTasks
 ) -> None:

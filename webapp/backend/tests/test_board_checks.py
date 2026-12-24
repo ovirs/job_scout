@@ -857,6 +857,87 @@ async def test_a_check_that_ends_before_its_try_was_made_leaves_the_try_to_other
     assert rows(settings, "SELECT * FROM waits") == []
 
 
+async def test_a_try_put_off_by_the_pacing_as_its_check_expires_goes_to_other_work(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    runtime: Runtime,
+    pull: Pull,
+    fake_llm: FakeLlm,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await found(api)
+    await watched(api, "https://jobs.lever.co/pasted")
+    fake_decisions.respond_with(NO_CREDIT)
+    await pull(pulled("held"), ats_board="pasted")  # its Screening waits
+    fake_decisions.respond_with(Failure("rate_limited", "Held back", put_off_for=0.0), {})
+    fake_decisions.calls.clear()
+    try_as_it_is_seen_waiting(monkeypatch, settings, runtime, fake_llm).set()
+    monkeypatch.setattr(board_checks, "ANSWER_WITHIN", timedelta(seconds=2))
+    submitted = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
+
+    async def expire(request: DecisionRequest) -> None:
+        if "aggregator" in request.questions:
+            await submitted  # it gives up while the pacing is asked
+            await board_checks.let_go_of_expired(runtime.sessions)
+
+    fake_decisions.while_answering(expire)
+    while not submitted.done():
+        await run_queued_tasks()
+        await asyncio.sleep(0.01)
+    assert (await submitted).json()["board"] == "undecided"
+    assert [(run["status"], run["summary"]) for run in runs(settings)] == [("skipped", None)]
+
+    await the_look_every_minute(runtime, fake_llm)()
+    await run_queued_tasks()
+
+    assert len(board_calls(fake_decisions)) == 1  # the one put off, never sent
+    assert len(fake_decisions.calls) == 2  # and the Screening held
+    assert rows(settings, "SELECT * FROM waits") == []
+
+
+@pytest.mark.parametrize(
+    ("score", "status", "outcome"),
+    [(0.1, "active", "accepted"), (0.9, "rejected_by_discovery", "rejected")],
+)
+async def test_an_answer_that_comes_too_late_for_its_pull_still_decides(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    pull: Pull,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+    score: float,
+    status: str,
+    outcome: str,
+) -> None:
+    await found(api)
+    scoring(fake_decisions, score, 0.1)
+    body = snapshot(pulled("p1"))
+    with monkeypatch.context() as patched:
+        patched.setattr(board_checks, "ANSWER_WITHIN", timedelta(seconds=1))
+        submitted = asyncio.create_task(submit_snapshot(api, body))
+        await check_queued(settings)
+
+        async def answer_late(request: DecisionRequest) -> None:
+            await submitted
+
+        fake_decisions.while_answering(answer_late)
+        await run_queued_tasks()
+
+    assert (await submitted).json() == {"board": "undecided", **NOTHING_STORED}
+    decided = await entry(api)
+    assert (decided["status"], decided["board_decision"]["outcome"]) == (status, outcome)
+    assert await board_postings(api) == {}
+    # Sent again, the pull comes to the same
+    assert (await submit_snapshot(api, body)).json() == {"board": "undecided", **NOTHING_STORED}
+    assert await entry(api) == decided
+    if outcome == "accepted":
+        await ingested(api, pulled("p1"))
+    assert len(board_calls(fake_decisions)) == 1
+
+
 async def test_a_wait_is_tried_with_a_boards_check_before_the_postings_it_holds(
     api: httpx.AsyncClient, settings: Settings, pull: Pull, fake_decisions: FakeDecisions
 ) -> None:
@@ -1101,6 +1182,31 @@ async def test_a_check_left_with_no_request_waiting_is_ended_once_its_time_is_up
     await board_checks.let_go_of_expired(runtime.sessions)
 
     assert [(run["status"], run["summary"]) for run in runs(settings)] == [("skipped", None)]
+
+
+async def test_a_check_whose_worker_died_is_ended_once_it_is_stuck(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    runtime: Runtime,
+    fake_decisions: FakeDecisions,
+    make_stuck: Callable[[str, int], None],
+) -> None:
+    await found(api)
+    await given_up_on(api, settings)
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "UPDATE board_check_runs"
+            " SET wanted_until = now(), status = 'running', started_at = now()"
+        )
+    await board_checks.let_go_of_expired(runtime.sessions)
+    (run,) = runs(settings)
+    assert run["status"] == "running"  # its worker may be at it
+
+    make_stuck("board_check_runs", run["id"])
+    await board_checks.let_go_of_expired(runtime.sessions)
+
+    (run,) = runs(settings)
+    assert (run["status"], run["failure_kind"], run["summary"]) == ("failed", "stuck", None)
 
 
 # Its place among other work, and the record of its use

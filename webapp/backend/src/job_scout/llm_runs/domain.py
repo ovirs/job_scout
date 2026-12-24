@@ -774,8 +774,9 @@ async def try_due_waits(context: procrastinate.JobContext, every: Sequence[AnyTa
 
 
 async def _give_back(sessions: async_sessionmaker[AsyncSession], run_type: type[LlmRun]) -> None:
-    """Make due again each try whose run, of the table, ended before its call was made: skipped
-    as its turn came, say. Not when the Provider refused another call since: that one counts."""
+    """Make due again each try whose run, of the table, ended while waiting its turn, with no
+    call made for it, or one that got no answer: skipped as its turn came, say. Not when the
+    Provider refused another call since: that one counts."""
     unmade = run_type.wait_id.is_not(None) & run_type.status.in_(ENDED)
     async with sessions() as session:
         wait_ids = list(await session.scalars(select(run_type.wait_id).where(unmade).distinct()))
@@ -783,15 +784,16 @@ async def _give_back(sessions: async_sessionmaker[AsyncSession], run_type: type[
         async with sessions.begin() as session:
             # Before its runs, as always
             wait = await session.get(Wait, wait_id, with_for_update=True)
-            runs = await session.scalars(
-                select(run_type).where(unmade, run_type.wait_id == wait_id).with_for_update()
+            runs = list(
+                await session.scalars(
+                    select(run_type).where(unmade, run_type.wait_id == wait_id).with_for_update()
+                )
             )
             for run in runs:
                 run.wait_id = None
-                if wait is not None and (
-                    wait.refused_at is None or wait.refused_at < run.queued_at
-                ):
-                    await waits.ask_for_a_try(session, wait)
+            # With none left, another look gave the try back, and may have made it since
+            if runs and wait is not None and not waits.refused_since_its_try(wait):
+                await waits.ask_for_a_try(session, wait)
 
 
 async def _try(
@@ -1123,10 +1125,11 @@ async def skip_not_started(
 
 
 def withdraw(run: LlmRun) -> None:
-    """Skip an automatic run, locked by the caller, that nothing waits for any longer, wherever
-    it is: what a call under way answers is then not stored, though its use is recorded."""
-    if under_way(run):
-        _skip(run)
+    """Skip an automatic run that waits its turn, in the queue or held, locked by the caller,
+    since nothing waits for it any longer. One at its worker is never ended but by it, unless
+    it is stuck."""
+    assert run.status in ("queued", "waiting")
+    _skip(run)
 
 
 async def give_up_if_stuck(session: AsyncSession, run: LlmRun) -> bool:
