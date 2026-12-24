@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
-import { getCostsOptions } from './api/@tanstack/react-query.gen'
-import type { CostsRead, SpentRead } from './api/types.gen'
+import { getCostsOptions, getDiscoveryResultsOptions } from './api/@tanstack/react-query.gen'
+import type { CostsRead, FoundRead, SpentRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
 import { costText } from './ModelPrices'
@@ -51,7 +51,108 @@ export function CostsPage() {
         </>
       )}
       {costs.data && !costs.isPlaceholderData && <MonthCosts costs={costs.data} />}
+      <DiscoveryResults />
     </section>
+  )
+}
+
+type Period = 'last_30_days' | 'all_time'
+
+const KIND_NAMES = { fresh: 'Fresh Runs', full: 'Full Sweeps' } as const
+
+/** What Discovery found for its requests, in the last 30 days or all time, whatever the month. */
+function DiscoveryResults() {
+  const [period, setPeriod] = useState<Period>('last_30_days')
+  const results = useQuery(getDiscoveryResultsOptions())
+
+  return (
+    <>
+      <h3>Discovery results</h3>
+      <p>
+        What Discovery's searches found for their requests, whatever the month chosen above: the
+        companies they added to the Watchlist, and how many of those have at least one posting that
+        screened in. A company counts for the Search Run that found it first; one Discovery
+        rejected does not count. Frequencies are set in <a href="#/settings">Settings</a>.
+      </p>
+      <label className="inline">
+        Period
+        <select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>
+          <option value="last_30_days">Last 30 days</option>
+          <option value="all_time">All time</option>
+        </select>
+      </label>
+      {results.isPending && <Loading />}
+      {results.isError && (
+        <>
+          <p role="alert">Could not load what Discovery found.</p>
+          <button
+            type="button"
+            disabled={results.isFetching}
+            onClick={() => void results.refetch()}
+          >
+            Try again
+          </button>
+        </>
+      )}
+      {results.data &&
+        (results.data.kinds.length === 0 ? (
+          <p className="hint">Discovery has not searched yet.</p>
+        ) : (
+          <>
+            <FoundTable
+              label="Discovery results per ATS"
+              heading="ATS"
+              period={period}
+              rows={results.data.atss.map((each) => ({ key: each.ats, name: each.label, ...each }))}
+            />
+            <FoundTable
+              label="Discovery results per Search Provider"
+              heading="Search Provider"
+              period={period}
+              rows={results.data.search_providers.map((each) => ({
+                key: each.search_provider,
+                ...each,
+              }))}
+            />
+            <FoundTable
+              label="Discovery results per kind of Search Run"
+              heading="Search Runs"
+              period={period}
+              rows={results.data.kinds.map((each) => ({
+                key: each.kind,
+                name: KIND_NAMES[each.kind],
+                ...each,
+              }))}
+            />
+          </>
+        ))}
+    </>
+  )
+}
+
+function FoundTable(props: {
+  label: string
+  heading: string
+  period: Period
+  rows: (Record<Period, FoundRead> & { key: string; name: string })[]
+}) {
+  return (
+    <CostTable
+      label={props.label}
+      columns={[props.heading, 'Requests', 'Companies added', 'With a posting screened in']}
+    >
+      {props.rows.map((row) => {
+        const found: FoundRead = row[props.period]
+        return (
+          <tr key={row.key}>
+            <td>{row.name}</td>
+            <td>{found.requests.toLocaleString()}</td>
+            <td>{found.companies_added.toLocaleString()}</td>
+            <td>{found.companies_screened_in.toLocaleString()}</td>
+          </tr>
+        )
+      })}
+    </CostTable>
   )
 }
 

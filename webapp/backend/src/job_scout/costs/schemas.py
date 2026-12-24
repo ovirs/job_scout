@@ -2,8 +2,10 @@ from datetime import date
 
 from pydantic import BaseModel
 
+from job_scout.costs.discovery_results import DiscoveryResults, Found, Yield
 from job_scout.costs.domain import Costs
 from job_scout.discovery.caps import Usage
+from job_scout.discovery.models import RunKind
 from job_scout.llm.interface import Provider
 from job_scout.llm_usage.domain import Spent
 from job_scout.llm_usage.models import CallStep
@@ -110,4 +112,69 @@ class CostsRead(BaseModel):
                 for each in costs.first_runs
             ],
             search_providers=[SearchProviderCostRead.of(each) for each in costs.search_providers],
+        )
+
+
+class FoundRead(BaseModel):
+    """What some Search Runs found for the requests their Search Provider answered."""
+
+    requests: int
+    companies_added: int  # found first by these runs, leaving out those Discovery rejected
+    companies_screened_in: int  # of those, the ones with a posting screened in
+
+    @classmethod
+    def of(cls, found: Found) -> "FoundRead":
+        return cls.model_validate(found, from_attributes=True)
+
+
+class YieldRead(BaseModel):
+    last_30_days: FoundRead  # the runs that ran in them
+    all_time: FoundRead
+
+    @classmethod
+    def of(cls, found: Yield) -> "YieldRead":
+        return cls(last_30_days=FoundRead.of(found.recent), all_time=FoundRead.of(found.in_all))
+
+
+class AtsYieldRead(YieldRead):
+    ats: str
+    label: str
+
+
+class SearchProviderYieldRead(YieldRead):
+    search_provider: SearchProvider
+    name: str
+
+
+class KindYieldRead(YieldRead):
+    kind: RunKind  # a Fresh Run or a Full Sweep
+
+
+class DiscoveryResultsRead(BaseModel):
+    """What Discovery found for its requests. An ATS, a Search Provider or a kind with no
+    Search Run ever is left out."""
+
+    atss: list[AtsYieldRead]  # in the registry's order
+    search_providers: list[SearchProviderYieldRead]  # in the order Discovery uses them
+    kinds: list[KindYieldRead]  # Fresh Runs, then Full Sweeps
+
+    @classmethod
+    def of(cls, results: DiscoveryResults) -> "DiscoveryResultsRead":
+        return cls(
+            atss=[
+                AtsYieldRead(ats=ats.name, label=ats.label, **vars(YieldRead.of(found)))
+                for ats, found in results.atss
+            ],
+            search_providers=[
+                SearchProviderYieldRead(
+                    search_provider=provider,
+                    name=SEARCH_PROVIDER_NAMES[provider],
+                    **vars(YieldRead.of(found)),
+                )
+                for provider, found in results.search_providers
+            ],
+            kinds=[
+                KindYieldRead(kind=kind, **vars(YieldRead.of(found)))
+                for kind, found in results.kinds
+            ],
         )

@@ -1,9 +1,10 @@
 """The Costs page: what a calendar month (UTC) cost per LLM Provider, per step split into
 automatic and user-started work, and per day for Evaluations; what each ATS's First Run cost;
 and the requests each Search Provider used, against its Monthly Cap. This month, or a past
-one."""
+one. Then what Discovery found for its requests, in the last 30 days and all time."""
 
 import asyncio
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,8 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
-from board_helpers import board_postings, ingested, pulled
+from board_helpers import board_postings, ingested, pulled, snapshot, submit
+from test_discovery import a_search, filed, result
 from test_etl_api import report_adapters
 from test_llm_usage import (
     api,  # noqa: F401  # a fixture
@@ -22,10 +24,14 @@ from test_llm_usage import (
     run_sql,
 )
 from test_monthly_caps import LEVER, a_month_passes, lever_on_serper, report, set_cap
-from test_searches import due, search_run
-from test_watchlist import watched
+from test_screening import add_google_key, noul
+from test_search_frequencies import days_pass
+from test_searches import GREENHOUSE, due, report_failure, search_run
+from test_watchlist import WAVE_1, watched, watchlist
 
 from job_scout.config import Settings
+from job_scout.llm.decisions import DecisionRequest
+from job_scout.llm.fake import FakeLlm
 from job_scout.months import month_of, next_month, start
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.runtime import Runtime
@@ -358,3 +364,158 @@ async def test_a_month_not_begun_or_not_a_month_is_refused(
     client: httpx.AsyncClient, month: str
 ) -> None:
     assert (await client.get("/api/costs", params={"month": month})).status_code == 422
+
+
+# What Discovery found for its requests
+
+CHEF = "Pastry Chef"
+GREENHOUSE_BOARDS = "boards.greenhouse.io"  # Greenhouse's other search host
+
+
+def found(requests: int, companies: int, screened_in: int) -> dict[str, int]:
+    return {
+        "requests": requests,
+        "companies_added": companies,
+        "companies_screened_in": screened_in,
+    }
+
+
+NONE_FOUND = found(0, 0, 0)
+
+
+async def discovery_results(client: httpx.AsyncClient) -> dict[str, Any]:
+    response = await client.get("/api/costs/discovery")
+    assert response.status_code == 200, response.text
+    results: dict[str, Any] = response.json()
+    return results
+
+
+@pytest.fixture
+async def discovering(client: httpx.AsyncClient, fake_llm: FakeLlm) -> int:
+    """Discovery on Wave 1 with a Google key, taking every board it checks for an employer's,
+    and screening out the postings of Pastry Chefs alone: its Search's id."""
+
+    def decide(request: DecisionRequest) -> Any:
+        if "aggregator" in request.questions:
+            return {"aggregator": noul(0.1), "it_services": noul(0.1)}
+        return {"title": noul(0.1)} if json.loads(request.input)["title"] == CHEF else {}
+
+    fake_llm.decisions.decide_with(decide)
+    await report_adapters(client, *WAVE_1)
+    await add_google_key(client)
+    return await a_search(client)
+
+
+async def first_pull(
+    client: httpx.AsyncClient, run_queued_tasks: RunTasks, ats: str, board: str, title: str
+) -> None:
+    """The first pull of a board Discovery found, of one posting, while the worker checks the
+    board and screens what is taken in."""
+    body = snapshot(pulled(f"{board}-1", title=title), ats=ats, ats_board=board)
+    submitted = asyncio.create_task(submit(client, body))
+    while not submitted.done():
+        await run_queued_tasks()
+        await asyncio.sleep(0.01)
+    assert (await submitted).status_code == 200
+    await run_queued_tasks()
+
+
+async def test_discovery_is_credited_per_ats_search_provider_and_kind_by_first_finds(
+    client: httpx.AsyncClient, run_queued_tasks: RunTasks, discovering: int
+) -> None:
+    lever = [result(f"https://jobs.lever.co/{board}") for board in ("acme", "beta", "acme-demo")]
+    await filed(client, discovering, *lever, host=LEVER, requests=3)
+    gamma = result("https://job-boards.greenhouse.io/gamma")
+    await filed(client, discovering, gamma, host=GREENHOUSE, provider="brave", requests=2)
+    # Gamma found again is credited to the run that found it first
+    delta = result("https://boards.greenhouse.io/delta")
+    await filed(client, discovering, gamma, delta, host=GREENHOUSE_BOARDS, kind="fresh")
+    # A failed run's requests count too
+    response = await report_failure(client, discovering, "HTTP 500", host=LEVER, kind="fresh")
+    assert response.status_code == 204, response.text
+    for ats, board, title in (
+        ("lever", "acme", "Data Engineer"),
+        ("lever", "beta", CHEF),
+        ("lever", "acme-demo", "Data Engineer"),  # rejected as a test board
+        ("greenhouse", "gamma", "Data Engineer"),
+        ("greenhouse", "delta", CHEF),
+    ):
+        await first_pull(client, run_queued_tasks, ats, board, title)
+
+    results = await discovery_results(client)
+
+    # Every run ran in the last 30 days
+    def both(requests: int, companies: int, screened_in: int) -> dict[str, Any]:
+        each = found(requests, companies, screened_in)
+        return {"last_30_days": each, "all_time": each}
+
+    assert results["atss"] == [
+        {"ats": "greenhouse", "label": "Greenhouse", **both(3, 2, 1)},
+        {"ats": "lever", "label": "Lever", **both(4, 2, 1)},
+    ]
+    assert results["search_providers"] == [
+        {"search_provider": "serper", "name": "Serper", **both(5, 3, 1)},
+        {"search_provider": "brave", "name": "Brave", **both(2, 1, 1)},
+    ]
+    assert results["kinds"] == [
+        {"kind": "fresh", **both(2, 1, 0)},
+        {"kind": "full", **both(5, 3, 2)},
+    ]
+
+
+async def test_a_company_discovery_rejected_counts_once_the_user_adds_it_anyway(
+    client: httpx.AsyncClient, run_queued_tasks: RunTasks, discovering: int
+) -> None:
+    await filed(client, discovering, result("https://jobs.lever.co/acme-demo"), host=LEVER)
+    await first_pull(client, run_queued_tasks, "lever", "acme-demo", "Data Engineer")
+    (rejected,) = await watchlist(client)
+    assert rejected["status"] == "rejected_by_discovery"
+    (lever,) = (await discovery_results(client))["atss"]
+    assert lever["all_time"] == found(1, 0, 0)
+
+    response = await client.post(f"/api/watchlist/{rejected['id']}/add-anyway")
+    assert response.status_code == 200, response.text
+    await ingested(client, pulled("p1"), ats_board="acme-demo")
+    await run_queued_tasks()
+
+    (lever,) = (await discovery_results(client))["atss"]
+    assert lever["all_time"] == found(1, 1, 1)
+
+
+async def test_the_last_30_days_hold_the_runs_that_ran_in_them_and_what_they_found(
+    client: httpx.AsyncClient, settings: Settings, run_queued_tasks: RunTasks, discovering: int
+) -> None:
+    await filed(client, discovering, result("https://jobs.lever.co/old"), host=LEVER, requests=2)
+    await first_pull(client, run_queued_tasks, "lever", "old", "Data Engineer")
+    days_pass(settings, 30)
+    await filed(client, discovering, result("https://jobs.lever.co/old"), host=LEVER, kind="fresh")
+    days_pass(settings, 1)  # the first run ran 31 days ago, the second one
+    await filed(client, discovering, result("https://jobs.lever.co/new"), host=LEVER)
+
+    results = await discovery_results(client)
+
+    (lever,) = results["atss"]
+    assert lever["last_30_days"] == found(2, 1, 0)
+    assert lever["all_time"] == found(4, 2, 1)
+    assert results["kinds"] == [
+        {"kind": "fresh", "last_30_days": found(1, 0, 0), "all_time": found(1, 0, 0)},
+        {"kind": "full", "last_30_days": found(1, 1, 0), "all_time": found(3, 2, 1)},
+    ]
+
+
+async def test_with_no_search_run_yet_discovery_has_found_nothing(
+    client: httpx.AsyncClient,
+) -> None:
+    await report_adapters(client, "lever")
+    await watched(client, "https://jobs.lever.co/pasted")  # not Discovery's
+
+    assert await discovery_results(client) == {"atss": [], "search_providers": [], "kinds": []}
+
+
+async def test_another_owners_search_runs_are_not_counted(
+    client: httpx.AsyncClient, discovering: int, settings: Settings
+) -> None:
+    await filed(client, discovering, result("https://jobs.lever.co/acme"), host=LEVER)
+    run_sql(settings, "UPDATE search_runs SET owner_id = %(other)s", other=uuid.uuid4())
+
+    assert await discovery_results(client) == {"atss": [], "search_providers": [], "kinds": []}

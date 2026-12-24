@@ -2701,6 +2701,25 @@
         }
       }
     },
+    "/api/costs/discovery": {
+      "get": {
+        "summary": "Get Discovery Results",
+        "description": "What Discovery found for its requests, in the last 30 days and all time, whatever the\nmonth: per ATS, per Search Provider, and for Fresh Runs against Full Sweeps. For each, the\nrequests its Search Runs made, the companies they added to the Watchlist, and how many of\nthose have at least one posting screened in. A company is credited to the Search Run that\nfound it first; one Discovery rejected does not count.",
+        "operationId": "get_discovery_results",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryResultsRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waits": {
       "get": {
         "summary": "List Waits",
@@ -4382,6 +4401,32 @@
         "title": "AtsFrequencyRead",
         "description": "A known ATS, and how often Discovery searches it."
       },
+      "AtsYieldRead": {
+        "properties": {
+          "last_30_days": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "all_time": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_30_days",
+          "all_time",
+          "ats",
+          "label"
+        ],
+        "title": "AtsYieldRead"
+      },
       "BoardDecisionRead": {
         "properties": {
           "outcome": {
@@ -5712,6 +5757,39 @@
         ],
         "title": "DiscoveryOptionsBody"
       },
+      "DiscoveryResultsRead": {
+        "properties": {
+          "atss": {
+            "items": {
+              "$ref": "#/components/schemas/AtsYieldRead"
+            },
+            "type": "array",
+            "title": "Atss"
+          },
+          "search_providers": {
+            "items": {
+              "$ref": "#/components/schemas/SearchProviderYieldRead"
+            },
+            "type": "array",
+            "title": "Search Providers"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindYieldRead"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "atss",
+          "search_providers",
+          "kinds"
+        ],
+        "title": "DiscoveryResultsRead",
+        "description": "What Discovery found for its requests. An ATS, a Search Provider or a kind with no\nSearch Run ever is left out."
+      },
       "DiscoveryThresholdsBody": {
         "properties": {
           "aggregator": {
@@ -6637,6 +6715,30 @@
         ],
         "title": "FocusScore"
       },
+      "FoundRead": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "companies_added": {
+            "type": "integer",
+            "title": "Companies Added"
+          },
+          "companies_screened_in": {
+            "type": "integer",
+            "title": "Companies Screened In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "companies_added",
+          "companies_screened_in"
+        ],
+        "title": "FoundRead",
+        "description": "What some Search Runs found for the requests their Search Provider answered."
+      },
       "Frequency": {
         "type": "string",
         "enum": [
@@ -7004,6 +7106,31 @@
           "application"
         ],
         "title": "JobPostingRead"
+      },
+      "KindYieldRead": {
+        "properties": {
+          "last_30_days": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "all_time": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "full"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_30_days",
+          "all_time",
+          "kind"
+        ],
+        "title": "KindYieldRead"
       },
       "LeadRead": {
         "properties": {
@@ -8482,6 +8609,31 @@
         ],
         "title": "SearchProviderRead",
         "description": "A Search Provider, the owner's key for it, never in full, how often Discovery searches\nthrough it once it has a key, the most pages a run reads on it, and its Monthly Cap."
+      },
+      "SearchProviderYieldRead": {
+        "properties": {
+          "last_30_days": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "all_time": {
+            "$ref": "#/components/schemas/FoundRead"
+          },
+          "search_provider": {
+            "$ref": "#/components/schemas/SearchProvider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_30_days",
+          "all_time",
+          "search_provider",
+          "name"
+        ],
+        "title": "SearchProviderYieldRead"
       },
       "SearchRead": {
         "properties": {
