@@ -1,9 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type UseMutationResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { age } from './age'
 import {
   getDiscoveryOptionsOptions,
   getDiscoveryOptionsQueryKey,
+  getFirstRunBudgetOptions,
   getLlmUsageOptions,
   getScreeningOptions,
   getScreeningQueryKey,
@@ -31,6 +37,7 @@ import {
   saveAtsFrequencyMutation,
   saveDefaultsMutation,
   saveDiscoveryOptionsMutation,
+  saveFirstRunBudgetMutation,
   saveProviderKeyMutation,
   saveProviderMonthlyCapMutation,
   saveSearchProviderFrequencyMutation,
@@ -66,7 +73,14 @@ import { CapNotices, day } from './CapNotices'
 import { DiscoveryDraftProvider, hasChanges, useDiscoveryDraft } from './DiscoveryDraft'
 import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
-import { MissingPrice, ModelPricesSection, costText, dollars } from './ModelPrices'
+import {
+  MissingPrice,
+  ModelPricesSection,
+  callCount,
+  costText,
+  dollars,
+  spentOfBudget,
+} from './ModelPrices'
 import { refusal } from './refusal'
 import { ScreeningTuning } from './ScreeningTuning'
 import { STEP_NAMES } from './steps'
@@ -78,6 +92,7 @@ export function SettingsPage() {
     <section>
       <h2>Settings</h2>
       <ProvidersSection />
+      <FirstRunBudgetSection />
       <ModelsSection />
       <DefaultsSection />
       <ModelPricesSection />
@@ -146,7 +161,7 @@ function ProvidersSection() {
         Once its calls in a calendar month (UTC) have cost that much, automatic work on it waits
         until the next month, or until you raise the cap; calls under way finish, so the month may
         end slightly past it. Work you start yourself always runs, and counts. First Runs do not
-        count, and go on.
+        count, and go on: they draw on the First Run Budget below.
       </p>
       {providers.isPending && <Loading />}
       {providers.isError && <p role="alert">Could not load the Providers.</p>}
@@ -196,13 +211,12 @@ function ProviderItem({ provider }: { provider: ProviderRead }) {
  * reached holds resumes. */
 function CostThisMonth({ provider }: { provider: ProviderRead }) {
   const { monthly_cap: cap, toward_cap: spent, cap_resumes_on: resumesOn } = provider
-  const calls = spent.calls === 1 ? '1 call' : `${spent.calls.toLocaleString()} calls`
   return (
     <>
       <div className="hint">
         This month: {costText(spent)}
         {cap === null ? ', with no Monthly Cap' : ` of its Monthly Cap of ${dollars(cap, 2)}`}, for{' '}
-        {calls}, First Runs left out.
+        {callCount(spent)}, First Runs left out.
         {spent.unknown_cost_calls > 0 &&
           ' A call whose cost is unknown counts once its model has a price.'}
       </div>
@@ -216,57 +230,131 @@ function CostThisMonth({ provider }: { provider: ProviderRead }) {
   )
 }
 
-/** The highest Monthly Cap in dollars the API takes. */
-const MAX_CAP = 1_000_000
-
 /** A Provider's Monthly Cap in dollars, or none, saved with its button, with what it cost this
  * month. */
 function ProviderCapForm({ provider }: { provider: ProviderRead }) {
   const queryClient = useQueryClient()
-  const saved = provider.monthly_cap
-  const [capped, setCapped] = useState(saved !== null)
-  const [amount, setAmount] = useState(String(saved ?? ''))
   const save = useMutation({
     ...saveProviderMonthlyCapMutation(),
     // The work an earlier cap held may resume, on any page
     onSuccess: () => queryClient.invalidateQueries(),
   })
-  const cap = Number(amount)
-  const valid = !capped || (amount.trim() !== '' && cap >= 0.01 && cap <= MAX_CAP)
+  return (
+    <DollarLimitForm
+      name={`Monthly Cap on ${provider.name}`}
+      amountLabel="Dollars a month"
+      noun="cap"
+      saved={provider.monthly_cap}
+      save={save}
+      onSave={(monthly_cap) =>
+        save.mutate({ path: { provider: provider.provider }, body: { monthly_cap } })
+      }
+    >
+      <CostThisMonth provider={provider} />
+    </DollarLimitForm>
+  )
+}
+
+/** The one amount all First Runs may cost, and what they spent of it. */
+function FirstRunBudgetSection() {
+  const queryClient = useQueryClient()
+  const budget = useQuery(getFirstRunBudgetOptions())
+  const save = useMutation({
+    ...saveFirstRunBudgetMutation(),
+    // The work an earlier budget held may resume, on any page
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+
+  return (
+    <>
+      <h3>First Run Budget</h3>
+      <p className="hint">
+        One amount in dollars for all First Runs, $75 unless you choose otherwise or turn it off:
+        what the app spends by itself, on every Provider, on the postings that the first search of
+        each ATS brings in. It draws on this budget and not on the Monthly Caps. Once the budget is
+        spent, that work waits until you raise it: no new month renews it. Calls under way finish,
+        so it may end slightly past it. Work you start yourself always runs, and counts toward the
+        Monthly Caps.
+      </p>
+      {budget.isPending && <Loading />}
+      {budget.isError && <p role="alert">Could not load the First Run Budget.</p>}
+      {budget.data && (
+        <DollarLimitForm
+          name="First Run Budget"
+          amountLabel="Dollars for all First Runs"
+          noun="budget"
+          saved={budget.data.budget}
+          save={save}
+          onSave={(amount) => save.mutate({ body: { budget: amount } })}
+        >
+          <div className="hint">
+            Spent: {spentOfBudget(budget.data)}, for {callCount(budget.data.spent)}.
+            {budget.data.spent.unknown_cost_calls > 0 &&
+              ' A call whose cost is unknown counts once its model has a price.'}
+          </div>
+          {budget.data.reached && (
+            <p role="alert">
+              First Runs used up the First Run Budget: their work waits until you raise it or turn
+              it off.
+            </p>
+          )}
+        </DollarLimitForm>
+      )}
+    </>
+  )
+}
+
+/** The highest limit in dollars the API takes. */
+const MAX_DOLLARS = 1_000_000
+
+/** A limit in dollars, or none, saved with its button. `children` say what is used of it. */
+function DollarLimitForm(props: {
+  name: string
+  amountLabel: string
+  noun: 'cap' | 'budget'
+  saved: number | null
+  save: Pick<
+    UseMutationResult<unknown, unknown, never>,
+    'isPending' | 'isSuccess' | 'isError' | 'error' | 'reset'
+  >
+  onSave: (amount: number | null) => void
+  children: ReactNode
+}) {
+  const { name, noun, saved, save } = props
+  const [limited, setLimited] = useState(saved !== null)
+  const [amount, setAmount] = useState(String(saved ?? ''))
+  const dollarsGiven = Number(amount)
+  const valid =
+    !limited || (amount.trim() !== '' && dollarsGiven >= 0.01 && dollarsGiven <= MAX_DOLLARS)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (valid) {
-      save.mutate({
-        path: { provider: provider.provider },
-        body: { monthly_cap: capped ? cap : null },
-      })
-    }
+    if (valid) props.onSave(limited ? dollarsGiven : null)
   }
 
   return (
-    <form onSubmit={submit} aria-label={`Monthly Cap on ${provider.name}`}>
-      <CostThisMonth provider={provider} />
+    <form onSubmit={submit} aria-label={name}>
+      {props.children}
       <label className="check">
         <input
           type="checkbox"
-          checked={capped}
+          checked={limited}
           onChange={(event) => {
-            setCapped(event.target.checked)
+            setLimited(event.target.checked)
             save.reset()
           }}
         />
-        Monthly Cap on {provider.name}
+        {name}
       </label>
       <label>
-        Dollars a month
+        {props.amountLabel}
         <input
           type="number"
           min={0.01}
-          max={MAX_CAP}
+          max={MAX_DOLLARS}
           step={0.01}
-          required={capped}
-          disabled={!capped}
+          required={limited}
+          disabled={!limited}
           value={amount}
           onChange={(event) => {
             setAmount(event.target.value)
@@ -276,12 +364,12 @@ function ProviderCapForm({ provider }: { provider: ProviderRead }) {
       </label>
       <div className="actions">
         <button type="submit" disabled={!valid || save.isPending} aria-busy={save.isPending}>
-          Save cap
+          Save {noun}
         </button>
         {save.isSuccess && <span className="hint">Saved</span>}
       </div>
       {save.isError && (
-        <p role="alert">{refusal(save.error) ?? 'Could not save the cap. Try again.'}</p>
+        <p role="alert">{refusal(save.error) ?? `Could not save the ${noun}. Try again.`}</p>
       )}
     </form>
   )

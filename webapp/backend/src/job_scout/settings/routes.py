@@ -11,6 +11,8 @@ from job_scout.settings import domain as settings
 from job_scout.settings.schemas import (
     DefaultRead,
     DefaultsSave,
+    FirstRunBudgetRead,
+    FirstRunBudgetSave,
     ModelPriceSave,
     ModelPricesRead,
     ModelsRead,
@@ -100,6 +102,26 @@ async def save_provider_monthly_cap(
         session, task_queue, owner_id=owner, provider=provider, monthly_cap=body.monthly_cap
     )
     return await _provider(session, lister, owner, provider)
+
+
+@router.get("/settings/first-run-budget")
+async def get_first_run_budget(session: Session, owner: Owner) -> FirstRunBudgetRead:
+    """The First Run Budget in dollars, one amount for all First Runs (75 unless the owner set
+    another or turned it off), and what their calls cost in all, whichever the Provider or the
+    month."""
+    return FirstRunBudgetRead.of(await caps.first_run_budget_use(session, owner_id=owner))
+
+
+@router.put("/settings/first-run-budget")
+async def save_first_run_budget(
+    body: FirstRunBudgetSave, session: Session, task_queue: TaskQueue, owner: Owner
+) -> FirstRunBudgetRead:
+    """Set the most First Runs may cost, all together, in dollars, or null to turn the budget
+    off. Once it is spent, First Runs' work waits until it is raised or turned off, which
+    resumes it at once; it draws on no Monthly Cap. Other work goes on, as does work the user
+    starts, neither of which draws on the budget."""
+    await caps.save_first_run_budget(session, task_queue, owner_id=owner, budget=body.budget)
+    return await get_first_run_budget(session, owner)
 
 
 @router.delete("/settings/providers/{provider}/key", status_code=204)

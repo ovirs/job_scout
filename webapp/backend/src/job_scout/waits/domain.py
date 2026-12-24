@@ -19,7 +19,9 @@ A Provider's Monthly Cap reached (see `settings.caps`) places a wait on the Prov
 covers all its automatic calls but a First Run's. `llm_runs` places it as a run it covers would
 start, and lifts it once the cap is reached no longer: the next month began, or the cap was
 raised or turned off.
-The First Run Budget is placed and lifted by what keeps that limit.
+The First Run Budget spent (see `settings.caps` too) places a wait on no Provider, which covers
+First Runs' calls on them all. It is placed and lifted the same way, but no month lifts it: only
+the budget raised or turned off.
 """
 
 import logging
@@ -35,7 +37,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from job_scout import queue
 from job_scout.llm.interface import Provider
-from job_scout.waits.models import Wait
+from job_scout.waits.models import Wait, WaitReason
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,9 @@ TRY_EVERY = timedelta(minutes=15)
 # The task that tries one call for each wait on an account refusal whose try is due; what
 # it tries is `llm_runs`'s, which registers it to run every minute, and at once when asked
 TRY_TASK = "try_due_waits"
+
+# The reasons that are a limit in dollars on what calls cost, reached (see `settings.caps`)
+LIMITS: tuple[WaitReason, ...] = ("monthly_cap", "first_run_budget")
 
 
 class NotTriedAgain(Exception):
@@ -163,22 +168,37 @@ async def for_a_price(session: AsyncSession, owner_id: uuid.UUID | None = None) 
     return list(await session.scalars(query))
 
 
-async def at_cap(
-    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, now: datetime
+async def at_limit(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    provider: Provider,
+    first_run: bool,
+    now: datetime,
 ) -> None:
-    """Place the wait for the Provider's Monthly Cap, reached, or keep the one in place;
-    uncommitted."""
+    """Place the wait for the limit in dollars that an automatic call of the Provider, for a
+    First Run or not, counts toward, reached: the First Run Budget, or the Provider's Monthly
+    Cap. Or keep the one in place; uncommitted."""
+    reason: WaitReason = "first_run_budget" if first_run else "monthly_cap"
     await session.execute(
         insert(Wait)
-        .values(owner_id=owner_id, reason="monthly_cap", provider=provider, since=now)
+        .values(
+            owner_id=owner_id, reason=reason, provider=None if first_run else provider, since=now
+        )
         .on_conflict_do_nothing()
     )
 
 
-async def for_a_cap(session: AsyncSession) -> list[Wait]:
-    """Every owner's waits for a Monthly Cap, the oldest first, unlocked."""
+def for_limit(wait: Wait) -> bool:
+    """Whether the wait is for a limit in dollars: a Monthly Cap or the First Run Budget."""
+    return wait.reason in LIMITS
+
+
+async def for_a_limit(session: AsyncSession) -> list[Wait]:
+    """Every owner's waits for a Monthly Cap or the First Run Budget, the oldest first,
+    unlocked."""
     return list(
-        await session.scalars(select(Wait).where(Wait.reason == "monthly_cap").order_by(Wait.id))
+        await session.scalars(select(Wait).where(Wait.reason.in_(LIMITS)).order_by(Wait.id))
     )
 
 

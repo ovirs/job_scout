@@ -8,7 +8,7 @@ from job_scout.llm.interface import ListedModel, ModelChoice, Provider, Step
 from job_scout.llm_usage.schemas import SpentRead
 from job_scout.model_prices.shipped import CHECKED_ON, SOURCES, Price
 from job_scout.settings import domain as settings
-from job_scout.settings.caps import CapUse
+from job_scout.settings.caps import BudgetUse, CapUse
 from job_scout.settings.models import ProviderKey
 from job_scout.settings.prices import ListedPrice
 
@@ -60,14 +60,34 @@ class ProviderRead(BaseModel):
         )
 
 
+# A limit on what calls cost, in dollars and whole cents
+Limit = Annotated[Decimal, Field(ge=Decimal("0.01"), le=1_000_000, decimal_places=2, examples=[25])]
+
+
 class ProviderCapSave(BaseModel):
     """The most a Provider may cost in a calendar month (UTC), in dollars and whole cents; null
     turns the cap off."""
 
-    monthly_cap: (
-        Annotated[Decimal, Field(ge=Decimal("0.01"), le=1_000_000, decimal_places=2, examples=[25])]
-        | None
-    )
+    monthly_cap: Limit | None
+
+
+class FirstRunBudgetSave(BaseModel):
+    """The most First Runs may cost, all together, in dollars and whole cents; null turns the
+    budget off."""
+
+    budget: Limit | None
+
+
+class FirstRunBudgetRead(BaseModel):
+    """The First Run Budget, and what First Runs spent of it in all, on every Provider."""
+
+    budget: float | None  # in dollars; null when off
+    spent: SpentRead
+    reached: bool  # whether First Runs' work waits, until the budget is raised or turned off
+
+    @classmethod
+    def of(cls, use: BudgetUse) -> "FirstRunBudgetRead":
+        return cls(budget=use.budget, spent=SpentRead.of(use.spent), reached=use.reached)
 
 
 class SetupRead(BaseModel):

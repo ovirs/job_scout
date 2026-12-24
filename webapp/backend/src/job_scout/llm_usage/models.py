@@ -35,6 +35,8 @@ class LlmCall(Base):
             "requested_model",
             postgresql_where=text("cost IS NULL"),
         ),
+        # First Runs' calls, whose cost is summed before each automatic call of one
+        Index("ix_llm_calls_first_run", "owner_id", postgresql_where=text("first_run")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

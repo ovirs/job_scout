@@ -44,9 +44,10 @@ PIPELINE_WORK_TASK = "queue_pipeline_work"
 # that saving a price can ask for it at once.
 PRICED_WORK_TASK = "resume_priced_work"
 
-# The task that resumes the automatic work a Provider's Monthly Cap held once the cap is no
-# longer reached: a month began, or it was raised or turned off. `llm_runs` registers it to run
-# every minute. Named here, so that saving a cap can ask for it at once.
+# The task that resumes the automatic work a Provider's Monthly Cap, or the First Run Budget,
+# held once that is no longer reached: a month began, for a cap, or it was raised or turned off.
+# `llm_runs` registers it to run every minute. Named here, so that saving either can ask for it
+# at once.
 CAPPED_WORK_TASK = "resume_capped_work"
 
 logger = logging.getLogger(__name__)

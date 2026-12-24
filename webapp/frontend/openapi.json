@@ -2385,6 +2385,62 @@
         }
       }
     },
+    "/api/settings/first-run-budget": {
+      "get": {
+        "summary": "Get First Run Budget",
+        "description": "The First Run Budget in dollars, one amount for all First Runs (75 unless the owner set\nanother or turned it off), and what their calls cost in all, whichever the Provider or the\nmonth.",
+        "operationId": "get_first_run_budget",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstRunBudgetRead"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save First Run Budget",
+        "description": "Set the most First Runs may cost, all together, in dollars, or null to turn the budget\noff. Once it is spent, First Runs' work waits until it is raised or turned off, which\nresumes it at once; it draws on no Monthly Cap. Other work goes on, as does work the user\nstarts, neither of which draws on the budget.",
+        "operationId": "save_first_run_budget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstRunBudgetSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstRunBudgetRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/models": {
       "get": {
         "summary": "List Offered Models",
@@ -2766,7 +2822,7 @@
     "/api/costs": {
       "get": {
         "summary": "Get Costs",
-        "description": "What a calendar month (UTC) cost in dollars: per LLM Provider; per step, automatic work\napart from what the user started; per day for Evaluations; and per ATS for its First Run,\nin the month and in all. Every call a Provider answered counts, at the cost saved with it;\na cost still unknown is counted apart. Then the requests each Search Provider used that\nmonth, with its Monthly Cap as it is set today. 422 for a month that has not begun.",
+        "description": "What a calendar month (UTC) cost in dollars: per LLM Provider; per step, automatic work\napart from what the user started; per day for Evaluations; and per ATS for its First Run,\nin the month and in all, with what First Runs spent in all of the First Run Budget. Every\ncall a Provider answered counts, at the cost saved with it; a cost still unknown is counted\napart. Then the requests each Search Provider used that month, with its Monthly Cap as it is\nset today. 422 for a month that has not begun.",
         "operationId": "get_costs",
         "parameters": [
           {
@@ -5042,6 +5098,9 @@
             "type": "array",
             "title": "First Runs"
           },
+          "first_run_budget": {
+            "$ref": "#/components/schemas/FirstRunBudgetRead"
+          },
           "search_providers": {
             "items": {
               "$ref": "#/components/schemas/SearchProviderCostRead"
@@ -5059,6 +5118,7 @@
           "steps",
           "evaluation_days",
           "first_runs",
+          "first_run_budget",
           "search_providers"
         ],
         "title": "CostsRead",
@@ -6714,6 +6774,69 @@
           "nice_to_have_technologies"
         ],
         "title": "ExtractedFields"
+      },
+      "FirstRunBudgetRead": {
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "spent": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "reached": {
+            "type": "boolean",
+            "title": "Reached"
+          }
+        },
+        "type": "object",
+        "required": [
+          "budget",
+          "spent",
+          "reached"
+        ],
+        "title": "FirstRunBudgetRead",
+        "description": "The First Run Budget, and what First Runs spent of it in all, on every Provider."
+      },
+      "FirstRunBudgetSave": {
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "maximum": 1000000.0,
+                    "minimum": 0.01
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "examples": [
+                  25
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "budget"
+        ],
+        "title": "FirstRunBudgetSave",
+        "description": "The most First Runs may cost, all together, in dollars and whole cents; null turns the\nbudget off."
       },
       "FirstRunCostRead": {
         "properties": {
@@ -9811,7 +9934,7 @@
           "waiting_postings"
         ],
         "title": "WaitRead",
-        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `model` is the\nmodel with no price, null for the other reasons; `detail` is what the Provider said, for an\naccount refusal; `next_try_at` is when one call is tried again, for an account refusal\nonly; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds\nresumes unless the cap is raised before, null for the other reasons."
+        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `model` is the\nmodel with no price, null for the other reasons; `detail` is what the Provider said, for an\naccount refusal; `next_try_at` is when one call is tried again, for an account refusal\nonly; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds\nresumes unless the cap is raised before, null for the other reasons: work the First Run Budget\nholds resumes only once that is raised."
       },
       "WatchlistAdd": {
         "properties": {

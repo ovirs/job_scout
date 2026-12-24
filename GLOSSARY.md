@@ -61,7 +61,7 @@ What the user writes and maintains for the LLM to work from: the Career Profile,
 _Avoid_: Settings, Config, Profile data
 
 **Settings**:
-How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, and the Monthly Caps. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
+How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, the Monthly Caps, and the First Run Budget. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
 _Avoid_: User Input (which the LLM reads, and is versioned), Preferences (which is a User Input), Config
 
 **Provider**:
@@ -81,7 +81,7 @@ The most the user lets one Provider (in dollars) or one Search Provider (in requ
 _Avoid_: Budget (alone), Quota, Limit
 
 **First Run Budget**:
-A one-off amount in dollars for what First Runs spend on Providers, separate from the Monthly Caps.
+A one-off amount in dollars for what First Runs spend on Providers, separate from the Monthly Caps. No new month renews it: once it is spent, First Runs' work waits until the user raises it.
 _Avoid_: Initial cap, Setup cost
 
 **Document**:

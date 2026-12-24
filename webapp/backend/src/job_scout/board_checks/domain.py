@@ -17,9 +17,10 @@ as the run ends, or as its pull stops waiting for it, and a look every minute se
 request is left to wait for (see `register`).
 
 A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
-tries again: with no Google key, while Google refuses calls for the account or the model has no
-price, when the call failed or came to no answer in time, while an earlier pull's check is under
-way, or while it lists no postings, which leaves nothing to judge.
+tries again: with no Google key, while Google refuses calls for the account, the limit in dollars
+the check counts toward is reached or the model has no price, when the call failed or came to no
+answer in time, while an earlier pull's check is under way, or while it lists no postings, which
+leaves nothing to judge.
 """
 
 import asyncio
@@ -304,7 +305,10 @@ def _why(wait: Wait) -> str:
                 " again next month"
             )
         case "first_run_budget":
-            return "First Runs used up the First Run Budget"
+            return (
+                "First Runs used up the First Run Budget: raise it in Settings to have this board"
+                " checked on its next pull"
+            )
 
 
 def register(task_queue: procrastinate.App) -> None:

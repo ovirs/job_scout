@@ -21,9 +21,10 @@ async def get_costs(
 ) -> CostsRead:
     """What a calendar month (UTC) cost in dollars: per LLM Provider; per step, automatic work
     apart from what the user started; per day for Evaluations; and per ATS for its First Run,
-    in the month and in all. Every call a Provider answered counts, at the cost saved with it;
-    a cost still unknown is counted apart. Then the requests each Search Provider used that
-    month, with its Monthly Cap as it is set today. 422 for a month that has not begun."""
+    in the month and in all, with what First Runs spent in all of the First Run Budget. Every
+    call a Provider answered counts, at the cost saved with it; a cost still unknown is counted
+    apart. Then the requests each Search Provider used that month, with its Monthly Cap as it is
+    set today. 422 for a month that has not begun."""
     try:
         return CostsRead.of(await costs.costs(session, owner_id=owner, month=month))
     except costs.NotBegun:

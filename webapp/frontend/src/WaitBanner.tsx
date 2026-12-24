@@ -36,7 +36,8 @@ function WaitNotice({ wait }: { wait: WaitRead }) {
     // Whatever waited may be under way again, on any page
     onSettled: () => queryClient.invalidateQueries(),
   })
-  const name = wait.model ?? (wait.provider ? PROVIDER_NAMES[wait.provider] : 'every Provider')
+  // The First Run Budget's covers every Provider, for First Runs alone
+  const name = wait.model ?? (wait.provider ? PROVIDER_NAMES[wait.provider] : 'First Runs')
   return (
     <section className="wait-banner" role="status" aria-label={`Automatic work on ${name} waits`}>
       <p>
@@ -95,11 +96,14 @@ function resumes(wait: WaitRead, name: string): string {
     case 'monthly_cap':
       return (
         `Work resumes on ${wait.resumes_on ? day(wait.resumes_on) : 'the first of next month'} ` +
-        '(UTC), or once you raise or turn off the cap in Settings. First Runs go on: they do ' +
-        'not count toward it.'
+        '(UTC), or once you raise or turn off the cap in Settings. First Runs do not count ' +
+        'toward it, so it holds none of their work.'
       )
     case 'first_run_budget':
-      return 'Work resumes once you raise the First Run Budget in Settings.'
+      return (
+        'Their work resumes once you raise or turn off the First Run Budget in Settings: no new ' +
+        'month renews it. Other work goes on.'
+      )
     case 'no_price':
       return 'Work resumes once you add its price under Model prices in Settings.'
   }

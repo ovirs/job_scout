@@ -4,7 +4,7 @@ import { getCostsOptions, getDiscoveryResultsOptions } from './api/@tanstack/rea
 import type { CostsRead, FoundRead, SpentRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
-import { costText, dollars } from './ModelPrices'
+import { callCount, costText, dollars, spentOfBudget } from './ModelPrices'
 import { STEP_NAMES } from './steps'
 import { Loading } from './Waiting'
 
@@ -24,7 +24,8 @@ export function CostsPage() {
         What your LLM calls cost in a calendar month (UTC), and the requests your Search Providers
         used. Every call a Provider answered counts, refused and retried ones included, at its
         model's price when it was made. The cost of a call is unknown, not $0, while its model has
-        no price. Prices and Monthly Caps are set in <a href="#/settings">Settings</a>.
+        no price. Prices, Monthly Caps and the First Run Budget are set in{' '}
+        <a href="#/settings">Settings</a>.
       </p>
       {costs.data && (
         <label className="inline">
@@ -245,8 +246,16 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
       <h3>First Runs</h3>
       <p>
         What the automatic work on the postings an ATS's First Run brought in cost. It is part of
-        the costs above, and may go on over several months.
+        the costs above, and may go on over several months. It draws on the First Run Budget, one
+        amount for all First Runs, whatever the month, and not on the Monthly Caps.
       </p>
+      <p>First Run Budget: {spentOfBudget(costs.first_run_budget)} spent.</p>
+      {costs.first_run_budget.reached && (
+        <p role="alert">
+          First Runs used up the First Run Budget: their work waits until you raise it in{' '}
+          <a href="#/settings">Settings</a>.
+        </p>
+      )}
       {costs.first_runs.length === 0 ? (
         <p className="hint">No First Run has cost anything yet.</p>
       ) : (
@@ -287,7 +296,7 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
 /** What the calls cost and how many there were, or a dash for none. */
 function costOfCalls(spent: SpentRead): string {
   if (spent.calls === 0) return '–'
-  return `${costText(spent)} (${spent.calls.toLocaleString()} ${spent.calls === 1 ? 'call' : 'calls'})`
+  return `${costText(spent)} (${callCount(spent)})`
 }
 
 function CostTable(props: { label: string; columns: string[]; children: ReactNode }) {
