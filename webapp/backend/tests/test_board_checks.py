@@ -940,11 +940,30 @@ async def test_an_answer_that_comes_too_late_for_its_pull_still_decides(
     assert len(board_calls(fake_decisions)) == 1
 
 
-@pytest.mark.parametrize("given_up", [True, False])
-@pytest.mark.parametrize(
-    ("score", "outcome", "stored"), [(0.1, "ingested", {"p2"}), (0.9, "rejected", set[str]())]
-)
-async def test_a_pull_that_comes_while_an_earlier_ones_check_is_under_way_takes_it_over(
+# Two pulls of a company at once, as when a pull whose connection dropped is made again
+
+
+def held_up(monkeypatch: pytest.MonkeyPatch, *pull_ids: str) -> asyncio.Event:
+    """Have the first request of each pull, once its check ended, go on only when the event is
+    set."""
+    go_on = asyncio.Event()
+    wait_for = board_checks._wait_for
+    holding = set(pull_ids)
+
+    async def held(session: AsyncSession, task_queue: Any, run: BoardCheckRun) -> str:
+        reason = await wait_for(session, task_queue, run)
+        if run.pull_id in holding:
+            holding.remove(run.pull_id)
+            await go_on.wait()
+        return reason
+
+    monkeypatch.setattr(board_checks, "_wait_for", held)
+    return go_on
+
+
+@pytest.mark.parametrize("moment", ["waiting its turn", "starting", "under way"])
+@pytest.mark.parametrize(("score", "outcome"), [(0.1, "accepted"), (0.9, "rejected")])
+async def test_a_pull_that_comes_while_an_earlier_ones_check_is_under_way_leaves_the_board_to_it(
     api: httpx.AsyncClient,
     settings: Settings,
     fake_decisions: FakeDecisions,
@@ -952,89 +971,68 @@ async def test_a_pull_that_comes_while_an_earlier_ones_check_is_under_way_takes_
     monkeypatch: pytest.MonkeyPatch,
     score: float,
     outcome: str,
-    stored: set[str],
-    given_up: bool,
+    moment: str,
 ) -> None:
     await found(api)
     scoring(fake_decisions, score, 0.1)
-    later = snapshot(pulled("p2"))
-    submitted: list[asyncio.Task[httpx.Response]] = []
+    later = snapshot(pulled("later"))
+    came_to: list[dict[str, Any]] = []
 
-    async def pull_again(request: DecisionRequest) -> None:
-        if given_up:
-            assert (await first).json()["board"] == "undecided"
-        monkeypatch.undo()
-        submitted.append(asyncio.create_task(submit_snapshot(api, later)))
-        async with asyncio.timeout(10):
-            while runs(settings)[0]["pull_id"] != later["pull_id"]:
-                await asyncio.sleep(0.01)
+    async def submit_later(*_: Any) -> None:
+        if not came_to:
+            came_to.append((await submit_snapshot(api, later)).json())
 
-    fake_decisions.while_answering(pull_again)
-    if given_up:
-        monkeypatch.setattr(board_checks, "ANSWER_WITHIN", timedelta(seconds=1))
-        first = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
-        await check_queued(settings)
-    else:  # its request ended, as when the webapp restarts
-        await given_up_on(api, settings)
+    still_wanted = board_checks.still_wanted
+
+    async def starting(session: AsyncSession, run: BoardCheckRun) -> bool:
+        await submit_later()  # its worker has it locked, and still queued
+        return await still_wanted(session, run)
+
+    earlier = asyncio.create_task(submit_snapshot(api, snapshot(pulled("earlier"))))
+    await check_queued(settings)
+    if moment == "waiting its turn":
+        await submit_later()
+    elif moment == "starting":
+        monkeypatch.setattr(board_checks, "still_wanted", starting)
+    else:
+        fake_decisions.while_answering(submit_later)
     await run_queued_tasks()
 
-    (second,) = submitted
-    assert (await second).json()["board"] == outcome
-    assert set(await board_postings(api)) == stored
-    assert len(runs(settings)) == len(board_calls(fake_decisions)) == 1
-    # Sent again, it comes to the same, even once the user added the company anyway
+    assert came_to == [{"board": "undecided", **NOTHING_STORED}]
+    # Overtaken, though its own check decided on the board
+    assert (await earlier).json() == {"board": "undecided", **NOTHING_STORED}
+    decided = await entry(api)
+    assert decided["board_decision"]["outcome"] == outcome
+    assert decided["last_pull_error"] == board_checks.UNDER_WAY
     if outcome == "rejected":
-        await add_anyway(api, (await entry(api))["id"])
-    again = await submit_snapshot(api, later)
-    assert again.json() == {"board": outcome, **NOTHING_STORED}
+        await add_anyway(api, decided["id"])
+    # Sent again, the later one comes to the same
+    assert (await submit_snapshot(api, later)).json() == came_to[0]
+    assert await board_postings(api) == {}
+    await ingested(api, pulled("next"))
+    assert len(runs(settings)) == len(board_calls(fake_decisions)) == 1
 
 
-async def test_a_pull_that_comes_as_an_earlier_ones_check_starts_takes_it_over(
-    api: httpx.AsyncClient,
-    settings: Settings,
-    fake_decisions: FakeDecisions,
-    run_queued_tasks: RunTasks,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_check_whose_request_ended_before_its_turn_gives_way_once_its_time_is_up(
+    api: httpx.AsyncClient, settings: Settings, pull: Pull, fake_decisions: FakeDecisions
 ) -> None:
     await found(api)
     await given_up_on(api, settings)
-    still_wanted, take_over = board_checks.still_wanted, board_checks._take_over
-    taking_over = asyncio.Event()
-    submitted: list[asyncio.Task[httpx.Response]] = []
+    assert (await submit_snapshot(api, snapshot(pulled("p1")))).json()["board"] == "undecided"
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("UPDATE board_check_runs SET wanted_until = now()")
 
-    async def starting(session: AsyncSession, run: BoardCheckRun) -> bool:
-        if not submitted:  # its worker has it locked, and still queued
-            submitted.append(asyncio.create_task(submit_snapshot(api, snapshot(pulled("p2")))))
-            async with asyncio.timeout(10):
-                await taking_over.wait()
-        return await still_wanted(session, run)
+    assert (await pull())["board"] == "ingested"
 
-    async def seen(session: AsyncSession, run: BoardCheckRun, pull_id: str) -> Any:
-        taking_over.set()
-        return await take_over(session, run, pull_id)
-
-    monkeypatch.setattr(board_checks, "still_wanted", starting)
-    monkeypatch.setattr(board_checks, "_take_over", seen)
-
-    async def answer_once_taken_over(request: DecisionRequest) -> None:
-        async with asyncio.timeout(10):
-            while runs(settings)[0]["pull_id"] == first["pull_id"]:
-                await asyncio.sleep(0.01)
-
-    (first,) = runs(settings)
-    fake_decisions.while_answering(answer_once_taken_over)
-    await run_queued_tasks()
-
-    (second,) = submitted
-    assert (await second).json()["board"] == "ingested"
-    assert len(runs(settings)) == len(board_calls(fake_decisions)) == 1
+    assert [run["status"] for run in runs(settings)] == ["skipped", "done"]
+    assert len(board_calls(fake_decisions)) == 1
 
 
+@pytest.mark.parametrize("added_anyway", [True, False])
 @pytest.mark.parametrize(
-    "later",
-    ["accepted", "rejected", "checked by itself", "rejected by a rule", "taken in once pasted"],
+    "later", ["taken in", "taken in once pasted", "rejected by its own check", "rejected by a rule"]
 )
-async def test_a_pull_still_waiting_as_a_later_one_overtakes_it_changes_nothing(
+async def test_a_pull_that_goes_on_only_after_a_later_one_changes_nothing(
     api: httpx.AsyncClient,
     settings: Settings,
     pull: Pull,
@@ -1042,81 +1040,57 @@ async def test_a_pull_still_waiting_as_a_later_one_overtakes_it_changes_nothing(
     run_queued_tasks: RunTasks,
     monkeypatch: pytest.MonkeyPatch,
     later: str,
+    added_anyway: bool,
 ) -> None:
+    refused = later.startswith("rejected")
     await found(api)
-    scoring(fake_decisions, 0.9 if later == "rejected" else 0.1, 0.1)
     old, new = snapshot(pulled("old")), snapshot(pulled("new"))
     if later == "rejected by a rule":
         new = snapshot(pulled("new", description="Not a job: this is our testing environment."))
-    wait_for = board_checks._wait_for
-    overtaken = asyncio.Event()
-
-    async def held_up(session: AsyncSession, task_queue: Any, run: Any, pull_id: str) -> str:
-        reason = await wait_for(session, task_queue, run, pull_id)
-        if pull_id == old["pull_id"]:
-            await overtaken.wait()
-        return reason
-
-    monkeypatch.setattr(board_checks, "_wait_for", held_up)
+    go_on = held_up(monkeypatch, old["pull_id"])
     earlier = asyncio.create_task(submit_snapshot(api, old))
     await check_queued(settings)
-    submitted: list[asyncio.Task[httpx.Response]] = []
-
-    async def submit_later(request: DecisionRequest) -> None:
-        if not submitted:
-            submitted.append(asyncio.create_task(submit_snapshot(api, new)))
-            async with asyncio.timeout(10):
-                while runs(settings)[0]["pull_id"] != new["pull_id"]:
-                    await asyncio.sleep(0.01)
-
-    if later in ("accepted", "rejected"):  # by the earlier one's check, taken over
-        fake_decisions.while_answering(submit_later)
-        await run_queued_tasks()
-        came_to = (await submitted[0]).json()
+    if later == "taken in once pasted":
+        await watched(api, "https://jobs.lever.co/acme")
     else:
-        if later == "taken in once pasted":
-            await watched(api, "https://jobs.lever.co/acme")
-        came_to = await pull(*new["postings"], pull_id=new["pull_id"])
-    refused = later.startswith("rejected")
+        if refused:  # the earlier one's check fails
+            fake_decisions.respond_with(Failure("error", "The Gemini API call failed: 500"))
+        await run_queued_tasks()
+        scoring(fake_decisions, 0.9 if refused else 0.1, 0.1)
+    came_to = await pull(*new["postings"], pull_id=new["pull_id"])
     assert came_to["board"] == ("rejected" if refused else "ingested")
-    if refused:
+    if refused and added_anyway:
         await add_anyway(api, (await entry(api))["id"])
     before = await entry(api), await board_postings(api)
 
-    overtaken.set()
+    go_on.set()
 
     assert (await earlier).json() == {"board": "undecided", **NOTHING_STORED}
     assert (await entry(api), await board_postings(api)) == before
     assert set(before[1]) == (set() if refused else {"new"})
-    assert len(board_calls(fake_decisions)) <= 1
-    # Sent again, the later one comes to the same
-    assert (await submit_snapshot(api, new)).json()["board"] == came_to["board"]
-    assert set(await board_postings(api)) == set(before[1])
 
 
-async def test_a_check_put_back_on_the_queue_as_a_later_pull_takes_it_over_gives_way_to_its_own(
+async def test_a_pull_sent_twice_changes_nothing_once_a_later_one_was_taken_in(
     api: httpx.AsyncClient,
     settings: Settings,
-    pull: Pull,
     fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await found(api)
-    await given_up_on(api, settings)
-    with psycopg.connect(settings.database_url) as conn:
-        conn.execute("UPDATE board_check_runs SET status = 'running', started_at = now()")
-    take_over = board_checks._take_over
+    old = snapshot(pulled("old"))
+    go_on = held_up(monkeypatch, old["pull_id"])
+    first = asyncio.create_task(submit_snapshot(api, old))
+    await check_queued(settings)
+    await run_queued_tasks()
+    assert (await submit_snapshot(api, old)).json()["new"] == 1
+    await ingested(api, pulled("new"))
+    before = await entry(api), await board_postings(api)
 
-    async def put_back(session: AsyncSession, run: BoardCheckRun, pull_id: str) -> Any:
-        with psycopg.connect(settings.database_url) as conn:
-            conn.execute("UPDATE board_check_runs SET status = 'queued', started_at = NULL")
-        return await take_over(session, run, pull_id)
+    go_on.set()
 
-    monkeypatch.setattr(board_checks, "_take_over", put_back)
-
-    assert (await pull(pulled("p2")))["board"] == "ingested"
-
-    assert [run["status"] for run in runs(settings)] == ["skipped", "done"]
+    assert (await first).json() == {"board": "undecided", **NOTHING_STORED}
+    assert (await entry(api), await board_postings(api)) == before
     assert len(board_calls(fake_decisions)) == 1
 
 

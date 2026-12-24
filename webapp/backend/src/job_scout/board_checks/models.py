@@ -20,9 +20,7 @@ class BoardCheckRun(Base, LlmRun):
 
     watchlist_entry_id: Mapped[int] = mapped_column(ForeignKey("watchlist_entries.id"), index=True)
     status: Mapped[RunStatus] = mapped_column(String)
-    # The pull that waits for it: the one that read the board, or a later one that came while
-    # its worker was at it
-    pull_id: Mapped[str]
+    pull_id: Mapped[str]  # the pull that read the board
     # What it asks about, kept only until it ends or its pull stops waiting for it: nothing of
     # an undecided board is stored
     summary: Mapped[str | None]
@@ -31,7 +29,7 @@ class BoardCheckRun(Base, LlmRun):
     it_services_threshold: Mapped[float]
     # The Watchlist entry's
     in_first_run: Mapped[bool]
-    # When that pull stops waiting for it
+    # When the pull stops waiting for it
     wanted_until: Mapped[datetime]
 
     def let_go(self) -> None:

@@ -11,15 +11,15 @@ The questions are asked by the worker, like every call to a Provider, as an auto
 ahead of the others, with their pacing, waits, prices and record of use. Only the pull has the
 board, which is not stored, so its snapshot waits for the answer: up to `ANSWER_WITHIN`. The
 worker keeps the decision on the entry itself, so an answer is never lost with the snapshot's
-request. A company has one check under way at most: one its worker is at when a later pull comes
-is that pull's from then on, and an earlier request still waiting comes to nothing. What a run
-holds of the board goes as the run ends, or as its pull stops waiting for it, and a look every
-minute sees to those no request is left to wait for (see `register`).
+request. A company has one check under way at most: a pull that comes meanwhile leaves the board
+to it, and the earlier one, overtaken, stores nothing either. What a run holds of the board goes
+as the run ends, or as its pull stops waiting for it, and a look every minute sees to those no
+request is left to wait for (see `register`).
 
 A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
 tries again: with no Google key, while Google refuses calls for the account or the model has no
-price, when the call failed or came to no answer in time, or while it lists no postings, which
-leaves nothing to judge.
+price, when the call failed or came to no answer in time, while an earlier pull's check is under
+way, or while it lists no postings, which leaves nothing to judge.
 """
 
 import asyncio
@@ -61,6 +61,7 @@ EXPIRED_TASK = "end_expired_board_checks"
 NO_KEY = "Checking the board needs a Google key: add one in Settings"
 NO_POSTINGS = "The board lists no postings yet, so there is nothing to check"
 NO_ANSWER = "The board's check was not answered in time"
+UNDER_WAY = "An earlier pull's check of the board was still under way"
 
 # What a pulled board comes to: its postings may be taken in, its company is rejected, or it
 # is still to be decided
@@ -93,15 +94,15 @@ async def check(
     and changes nothing: the later one's board is newer, whatever that came to.
     Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
     board = replace(board, postings=job_postings.distinct(board.postings))
-    begun: Verdict | BoardCheckRun | None = None
-    while begun is None:
-        begun = await _begin(session, task_queue, task, owner_id, pull_id, board)
+    begun = await _begin(session, task_queue, task, owner_id, pull_id, board)
     if not isinstance(begun, BoardCheckRun):
         return begun
-    unanswered = await _wait_for(session, task_queue, begun, pull_id)
-    entry = await _entry(session, owner_id, pull_id, board)
-    if entry.last_board_pull_id != pull_id:
+    unanswered = await _wait_for(session, task_queue, begun)
+    if await pulls.overtaken(
+        session, owner_id=owner_id, ats=board.ats, ats_board=board.ats_board, pull_id=pull_id
+    ):
         return "undecided"
+    entry = await _entry(session, owner_id, pull_id, board)
     settled = await _settled(session, entry, pull_id, board)
     return settled or await _undecided(session, entry, pull_id, unanswered)
 
@@ -113,10 +114,9 @@ async def _begin(
     owner_id: uuid.UUID,
     pull_id: str,
     board: Board,
-) -> Verdict | BoardCheckRun | None:
+) -> Verdict | BoardCheckRun:
     """What the board comes to with no answer to wait for; else the check the pull waits for,
-    committed, with nothing held. None when an earlier pull's check changed as this one was to
-    take it over: to begin again."""
+    committed, with nothing held."""
     entry = await _entry(session, owner_id, pull_id, board)
     settled = await _settled(session, entry, pull_id, board)
     if settled in ("rejected", "undecided"):
@@ -124,6 +124,12 @@ async def _begin(
     entry.last_board_pull_id = pull_id
     if settled is not None:
         return settled
+    run = await _run_of(session, entry, pull_id)
+    if run is not None:
+        await session.commit()
+        return run
+    if await _under_way(session, entry):
+        return await _undecided(session, entry, pull_id, UNDER_WAY)
     broken = rules.broken_by(board.ats_board, board.postings)
     if broken is not None:
         made = BoardDecision.by_rule(
@@ -133,18 +139,6 @@ async def _begin(
         return await _rejected(session, entry, board)
     if not board.postings:
         return await _undecided(session, entry, pull_id, NO_POSTINGS)
-    run = await _run_of(session, entry, pull_id)
-    if run is not None:
-        await session.commit()
-        return run
-    # Those an earlier pull left behind, waiting their turn: this one's board is newer
-    await llm_runs.skip_not_started(
-        session, BoardCheckRun, BoardCheckRun.watchlist_entry_id == entry.id
-    )
-    earlier = await _under_way(session, entry)
-    if earlier is not None:
-        await session.commit()  # its worker may be waiting for the entry
-        return await _take_over(session, earlier, pull_id)
     google = provider_settings.SCREENING_PROVIDER
     if await provider_settings.api_key(session, owner_id=owner_id, provider=google) is None:
         return await _undecided(session, entry, pull_id, NO_KEY)
@@ -189,7 +183,7 @@ async def _undecided(
 async def _run_of(
     session: AsyncSession, entry: WatchlistEntry, pull_id: str
 ) -> BoardCheckRun | None:
-    """The check this pull waits for already, whose snapshot was sent again before what it
+    """The check queued for this pull already, whose snapshot was sent again before what it
     came to was recorded."""
     return await session.scalar(
         select(BoardCheckRun)
@@ -199,31 +193,18 @@ async def _run_of(
     )
 
 
-async def _under_way(session: AsyncSession, entry: WatchlistEntry) -> BoardCheckRun | None:
-    """The entry's check a worker is at, or is just starting."""
-    return await session.scalar(
-        select(BoardCheckRun)
-        .where(
-            BoardCheckRun.watchlist_entry_id == entry.id,
-            BoardCheckRun.status.in_(llm_runs.UNDER_WAY),
-        )
-        .execution_options(populate_existing=True)
+async def _under_way(session: AsyncSession, entry: WatchlistEntry) -> bool:
+    """Whether an earlier pull's check of the entry's board is under way: what it answers
+    decides on the board, and a second would be paid for, and could answer otherwise. One no
+    pull waits for any longer, whose turn never came, is ended."""
+    of_entry = BoardCheckRun.watchlist_entry_id == entry.id
+    await llm_runs.skip_not_started(
+        session, BoardCheckRun, of_entry & (BoardCheckRun.wanted_until < _now())
     )
-
-
-async def _take_over(
-    session: AsyncSession, run: BoardCheckRun, pull_id: str
-) -> BoardCheckRun | None:
-    """Have an earlier pull's check, whose call may still decide on the board, be this pull's,
-    committed: a second would be paid for, and could answer otherwise. None when, once locked,
-    its worker is no longer at it."""
-    await session.refresh(run, with_for_update=True)
-    taken = run.status == "running"
-    if taken:
-        run.pull_id = pull_id
-        run.wanted_until = _now() + ANSWER_WITHIN
-    await session.commit()
-    return run if taken else None
+    under_way = select(BoardCheckRun.id).where(
+        of_entry, BoardCheckRun.status.in_(llm_runs.UNDER_WAY)
+    )
+    return await session.scalar(under_way.limit(1)) is not None
 
 
 async def _queue(
@@ -260,14 +241,14 @@ async def _queue(
 
 
 async def _wait_for(
-    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun, pull_id: str
+    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
 ) -> str:
-    """Wait until the run ends, can bring no answer in time, or is a later pull's. Returns why
-    it came to no decision, if it did not."""
+    """Wait until the run ends, or can bring no answer in time. Returns why it came to no
+    decision, if it did not."""
     asked = False
     while True:
         await session.refresh(run)
-        if not llm_runs.under_way(run) or run.pull_id != pull_id:
+        if not llm_runs.under_way(run):
             return run.failure_reason or NO_ANSWER
         wait = await _wait_of(session, run)
         if _now() >= run.wanted_until or (wait is not None and not waits.due_by(wait, _now())):

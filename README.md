@@ -132,7 +132,7 @@ A company Discovery found is checked on its first pull, before anything of its b
 
 Each board is decided once. The Watchlist entry keeps the decision with what it was made on: the rule, or the model, both scores and both thresholds. Later changes to Settings or the Screening Rules never check it again. A rejected company moves to **Rejected by discovery** on the Watchlist page, with the reason; it is no longer pulled, and Discovery never adds or checks it again. **Add anyway**, or pasting its URL, watches it: its next pull is stored with no check.
 
-A board that cannot be checked yet stays on the Watchlist undecided, with nothing of it stored, and its next pull tries again. The Watchlist page says why: there is no Google key, Google refuses calls for the account, the model has no price, the check failed or was not answered within two minutes, or the board lists no postings. An answer that comes later still decides on the board, for its next pull. Pasting its URL meanwhile watches it with no check.
+A board that cannot be checked yet stays on the Watchlist undecided, with nothing of it stored, and its next pull tries again. The Watchlist page says why: there is no Google key, Google refuses calls for the account, the model has no price, the check failed or was not answered within two minutes, an earlier pull's check was still under way, or the board lists no postings. An answer that comes later still decides on the board, for its next pull. Pasting its URL meanwhile watches it with no check.
 
 Each check is recorded in what LLM calls used and cost as the step `Board check`, as automatic work, and as part of the ATS's First Run when the company was found in one.
 

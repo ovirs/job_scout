@@ -58,6 +58,15 @@ async def entry_of_snapshot(
     return entry
 
 
+async def overtaken(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
+) -> bool:
+    """Whether another pull's board came in after this one's, which then changes nothing, even
+    if the company is no longer watched. The entry stays locked, as by `active_entry`."""
+    entry = await _entry(session, owner_id, ats, ats_board)
+    return entry is not None and entry.last_board_pull_id != pull_id
+
+
 async def _entry(
     session: AsyncSession, owner_id: uuid.UUID, ats: str, ats_board: str
 ) -> WatchlistEntry | None:
