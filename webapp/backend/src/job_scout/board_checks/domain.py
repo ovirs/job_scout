@@ -299,7 +299,10 @@ def _why(wait: Wait) -> str:
         case "no_price":
             return f"{wait.model} has no price yet: add one in Settings"
         case "monthly_cap":
-            return "Google reached its Monthly Cap"
+            return (
+                "Google reached its Monthly Cap: raise it in Settings, or boards are checked"
+                " again next month"
+            )
         case "first_run_budget":
             return "First Runs used up the First Run Budget"
 

@@ -15,8 +15,11 @@ place, for the work to come.
 A model with no price places a wait on that model alone: its Provider's other models still
 run. `llm_runs` places it as a run on the model would start, and lifts it once the model has a
 price.
-The other reasons, a Monthly Cap and the First Run Budget, are placed and lifted by what
-keeps those limits.
+A Provider's Monthly Cap reached (see `settings.caps`) places a wait on the Provider, which
+covers all its automatic calls but a First Run's. `llm_runs` places it as a run it covers would
+start, and lifts it once the cap is reached no longer: the next month began, or the cap was
+raised or turned off.
+The First Run Budget is placed and lifted by what keeps that limit.
 """
 
 import logging
@@ -158,6 +161,25 @@ async def for_a_price(session: AsyncSession, owner_id: uuid.UUID | None = None) 
     if owner_id is not None:
         query = query.where(Wait.owner_id == owner_id)
     return list(await session.scalars(query))
+
+
+async def at_cap(
+    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, now: datetime
+) -> None:
+    """Place the wait for the Provider's Monthly Cap, reached, or keep the one in place;
+    uncommitted."""
+    await session.execute(
+        insert(Wait)
+        .values(owner_id=owner_id, reason="monthly_cap", provider=provider, since=now)
+        .on_conflict_do_nothing()
+    )
+
+
+async def for_a_cap(session: AsyncSession) -> list[Wait]:
+    """Every owner's waits for a Monthly Cap, the oldest first, unlocked."""
+    return list(
+        await session.scalars(select(Wait).where(Wait.reason == "monthly_cap").order_by(Wait.id))
+    )
 
 
 def lifted_by(wait: Wait, called_at: datetime) -> bool:

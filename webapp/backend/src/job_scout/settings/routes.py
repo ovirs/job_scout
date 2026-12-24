@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from job_scout.llm.interface import PROVIDERS, Provider
 from job_scout.model_prices.domain import NoShippedPrice
 from job_scout.routing import Lister, Owner, Session, TaskQueue
+from job_scout.settings import caps, prices
 from job_scout.settings import domain as settings
-from job_scout.settings import prices
 from job_scout.settings.schemas import (
     DefaultRead,
     DefaultsSave,
@@ -15,6 +15,7 @@ from job_scout.settings.schemas import (
     ModelPricesRead,
     ModelsRead,
     OfferedModelRead,
+    ProviderCapSave,
     ProviderKeySave,
     ProviderRead,
     SetupRead,
@@ -36,12 +37,28 @@ async def get_setup(session: Session, owner: Owner) -> SetupRead:
 
 @router.get("/settings/providers")
 async def list_providers(session: Session, lister: Lister, owner: Owner) -> list[ProviderRead]:
-    """Every Provider, whether it can be set up yet, and the owner's key for it, masked."""
+    """Every Provider, whether it can be set up yet, the owner's key for it, masked, its Monthly
+    Cap in dollars (25 unless the owner set another or turned it off), and what this month's
+    calls that count toward it cost: all but a First Run's."""
+    return await _providers(session, lister, owner)
+
+
+async def _providers(session: Session, lister: Lister, owner: Owner) -> list[ProviderRead]:
     keys = await settings.keys(session, owner_id=owner)
+    use = await caps.use(session, owner_id=owner)
     return [
-        ProviderRead.of(provider, keys.get(provider), available=provider in lister.available)
+        ProviderRead.of(
+            provider, keys.get(provider), use[provider], available=provider in lister.available
+        )
         for provider in PROVIDERS
     ]
+
+
+async def _provider(
+    session: Session, lister: Lister, owner: Owner, provider: Provider
+) -> ProviderRead:
+    found = await _providers(session, lister, owner)
+    return next(each for each in found if each.provider == provider)
 
 
 @router.put("/settings/providers/{provider}/key")
@@ -60,10 +77,29 @@ async def save_provider_key(
     Provider offers it: Evaluation, Claude Sonnet 5.5 at medium effort. While the Provider
     refuses calls because of the account, one call is tried at once with the new key."""
     with _refusals():
-        key = await settings.save_key(
+        await settings.save_key(
             session, lister, task_queue, owner_id=owner, provider=provider, api_key=body.api_key
         )
-    return ProviderRead.of(provider, key, available=True)
+    return await _provider(session, lister, owner, provider)
+
+
+@router.put("/settings/providers/{provider}/monthly-cap")
+async def save_provider_monthly_cap(
+    provider: Provider,
+    body: ProviderCapSave,
+    session: Session,
+    lister: Lister,
+    task_queue: TaskQueue,
+    owner: Owner,
+) -> ProviderRead:
+    """Set the most the Provider may cost in a calendar month (UTC), in dollars, or null to turn
+    the cap off. Every call counts toward it at the cost saved with it, except a First Run's.
+    Once it is reached, automatic work on the Provider waits for the next month, or a higher
+    cap, which resumes it at once; work the user starts goes ahead, and counts."""
+    await caps.save(
+        session, task_queue, owner_id=owner, provider=provider, monthly_cap=body.monthly_cap
+    )
+    return await _provider(session, lister, owner, provider)
 
 
 @router.delete("/settings/providers/{provider}/key", status_code=204)

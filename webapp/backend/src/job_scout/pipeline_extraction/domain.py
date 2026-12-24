@@ -221,20 +221,41 @@ async def evaluate_anyway(
 ) -> tuple[PipelineExtraction | None, Evaluation | None]:
     """Mark the Pipeline posting to be evaluated whatever its Screening, from now on, and
     queue its extraction and its Evaluation of its current text in the session, as work the
-    user started, which goes ahead of every automatic run; returns them for the caller to
-    give their model choice, commit and enqueue. Both are queued at once, rather than one
-    after the other, since the Evaluation never reads the facts (ADR 0003). Each only while
-    none is done on the current text and none is under way, so asking again queues nothing
-    more, but one that failed is tried again; one automatic and still waiting, or stuck, is
-    replaced, and an automatic one for an earlier text, which no longer counts, is left to
-    be skipped or to end. Its later text, once changed, is extracted and evaluated as
-    automatic work, as a posting that screened in. Raises `NotScreened` for a Manual Entry."""
+    user started (see `_started_by_the_user`). Its later text, once changed, is extracted and
+    evaluated as automatic work, as a posting that screened in. Raises `NotScreened` for a
+    Manual Entry."""
     if posting.ats is None:
         raise NotScreened
     await job_postings.lock(session, posting)
     posting.evaluate_anyway = True
+    return await _started_by_the_user(session, posting)
+
+
+async def evaluate_now(
+    session: AsyncSession, posting: JobPosting
+) -> tuple[PipelineExtraction | None, Evaluation | None]:
+    """Evaluate the posting without waiting for what its automatic work waits for: queue what
+    is left to do on its current text, its extraction and its Evaluation, in the session, as
+    work the user started (see `_started_by_the_user`). Its Screening stays as it is: one still
+    to come decides, as for any posting, on which list it shows and whether a later text goes on
+    by itself, unlike with `evaluate_anyway`. A Manual Entry has no extraction of its own."""
+    await job_postings.lock(session, posting)
+    return await _started_by_the_user(session, posting)
+
+
+async def _started_by_the_user(
+    session: AsyncSession, posting: JobPosting
+) -> tuple[PipelineExtraction | None, Evaluation | None]:
+    """Queue the extraction and the Evaluation of the locked posting's current text in the
+    session, as work the user started, which goes ahead of every automatic run and which no
+    wait holds; returns them for the caller to give their model choice, commit and enqueue.
+    Both are queued at once, rather than one after the other, since the Evaluation never reads
+    the facts (ADR 0003). Each only while none is done on the current text and none is under
+    way, so asking again queues nothing more, but one that failed is tried again; one automatic
+    and still waiting, or stuck, is replaced, and an automatic one for an earlier text, which no
+    longer counts, is left to be skipped or to end."""
     extraction = None
-    if await _clear_for_the_user(session, posting, PipelineExtraction):
+    if posting.ats is not None and await _clear_for_the_user(session, posting, PipelineExtraction):
         extraction = PipelineExtraction(
             owner_id=posting.owner_id,
             job_posting_id=posting.id,
@@ -252,6 +273,22 @@ async def evaluate_anyway(
         evaluation.content_version = posting.content_version
         session.add(evaluation)
     return extraction, evaluation
+
+
+async def waiting(
+    session: AsyncSession, *, owner_id: uuid.UUID, job_posting_ids: list[int]
+) -> set[int]:
+    """Which of the postings have the extraction of their current text held by a wait."""
+    found = await session.scalars(
+        select(JobPosting.id).where(
+            JobPosting.owner_id == owner_id,
+            JobPosting.id.in_(job_posting_ids),
+            exists().where(
+                _for_its_text(PipelineExtraction), PipelineExtraction.status == "waiting"
+            ),
+        )
+    )
+    return set(found)
 
 
 async def _clear_for_the_user[R: (PipelineExtraction, Evaluation)](

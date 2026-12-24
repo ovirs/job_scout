@@ -22,15 +22,26 @@ import { WAITING_REFRESH_MS } from './WaitBanner'
 
 export function JobPostingPage({ id }: { id: number }) {
   const path = { job_posting_id: id }
-  const posting = useQuery(getJobPostingOptions({ path }))
+  const posting = useQuery({
+    ...getJobPostingOptions({ path }),
+    // Poll while its Evaluation is under way, which its extraction may be with, and more slowly
+    // while a step of its work waits
+    refetchInterval: (query) => {
+      const found = query.state.data
+      if (found?.waits_for) return WAITING_REFRESH_MS
+      const status = found?.evaluation_status
+      return status === 'queued' || status === 'running' ? 1000 : false
+    },
+  })
+  const waits = Boolean(posting.data?.waits_for)
   const runs = useQuery({
     ...listEvaluationsOptions({ path }),
     // Poll while the latest Evaluation is under way, and not stuck; more slowly while it waits
     refetchInterval: (query) => {
       const latest = latestOf(query.state.data ?? [])
-      if (latest?.status === 'waiting') return WAITING_REFRESH_MS
       const underWay = latest?.status === 'queued' || latest?.status === 'running'
-      return underWay && !latest.stuck ? 1000 : false
+      if (underWay && !latest.stuck) return 1000
+      return waits || latest?.status === 'waiting' ? WAITING_REFRESH_MS : false
     },
   })
 
@@ -105,6 +116,7 @@ function JobPostingView({
           runs={runs}
           current={current}
           triaged={posting.triage !== null}
+          waitsFor={posting.waits_for}
           showQuote={showQuote}
         />
       ) : (

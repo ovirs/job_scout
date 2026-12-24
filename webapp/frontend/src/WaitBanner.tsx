@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { listWaitsOptions, tryWaitAgainMutation } from './api/@tanstack/react-query.gen'
 import type { WaitRead } from './api/types.gen'
+import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
 import { refusal } from './refusal'
 
@@ -92,7 +93,11 @@ function resumes(wait: WaitRead, name: string): string {
       return `Work resumes once a call goes through: ${fix}.${next}`
     }
     case 'monthly_cap':
-      return 'Work resumes next month, or once you raise the cap in Settings.'
+      return (
+        `Work resumes on ${wait.resumes_on ? day(wait.resumes_on) : 'the first of next month'} ` +
+        '(UTC), or once you raise or turn off the cap in Settings. First Runs go on: they do ' +
+        'not count toward it.'
+      )
     case 'first_run_budget':
       return 'Work resumes once you raise the First Run Budget in Settings.'
     case 'no_price':

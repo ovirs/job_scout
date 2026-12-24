@@ -38,6 +38,10 @@ the result. This module owns the rest:
 - prices (see `model_prices`): an automatic run on a model with no price waits for it, since
   what its call would cost is unknown, while other models of the same Provider go on; the wait
   ends once the model has a price. A user-started run is called all the same;
+- Monthly Caps (see `settings.caps`): each attempt of an automatic run first asks whether its
+  Provider's cap is reached, and if so waits, unless it belongs to a First Run, whose calls do
+  not count toward it; the wait ends once the cap is reached no longer, the next month having
+  begun, say. A user-started run is called all the same, and counts;
 - refusals: the task may refuse a run before the call (an input is missing) or after it
   (its target no longer takes the result), failing it without a retry;
 - the Provider: every attempt calls the run's model choice with the run owner's key for
@@ -94,6 +98,7 @@ from job_scout.llm_usage.domain import CallContext
 from job_scout.llm_usage.models import CallStep
 from job_scout.model_prices import domain as model_prices
 from job_scout.model_prices.domain import Prices
+from job_scout.settings import caps
 from job_scout.settings import domain as provider_settings
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
@@ -206,14 +211,15 @@ type TaskBody = Callable[[procrastinate.JobContext, int, str, int], Awaitable[No
 # for
 type LookBody = Callable[[procrastinate.JobContext, int], Awaitable[None]]
 
-# How often the worker looks for waits whose try is due, and for models that got a price
+# How often the worker looks for waits whose try is due, for models that got a price, and for
+# Monthly Caps no longer reached
 EVERY_MINUTE = "* * * * *"
 
 
 def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[AnyTask]) -> None:
-    """Register each task on the queue, retried up to `ATTEMPTS` runs in all, and the task
-    that tries a call for each wait due and the one that resumes what waited for a price, every
-    minute. Every run table is one of these tasks'."""
+    """Register each task on the queue, retried up to `ATTEMPTS` runs in all, and, every minute,
+    the task that tries a call for each wait due, and those that resume what waited for a price
+    and what a Monthly Cap held. Every run table is one of these tasks'."""
     retry = procrastinate.RetryStrategy(
         max_attempts=ATTEMPTS - 1,  # retries after the first run
         wait=settings.llm_retry_wait_seconds,
@@ -226,6 +232,7 @@ def register(task_queue: procrastinate.App, settings: Settings, tasks: Iterable[
     for name, look in (
         (waits.TRY_TASK, try_due_waits),
         (queue.PRICED_WORK_TASK, resume_priced_work),
+        (queue.CAPPED_WORK_TASK, resume_capped_work),
     ):
         looks = task_queue.task(name=name, pass_context=True, queueing_lock=name)(
             _look_body(look, every)
@@ -422,7 +429,9 @@ async def execute[R: LlmRun, I, T](
     task_queue = _task_queue(context)
     try:
         attempt = await _start(sessions, task, run_id, queued_at)
-        if attempt is not None:
+        if isinstance(attempt, _Unmade):
+            await _give_back_try(sessions, attempt.wait_id)
+        elif attempt is not None:
             await _finish(
                 sessions, connect, task_queue, task, run_id, queued_at, attempt, attempts, every
             )
@@ -461,14 +470,23 @@ class _Attempt[I]:
     tried_for: int | None
 
 
+@dataclass(frozen=True)
+class _Unmade:
+    """The call tried for this wait was never made: another wait holds its run."""
+
+    wait_id: int
+
+
 async def _start[R: LlmRun, I, T](
     sessions: async_sessionmaker[AsyncSession],
     task: LlmRunTask[R, I, T],
     run_id: int,
     queued_at: datetime,
-) -> _Attempt[I] | None:
+) -> _Attempt[I] | _Unmade | None:
     """Mark the run running and gather what it needs; None when it ends without a call, is
-    held by a wait, or is not this task's to run."""
+    held by a wait, or is not this task's to run; `_Unmade` when it is held though it was the
+    call tried for another wait."""
+    await _wait_at_the_cap(sessions, task, run_id)
     async with sessions.begin() as session:
         unlocked = await session.get_one(task.run_type, run_id)
         # Before the waits, and those before the run
@@ -484,18 +502,12 @@ async def _start[R: LlmRun, I, T](
         if closed or not await task.still_wanted(session, run):
             _skip(run)
             return None
-        # Only automatic work counts toward a First Run
-        board = run.board
-        found_in_first_run = (
-            board.in_first_run
-            if board is not None
-            else posting is not None and posting.in_first_run
-        )
-        first_run = run.automatic and found_in_first_run
+        first_run = _in_first_run(run, posting)
         wait = _held_by(owner_waits, run, first_run)
         if wait is not None:
+            tried_for = run.wait_id
             _hold(run, wait)
-            return None
+            return None if tried_for is None else _Unmade(tried_for)
         run.started_at = _now()
         gathered = await task.gather(session, run)
         if isinstance(gathered, Refusal):
@@ -509,6 +521,7 @@ async def _start[R: LlmRun, I, T](
             return None
         # From here on a try counts as made: with no key, no other run could make it either
         run.status = "running"
+        board = run.board
         api_key = await _api_key(session, run.owner_id, choice.provider)
         if isinstance(api_key, Refusal):
             _refuse(run, api_key)
@@ -522,6 +535,34 @@ async def _start[R: LlmRun, I, T](
             watchlist_entry_id=None if board is None else board.watchlist_entry_id,
         )
         return _Attempt(gathered, choice, api_key, call, tried_for=run.wait_id)
+
+
+def _in_first_run(run: LlmRun, posting: JobPosting | None) -> bool:
+    """Whether the run, about the posting if any, belongs to a First Run: only automatic work
+    does, on a posting or a board it brought in."""
+    if not run.automatic:
+        return False
+    if run.board is not None:
+        return run.board.in_first_run
+    return posting is not None and posting.in_first_run
+
+
+async def _wait_at_the_cap[R: LlmRun](
+    sessions: async_sessionmaker[AsyncSession], task: LlmRunTask[R, Any, Any], run_id: int
+) -> None:
+    """Place the wait for the Monthly Cap of the run's Provider, unless one is in place, if the
+    cap is reached and the run's call would count toward it. In a transaction of its own,
+    before the one that starts the run, which then finds the wait: a cap raised in between has
+    lifted it, or the next look does."""
+    async with sessions.begin() as session:
+        run = await session.get_one(task.run_type, run_id)
+        choice = run.requested
+        if not run.automatic or choice is None:
+            return
+        if not await caps.reached(session, owner_id=run.owner_id, provider=choice.provider):
+            return
+        if not _in_first_run(run, await task.posting(session, run)):
+            await waits.at_cap(session, owner_id=run.owner_id, provider=choice.provider, now=_now())
 
 
 def _lacks_a_price(prices: Prices, run: LlmRun) -> bool:
@@ -545,8 +586,8 @@ async def _wait_for_a_price(session: AsyncSession, run: LlmRun) -> None:
 
 def _held_by(owner_waits: list[Wait], run: LlmRun, first_run: bool) -> Wait | None:
     """The wait that holds the run, if it is automatic and one covers its call; never the
-    wait it is the call tried for. The one for its model's price before any other, which would
-    otherwise try the run for its Provider in vain."""
+    wait it is the call tried for. One on an account refusal only when no other does, since it
+    would otherwise try the run in vain."""
     choice = run.requested
     if not run.automatic or choice is None:
         return None
@@ -556,7 +597,7 @@ def _held_by(owner_waits: list[Wait], run: LlmRun, first_run: bool) -> Wait | No
         if wait.id != run.wait_id
         and waits.covers(wait, provider=choice.provider, model=choice.model, first_run=first_run)
     ]
-    return min(covering, key=lambda wait: wait.reason != "no_price", default=None)
+    return min(covering, key=lambda wait: wait.reason == "account", default=None)
 
 
 async def _finish[R: LlmRun, I, T](
@@ -748,10 +789,12 @@ async def _locked_if_under_way[R: LlmRun](
 
 @dataclass(frozen=True)
 class _Held:
-    """A run a wait holds, and when its posting was published, which its turn goes by."""
+    """A run a wait holds, when its posting was published, which its turn goes by, and whether
+    it belongs to a First Run."""
 
     run: LlmRun
     published_at: datetime | None
+    first_run: bool
 
 
 async def try_due_waits(context: procrastinate.JobContext, every: Sequence[AnyTask]) -> None:
@@ -796,6 +839,15 @@ async def _give_back(sessions: async_sessionmaker[AsyncSession], run_type: type[
                 await waits.ask_for_a_try(session, wait)
 
 
+async def _give_back_try(sessions: async_sessionmaker[AsyncSession], wait_id: int) -> None:
+    """Make the wait's try due again, its run held by another wait before the call was made,
+    unless the Provider refused another call since: the next look picks another run."""
+    async with sessions.begin() as session:
+        wait = await session.get(Wait, wait_id, with_for_update=True)
+        if wait is not None and not waits.refused_since_its_try(wait):
+            await waits.ask_for_a_try(session, wait)
+
+
 async def _try(
     sessions: async_sessionmaker[AsyncSession],
     task_queue: procrastinate.App,
@@ -806,9 +858,10 @@ async def _try(
     tried, ahead of every other automatic run, and try again `TRY_EVERY` later. The run is
     the first in order (see `_in_order`) of those it holds and of the automatic work it covers
     still waiting its turn on the queue, which it would hold as it starts; one of those is
-    taken off its task, which then finds it queued again since, and does nothing. One whose
-    model has no price is passed over, and one of those the wait holds, from before models
-    needed a price, queued again in its place, to wait for that instead as it starts. While
+    taken off its task, which then finds it queued again since, and does nothing. One that may
+    not call its model whatever the Provider answers, since that has no price or the Monthly Cap
+    is reached, is passed over, and one of those the wait holds queued again in its place, to
+    wait for that instead as it starts. While
     the call tried last is under way, and not stuck, the try stays due, for once that call is
     refused. Whatever became of it otherwise, it is the wait's try no longer: a wait has one at
     most, so that `_give_back` never takes an earlier one for the one under way.
@@ -828,9 +881,11 @@ async def _try(
             return
         await _free_tried(session, every, wait)
         prices = await model_prices.read(session, owner_id=wait.owner_id)
+        assert wait.provider is not None  # an account refusal's
+        capped = await caps.reached(session, owner_id=wait.owner_id, provider=wait.provider)
         covered = []
         for each in await _held_in_order(session, every, wait, queued_too=True):
-            if not _lacks_a_price(prices, each.run):
+            if not _lacks_a_price(prices, each.run) and not (capped and not each.first_run):
                 covered.append(each.run)
             elif each.run.status == "waiting":
                 _queue_again(each.run)
@@ -920,6 +975,36 @@ async def _lift_if_priced(
         if wait is None or wait.provider is None or wait.model is None:
             return
         if prices.priced(wait.provider, wait.model):
+            await _resume(session, task_queue, every, wait)
+
+
+async def resume_capped_work(context: procrastinate.JobContext, every: Sequence[AnyTask]) -> None:
+    """Lift each wait for a Monthly Cap that is reached no longer, and resume the runs it held:
+    the next month began, or the owner raised the cap or turned it off. What cannot be done now
+    is left for the next look."""
+    sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
+    task_queue = _task_queue(context)
+    async with sessions() as session:
+        waiting = [(wait.id, wait.owner_id) for wait in await waits.for_a_cap(session)]
+    for wait_id, owner_id in waiting:
+        try:
+            await _lift_if_under_cap(sessions, task_queue, every, wait_id, owner_id)
+        except Exception:
+            logger.exception("Could not lift wait %s for a cap; the next look tries", wait_id)
+
+
+async def _lift_if_under_cap(
+    sessions: async_sessionmaker[AsyncSession],
+    task_queue: procrastinate.App,
+    every: Sequence[AnyTask],
+    wait_id: int,
+    owner_id: uuid.UUID,
+) -> None:
+    async with sessions() as session:
+        wait = await waits.owned(session, owner_id=owner_id, wait_id=wait_id)
+        if wait is None or wait.provider is None:
+            return
+        if not await caps.reached(session, owner_id=owner_id, provider=wait.provider):
             await _resume(session, task_queue, every, wait)
 
 
@@ -1014,7 +1099,11 @@ async def _held_in_order(
                 _skip(run)
                 continue
             found.append(
-                _Held(run, None if posting is None else job_postings.published_at(posting))
+                _Held(
+                    run,
+                    None if posting is None else job_postings.published_at(posting),
+                    _in_first_run(run, posting),
+                )
             )
     return _in_order(found)
 

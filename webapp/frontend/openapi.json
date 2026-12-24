@@ -960,6 +960,63 @@
         }
       }
     },
+    "/api/job-postings/{job_posting_id}/evaluate-now": {
+      "post": {
+        "summary": "Evaluate Now",
+        "description": "Evaluate a posting whose automatic work waits, for a Monthly Cap say, without waiting:\nwhat is left of its extraction and Evaluation of its current text is queued at once, as work\nthe user started, which no wait holds; the Evaluation on the given model choice, else its\nstep's default. Its Screening is left to come, and decides as ever on which list it shows.\nAsked again, nothing more is queued while they are under way or once they are done, but one\nthat failed is tried again.",
+        "operationId": "evaluate_now",
+        "parameters": [
+          {
+            "name": "job_posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Posting Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LlmRunStart"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPostingRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/applications/{application_id}/cover-letter": {
       "get": {
         "summary": "Get Cover Letter",
@@ -2162,7 +2219,7 @@
     "/api/settings/providers": {
       "get": {
         "summary": "List Providers",
-        "description": "Every Provider, whether it can be set up yet, and the owner's key for it, masked.",
+        "description": "Every Provider, whether it can be set up yet, the owner's key for it, masked, its Monthly\nCap in dollars (25 unless the owner set another or turned it off), and what this month's\ncalls that count toward it cost: all but a First Run's.",
         "operationId": "list_providers",
         "responses": {
           "200": {
@@ -2259,6 +2316,61 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{provider}/monthly-cap": {
+      "put": {
+        "summary": "Save Provider Monthly Cap",
+        "description": "Set the most the Provider may cost in a calendar month (UTC), in dollars, or null to turn\nthe cap off. Every call counts toward it at the cost saved with it, except a First Run's.\nOnce it is reached, automatic work on the Provider waits for the next month, or a higher\ncap, which resumes it at once; work the user starts goes ahead, and counts.",
+        "operationId": "save_provider_monthly_cap",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "google"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCapSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -7016,6 +7128,22 @@
             "type": "boolean",
             "title": "Evaluate Anyway"
           },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "screening",
+                  "extraction",
+                  "evaluation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For"
+          },
           "evaluation_status": {
             "anyOf": [
               {
@@ -7099,6 +7227,7 @@
           "screening_failed",
           "focus_check_due",
           "evaluate_anyway",
+          "waits_for",
           "evaluation_status",
           "evaluation_failure",
           "evaluation",
@@ -7893,6 +8022,39 @@
           "google"
         ]
       },
+      "ProviderCapSave": {
+        "properties": {
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "maximum": 1000000.0,
+                    "minimum": 0.01
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "examples": [
+                  25
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monthly_cap"
+        ],
+        "title": "ProviderCapSave",
+        "description": "The most a Provider may cost in a calendar month (UTC), in dollars and whole cents; null\nturns the cap off."
+      },
       "ProviderCostRead": {
         "properties": {
           "calls": {
@@ -7916,6 +8078,20 @@
           },
           "provider": {
             "$ref": "#/components/schemas/Provider"
+          },
+          "toward_cap": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
           }
         },
         "type": "object",
@@ -7923,9 +8099,12 @@
           "calls",
           "cost",
           "unknown_cost_calls",
-          "provider"
+          "provider",
+          "toward_cap",
+          "monthly_cap"
         ],
-        "title": "ProviderCostRead"
+        "title": "ProviderCostRead",
+        "description": "What a Provider's calls cost in the month."
       },
       "ProviderKeyRead": {
         "properties": {
@@ -8037,6 +8216,32 @@
                 "type": "null"
               }
             ]
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          },
+          "toward_cap": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "cap_resumes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Resumes On"
           }
         },
         "type": "object",
@@ -8044,10 +8249,13 @@
           "provider",
           "name",
           "available",
-          "key"
+          "key",
+          "monthly_cap",
+          "toward_cap",
+          "cap_resumes_on"
         ],
         "title": "ProviderRead",
-        "description": "A Provider: whether it can be set up yet (it has an adapter), and the owner's key."
+        "description": "A Provider: whether it can be set up yet (it has an adapter), the owner's key, and what\nit used of its Monthly Cap this month."
       },
       "PullOutcome": {
         "properties": {
@@ -9573,6 +9781,18 @@
             ],
             "title": "Next Try At"
           },
+          "resumes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumes On"
+          },
           "waiting_postings": {
             "type": "integer",
             "title": "Waiting Postings"
@@ -9587,10 +9807,11 @@
           "detail",
           "since",
           "next_try_at",
+          "resumes_on",
           "waiting_postings"
         ],
         "title": "WaitRead",
-        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `model` is the\nmodel with no price, null for the other reasons; `detail` is what the Provider said, for an\naccount refusal; `next_try_at` is when one call is tried again, for an account refusal\nonly."
+        "description": "One reason automatic work waits, and how many postings it holds.\n\n`provider` is null for the First Run Budget, which covers every Provider; `model` is the\nmodel with no price, null for the other reasons; `detail` is what the Provider said, for an\naccount refusal; `next_try_at` is when one call is tried again, for an account refusal\nonly; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds\nresumes unless the cap is raised before, null for the other reasons."
       },
       "WatchlistAdd": {
         "properties": {

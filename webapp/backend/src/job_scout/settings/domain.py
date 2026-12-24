@@ -162,7 +162,7 @@ async def save_key(
     owner_id: uuid.UUID,
     provider: Provider,
     api_key: str,
-) -> ProviderKey:
+) -> None:
     """Save the owner's key for the Provider, replacing any earlier one, committed, once
     the Provider lists its models with it. A step with no default yet takes its
     recommended choice when that is now offered. While the Provider refuses calls because
@@ -190,7 +190,6 @@ async def save_key(
         await waits.try_soon(task_queue)
     if provider == SCREENING_PROVIDER:
         await queue.screen_soon(task_queue)
-    return key
 
 
 async def _seed_recommended(

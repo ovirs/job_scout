@@ -1,10 +1,10 @@
 """What the app cost in a calendar month (UTC), for the Costs page: this month or a past one.
 
 LLM calls are summed at the cost saved with each, unknown costs counted apart (see
-`llm_usage`), and a Search Provider's requests as its Monthly Cap counts them (see
-`discovery.caps`). A First Run may go on from one month into the next, so what it cost is also
-given in all. Everything is read from one snapshot of the database, so that the figures agree
-though a call is recorded, or gets its cost, meanwhile.
+`llm_usage`), and a Provider's again as its Monthly Cap counts them (see `settings.caps`), as a
+Search Provider's requests are (see `discovery.caps`). A First Run may go on from one month into
+the next, so what it cost is also given in all. Everything is read from one snapshot of the
+database, so that the figures agree though a call is recorded, or gets its cost, meanwhile.
 """
 
 import uuid
@@ -23,6 +23,8 @@ from job_scout.llm_usage import domain as llm_usage
 from job_scout.llm_usage.domain import SPENT, Spent
 from job_scout.llm_usage.models import CallStep, LlmCall
 from job_scout.months import month_of, next_month, start
+from job_scout.settings import caps as provider_caps
+from job_scout.settings.caps import CapUse
 from job_scout.watchlist.models import WatchlistEntry
 
 
@@ -57,6 +59,7 @@ class Costs:
     months: list[date]  # those there are to choose from, the newest first
     total: Spent
     providers: dict[Provider, Spent]
+    cap_uses: dict[Provider, CapUse]  # every Provider's, against the caps as they are set today
     steps: list[StepCost]
     evaluation_days: dict[date, Spent]
     first_runs: list[FirstRunCost]
@@ -89,6 +92,7 @@ async def costs(session: AsyncSession, *, owner_id: uuid.UUID, month: date | Non
         months=await _months(session, owner_id=owner_id, until=this_month),
         total=total,
         providers=dict(sorted(providers.items())),
+        cap_uses=await provider_caps.use(session, owner_id=owner_id, month=month),
         steps=[
             StepCost(step, automatic=by[True], user_started=by[False])
             for step, by in sorted(steps.items())

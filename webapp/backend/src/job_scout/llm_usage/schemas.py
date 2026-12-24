@@ -3,8 +3,22 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from job_scout.llm.interface import Provider
-from job_scout.llm_usage.domain import TokensUsed
+from job_scout.llm_usage.domain import Spent, TokensUsed
 from job_scout.llm_usage.models import CallStep
+
+
+class SpentRead(BaseModel):
+    """What a number of calls cost. `cost`, in dollars, is that of the calls whose cost is
+    known, null when there were calls and none is: an unknown cost, of a call of a model with
+    no price, is not 0."""
+
+    calls: int
+    cost: float | None
+    unknown_cost_calls: int
+
+    @classmethod
+    def of(cls, spent: Spent) -> "SpentRead":
+        return cls.model_validate(spent, from_attributes=True)
 
 
 class TokensUsedRead(BaseModel):

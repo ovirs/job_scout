@@ -5,8 +5,10 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from job_scout.llm.interface import ListedModel, ModelChoice, Provider, Step
+from job_scout.llm_usage.schemas import SpentRead
 from job_scout.model_prices.shipped import CHECKED_ON, SOURCES, Price
 from job_scout.settings import domain as settings
+from job_scout.settings.caps import CapUse
 from job_scout.settings.models import ProviderKey
 from job_scout.settings.prices import ListedPrice
 
@@ -28,21 +30,44 @@ class ProviderKeyRead(BaseModel):
 
 
 class ProviderRead(BaseModel):
-    """A Provider: whether it can be set up yet (it has an adapter), and the owner's key."""
+    """A Provider: whether it can be set up yet (it has an adapter), the owner's key, and what
+    it used of its Monthly Cap this month."""
 
     provider: Provider
     name: str
     available: bool
     key: ProviderKeyRead | None
+    # The most it may cost in a calendar month (UTC) before automatic work on it waits, in
+    # dollars; null when off
+    monthly_cap: float | None
+    toward_cap: SpentRead  # what this month's calls cost, less a First Run's, which do not count
+    # When automatic work resumes, on the first of the next month, while the cap is reached;
+    # null while it is not
+    cap_resumes_on: date | None
 
     @classmethod
-    def of(cls, provider: Provider, key: ProviderKey | None, *, available: bool) -> "ProviderRead":
+    def of(
+        cls, provider: Provider, key: ProviderKey | None, use: CapUse, *, available: bool
+    ) -> "ProviderRead":
         return cls(
             provider=provider,
             name=settings.PROVIDER_NAMES[provider],
             available=available,
             key=None if key is None else ProviderKeyRead.of(key),
+            monthly_cap=use.monthly_cap,
+            toward_cap=SpentRead.of(use.spent),
+            cap_resumes_on=use.resumes_on,
         )
+
+
+class ProviderCapSave(BaseModel):
+    """The most a Provider may cost in a calendar month (UTC), in dollars and whole cents; null
+    turns the cap off."""
+
+    monthly_cap: (
+        Annotated[Decimal, Field(ge=Decimal("0.01"), le=1_000_000, decimal_places=2, examples=[25])]
+        | None
+    )
 
 
 class SetupRead(BaseModel):

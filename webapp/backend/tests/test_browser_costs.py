@@ -40,7 +40,12 @@ async def test_this_months_costs_are_shown_and_those_of_a_past_month_once_picked
 
     providers = page.get_by_role("table", name="Cost per LLM Provider").get_by_role("row")
     await expect(providers).to_have_text(
-        ["ProviderCallsCost", "Anthropic1$1.25", "OpenAI1unknown", "Total2$1.25 + 1 unknown"]
+        [
+            "ProviderCallsCostToward its Monthly CapMonthly Cap",
+            "Anthropic1$1.25$1.25$25.00",
+            "OpenAI1unknownunknown$25.00",
+            "Total2$1.25 + 1 unknown",
+        ]
     )
     steps = page.get_by_role("table", name="Cost per step").get_by_role("row")
     await expect(steps).to_have_text(
@@ -60,7 +65,13 @@ async def test_this_months_costs_are_shown_and_those_of_a_past_month_once_picked
 
     await page.get_by_role("combobox", name="Month").select_option(f"{last_month:%B %Y}")
 
-    await expect(providers).to_have_text(["ProviderCallsCost", "Google1$3.50", "Total1$3.50"])
+    await expect(providers).to_have_text(
+        [
+            "ProviderCallsCostToward its Monthly CapMonthly Cap now",
+            "Google1$3.50$3.50$25.00",
+            "Total1$3.50",
+        ]
+    )
     await expect(page.get_by_text(f"No Evaluations in {last_month:%B %Y}.")).to_be_visible()
     await expect(searches.first).to_have_text("Search ProviderRequestsMonthly Cap now")
     await expect(page.get_by_role("combobox", name="Month")).to_have_value(

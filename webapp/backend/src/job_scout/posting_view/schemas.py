@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -67,6 +68,10 @@ class ScreeningFailureRead(BaseModel):
     threshold: float
 
 
+# The step of its automatic work a posting waits for, on its way to its Evaluation
+WaitingStep = Literal["screening", "extraction", "evaluation"]
+
+
 class JobPostingRead(BaseModel):
     id: int
     source: str
@@ -95,6 +100,10 @@ class JobPostingRead(BaseModel):
     focus_check_due: bool
     # Whether the user asked to evaluate it whatever its Screening
     evaluate_anyway: bool
+    # The step of its way to an Evaluation of its current text that waits off the queue, for a
+    # Monthly Cap say (see `waits`), which the user can go past by asking to evaluate it now;
+    # null when none does
+    waits_for: WaitingStep | None
     evaluation_status: RunStatus | None  # the latest Evaluation's; null before any
     evaluation_failure: LlmRunFailureRead | None  # why the latest was not evaluated
     evaluation: EvaluationBriefRead | None  # the current one; null until one is done
@@ -111,6 +120,7 @@ class JobPostingRead(BaseModel):
         triage: Triage | None = None,
         application: Application | None = None,
         thresholds: PostingThresholds | None = None,
+        waits_for: WaitingStep | None = None,
     ) -> "JobPostingRead":
         latest = latest_evaluation
         scores = (
@@ -147,6 +157,7 @@ class JobPostingRead(BaseModel):
             ],
             focus_check_due=posting.focus_check_due,
             evaluate_anyway=posting.evaluate_anyway,
+            waits_for=waits_for,
             evaluation_status=None if latest is None else latest.status,
             evaluation_failure=None if latest is None else LlmRunFailureRead.of(latest),
             evaluation=None

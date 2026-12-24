@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 
 from job_scout.llm.interface import ModelChoice, Provider
 from job_scout.llm_runs.models import LlmRun, RunFailureKind
+from job_scout.months import month_of, next_month
 from job_scout.settings.schemas import ModelChoiceBody
 from job_scout.waits.models import Wait, WaitReason
 
@@ -43,7 +44,8 @@ class WaitRead(BaseModel):
     `provider` is null for the First Run Budget, which covers every Provider; `model` is the
     model with no price, null for the other reasons; `detail` is what the Provider said, for an
     account refusal; `next_try_at` is when one call is tried again, for an account refusal
-    only."""
+    only; `resumes_on` is the first of the next month (UTC), when work a Monthly Cap holds
+    resumes unless the cap is raised before, null for the other reasons."""
 
     id: int
     reason: WaitReason
@@ -52,6 +54,7 @@ class WaitRead(BaseModel):
     detail: str | None
     since: datetime
     next_try_at: datetime | None
+    resumes_on: date | None
     waiting_postings: int
 
     @classmethod
@@ -64,5 +67,8 @@ class WaitRead(BaseModel):
             detail=wait.detail,
             since=wait.since,
             next_try_at=wait.next_try_at,
+            resumes_on=next_month(month_of(datetime.now(UTC)))
+            if wait.reason == "monthly_cap"
+            else None,
             waiting_postings=waiting_postings,
         )

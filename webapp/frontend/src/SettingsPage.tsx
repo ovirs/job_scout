@@ -32,6 +32,7 @@ import {
   saveDefaultsMutation,
   saveDiscoveryOptionsMutation,
   saveProviderKeyMutation,
+  saveProviderMonthlyCapMutation,
   saveSearchProviderFrequencyMutation,
   saveSearchProviderKeyMutation,
   saveSearchProviderMonthlyCapMutation,
@@ -61,11 +62,11 @@ import type {
   TokensUsedRead,
 } from './api/types.gen'
 import { Badge } from './Badge'
-import { CapNotices } from './CapNotices'
+import { CapNotices, day } from './CapNotices'
 import { DiscoveryDraftProvider, hasChanges, useDiscoveryDraft } from './DiscoveryDraft'
 import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
 import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
-import { MissingPrice, ModelPricesSection, costText } from './ModelPrices'
+import { MissingPrice, ModelPricesSection, costText, dollars } from './ModelPrices'
 import { refusal } from './refusal'
 import { ScreeningTuning } from './ScreeningTuning'
 import { STEP_NAMES } from './steps'
@@ -140,6 +141,13 @@ function ProvidersSection() {
         The companies whose models the app calls, with your API key for each. You need only one.
         A key is checked with the Provider before it is saved, and is never shown in full again.
       </p>
+      <p className="hint">
+        Each Provider has a Monthly Cap in dollars, $25 unless you choose otherwise or turn it off.
+        Once its calls in a calendar month (UTC) have cost that much, automatic work on it waits
+        until the next month, or until you raise the cap; calls under way finish, so the month may
+        end slightly past it. Work you start yourself always runs, and counts. First Runs do not
+        count, and go on.
+      </p>
       {providers.isPending && <Loading />}
       {providers.isError && <p role="alert">Could not load the Providers.</p>}
       {providers.data && (
@@ -174,8 +182,104 @@ function ProviderItem({ provider }: { provider: ProviderRead }) {
       saveKey={(api_key) => save.mutateAsync({ path, body: { api_key } })}
       removeKey={() => remove.mutateAsync({ path })}
       removing="If it is your only Provider, the app returns to the setup screen."
-      note={provider.provider === 'google' ? <GoogleScreeningNote /> : undefined}
+      note={
+        <>
+          {provider.provider === 'google' && <GoogleScreeningNote />}
+          <ProviderCapForm provider={provider} />
+        </>
+      }
     />
+  )
+}
+
+/** What a Provider's calls cost this month toward its Monthly Cap, and when the work a cap
+ * reached holds resumes. */
+function CostThisMonth({ provider }: { provider: ProviderRead }) {
+  const { monthly_cap: cap, toward_cap: spent, cap_resumes_on: resumesOn } = provider
+  const calls = spent.calls === 1 ? '1 call' : `${spent.calls.toLocaleString()} calls`
+  return (
+    <>
+      <div className="hint">
+        This month: {costText(spent)}
+        {cap === null ? ', with no Monthly Cap' : ` of its Monthly Cap of ${dollars(cap, 2)}`}, for{' '}
+        {calls}, First Runs left out.
+        {spent.unknown_cost_calls > 0 &&
+          ' A call whose cost is unknown counts once its model has a price.'}
+      </div>
+      {resumesOn && (
+        <p role="alert">
+          {provider.name} reached its Monthly Cap: automatic work on it waits, and resumes on{' '}
+          {day(resumesOn)} (UTC), or once you raise or turn off its cap.
+        </p>
+      )}
+    </>
+  )
+}
+
+/** A Provider's Monthly Cap in dollars, or none, saved with its button, with what it cost this
+ * month. */
+function ProviderCapForm({ provider }: { provider: ProviderRead }) {
+  const queryClient = useQueryClient()
+  const saved = provider.monthly_cap
+  const [capped, setCapped] = useState(saved !== null)
+  const [amount, setAmount] = useState(String(saved ?? ''))
+  const save = useMutation({
+    ...saveProviderMonthlyCapMutation(),
+    // The work an earlier cap held may resume, on any page
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+  const cap = Number(amount)
+  const valid = !capped || (amount.trim() !== '' && cap >= 0.01)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (valid) {
+      save.mutate({
+        path: { provider: provider.provider },
+        body: { monthly_cap: capped ? cap : null },
+      })
+    }
+  }
+
+  return (
+    <form onSubmit={submit} aria-label={`Monthly Cap on ${provider.name}`}>
+      <CostThisMonth provider={provider} />
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={capped}
+          onChange={(event) => {
+            setCapped(event.target.checked)
+            save.reset()
+          }}
+        />
+        Monthly Cap on {provider.name}
+      </label>
+      <label>
+        Dollars a month
+        <input
+          type="number"
+          min={0.01}
+          step={0.01}
+          required={capped}
+          disabled={!capped}
+          value={amount}
+          onChange={(event) => {
+            setAmount(event.target.value)
+            save.reset()
+          }}
+        />
+      </label>
+      <div className="actions">
+        <button type="submit" disabled={!valid || save.isPending} aria-busy={save.isPending}>
+          Save cap
+        </button>
+        {save.isSuccess && <span className="hint">Saved</span>}
+      </div>
+      {save.isError && (
+        <p role="alert">{refusal(save.error) ?? 'Could not save the cap. Try again.'}</p>
+      )}
+    </form>
   )
 }
 
