@@ -56,6 +56,10 @@ GPT = ListedModel(
 )
 
 
+# The postings `refused` pulls but the newest, by when they were published
+REMAINING = {"old": OLD, "newer": NEWER}
+
+
 @pytest.fixture
 async def api(client: httpx.AsyncClient) -> httpx.AsyncClient:
     """The API with a Career Profile written and one company watched: Acme, on Lever."""
@@ -693,6 +697,81 @@ async def test_work_queued_after_a_try_found_nothing_waits_for_the_next_try(
     assert [await statuses(api, ids[title]) for title in ("newer", "old", "oldest")] == [
         ["waiting"]
     ] * 3
+
+
+async def test_a_try_whose_posting_closes_before_its_call_goes_to_the_next_posting(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()  # the newest is queued as the call tried
+    await ingested(
+        api, *[pulled(name, title=name, ats_published_at=at) for name, at in REMAINING.items()]
+    )
+    await run_queued_tasks()
+    assert evaluated(fake_llm) == ["newest"]  # only the call refused
+    assert await statuses(api, ids["newest"]) == ["skipped"]
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "newer", "old"]
+    assert await waiting(api) == []
+
+
+async def test_a_try_refused_before_its_call_for_a_missing_input_goes_to_the_next_posting(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks)
+    await write_career_profile(api, "")
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+
+    for _ in range(2):
+        await look()
+        await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest"]  # only the call refused
+    assert await statuses(api, ids["newest"]) == ["failed"]
+    assert await statuses(api, ids["newer"]) == ["failed"]
+    assert await statuses(api, ids["old"]) == ["waiting"]
+
+
+async def test_a_try_never_made_does_not_come_sooner_once_another_call_was_refused(
+    api: httpx.AsyncClient,
+    runtime: Runtime,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+    settings: Settings,
+) -> None:
+    ids = await refused(api, runtime, fake_llm, run_queued_tasks, by_the_user=OLD)
+    look = the_look_every_minute(runtime, fake_llm)
+    tries_come_due(settings)
+    await look()
+    await ingested(
+        api,
+        *[
+            pulled(name, title=name, ats_published_at=at)
+            for name, at in {**REMAINING, "by_the_user": OLD}.items()
+        ],
+    )
+    assert (await evaluate(api, ids["by_the_user"])).status_code == 201
+    await run_queued_tasks()  # the user's is refused, and the newest skipped
+
+    await look()
+    await run_queued_tasks()
+
+    assert evaluated(fake_llm) == ["newest", "by_the_user"]
 
 
 async def test_a_waiting_posting_that_closed_is_skipped_when_work_resumes(

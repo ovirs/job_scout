@@ -211,7 +211,7 @@ async def _wait_for(
             return run.failure_reason or NO_ANSWER
         wait = await _wait_of(session, run)
         if _now() >= run.wanted_until or (wait is not None and not waits.due_by(wait, _now())):
-            given_up = await _give_up(session, task_queue, run)
+            given_up = await _give_up(session, run)
             if given_up is not None:
                 return given_up
         elif wait is not None and not asked:
@@ -230,9 +230,7 @@ async def _wait_of(session: AsyncSession, run: BoardCheckRun) -> Wait | None:
     return await session.get(Wait, run.wait_id, populate_existing=True)
 
 
-async def _give_up(
-    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
-) -> str | None:
+async def _give_up(session: AsyncSession, run: BoardCheckRun) -> str | None:
     """End the run, committed, and return why it brings no answer; None when, once locked, it
     turns out to have ended, or to be the call its wait is tried with, which may bring one."""
     await session.refresh(run, with_for_update=True)
@@ -242,16 +240,9 @@ async def _give_up(
     wait = await _wait_of(session, run)
     if not late and (wait is None or waits.due_by(wait, _now())):
         return None
-    untried = run.wait_id if run.status == "queued" else None
-    owner_id = run.owner_id
     llm_runs.withdraw(run)
     reason = NO_ANSWER if wait is None else _why(wait)
     await session.commit()
-    if untried is not None:
-        # It was to be the call tried for this wait, and never was: another is, at once
-        tried_for = await waits.owned(session, owner_id=owner_id, wait_id=untried)
-        if tried_for is not None:
-            await waits.try_again(session, task_queue, tried_for)
     return reason
 
 

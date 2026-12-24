@@ -811,7 +811,8 @@ async def test_a_check_queued_as_the_call_tried_for_its_wait_is_not_given_up_on(
     assert await waiting(api) == []
 
 
-async def test_a_check_given_up_on_before_its_try_was_made_leaves_the_try_due(
+@pytest.mark.parametrize("ended_by", ["its request", "the look for expired ones", "the worker"])
+async def test_a_check_that_ends_before_its_try_was_made_leaves_the_try_to_other_work(
     api: httpx.AsyncClient,
     settings: Settings,
     runtime: Runtime,
@@ -820,22 +821,40 @@ async def test_a_check_given_up_on_before_its_try_was_made_leaves_the_try_due(
     fake_decisions: FakeDecisions,
     run_queued_tasks: RunTasks,
     monkeypatch: pytest.MonkeyPatch,
+    ended_by: str,
 ) -> None:
     await found(api)
+    await watched(api, "https://jobs.lever.co/pasted")
     fake_decisions.respond_with(NO_CREDIT)
-    await pull()
+    await pull(pulled("held"), ats_board="pasted")  # its Screening waits
+    scoring(fake_decisions, 0.1, 0.1)
+    fake_decisions.calls.clear()
     worker_gone = try_as_it_is_seen_waiting(monkeypatch, settings, runtime, fake_llm)
+    give_up = board_checks._give_up
+
+    async def too_late(session: AsyncSession, run: BoardCheckRun) -> str | None:
+        if datetime.now(UTC) >= run.wanted_until:
+            if ended_by == "the look for expired ones":
+                await board_checks.let_go_of_expired(runtime.sessions)
+            elif ended_by == "the worker":
+                await run_queued_tasks()
+        return await give_up(session, run)
+
+    monkeypatch.setattr(board_checks, "_give_up", too_late)
     monkeypatch.setattr(board_checks, "ANSWER_WITHIN", timedelta(seconds=2))
     submitted = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
     await check_queued(settings)
-
-    await run_queued_tasks()  # held by the wait
+    await run_queued_tasks()  # held by the wait, then queued as the call tried for it
     worker_gone.set()
     assert (await submitted).json()["board"] == "undecided"
+    assert fake_decisions.calls == []
 
-    (wait,) = rows(settings, "SELECT * FROM waits")
-    assert wait["next_try_at"] <= datetime.now(UTC)
-    assert len(board_calls(fake_decisions)) == 1
+    await the_look_every_minute(runtime, fake_llm)()
+    await run_queued_tasks()
+
+    assert board_calls(fake_decisions) == []
+    assert len(fake_decisions.calls) == 1  # the Screening held
+    assert rows(settings, "SELECT * FROM waits") == []
 
 
 async def test_a_wait_is_tried_with_a_boards_check_before_the_postings_it_holds(

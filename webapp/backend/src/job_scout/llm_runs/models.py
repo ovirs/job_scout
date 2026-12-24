@@ -49,6 +49,7 @@ class LlmRun:
     automatic: Mapped[bool] = mapped_column(default=False, server_default=false())
     # The wait that holds it while it waits, or that it is the one call tried for; null
     # otherwise. Not a foreign key, so that a test's own run table needs no `waits` table.
+    # Kept by a run that ended before the call tried was made, until another is tried
     wait_id: Mapped[int | None] = mapped_column(index=True)
     queued_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]  # when its latest attempt started; null while queued
