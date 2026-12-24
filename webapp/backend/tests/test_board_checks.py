@@ -1004,10 +1004,12 @@ async def test_a_pull_that_comes_while_an_earlier_ones_check_is_under_way_leaves
     decided = await entry(api)
     assert decided["board_decision"]["outcome"] == outcome
     assert decided["last_pull_error"] == board_checks.UNDER_WAY
+    # Sent again, the later one comes to the same, also once the user added the company anyway
+    assert (await submit_snapshot(api, later)).json() == came_to[0]
+    assert await entry(api) == decided
     if outcome == "rejected":
         await add_anyway(api, decided["id"])
-    # Sent again, the later one comes to the same
-    assert (await submit_snapshot(api, later)).json() == came_to[0]
+        assert (await submit_snapshot(api, later)).json() == came_to[0]
     assert await board_postings(api) == {}
     await ingested(api, pulled("next"))
     assert len(runs(settings)) == len(board_calls(fake_decisions)) == 1
@@ -1068,6 +1070,38 @@ async def test_a_pull_that_goes_on_only_after_a_later_one_changes_nothing(
     assert (await earlier).json() == {"board": "undecided", **NOTHING_STORED}
     assert (await entry(api), await board_postings(api)) == before
     assert set(before[1]) == (set() if refused else {"new"})
+
+
+@pytest.mark.parametrize("failed_before", [0, 6])
+@pytest.mark.parametrize(("later", "failures"), [("failed", 1), ("rate_limited", 0)])
+async def test_a_later_pull_that_got_no_board_counts_from_the_one_still_waiting(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    failed_before: int,
+    later: str,
+    failures: int,
+) -> None:
+    await found(api)
+    for _ in range(failed_before):
+        assert (await report(api)).status_code == 204
+    earlier = asyncio.create_task(submit_snapshot(api, snapshot(pulled("p1"))))
+    await check_queued(settings)
+    assert (await report(api, outcome=later)).status_code == 204
+    before = await entry(api)
+    assert (before["status"], before["last_pull_status"]) == ("active", later)
+
+    await run_queued_tasks()
+
+    assert (await earlier).json() == {"board": "undecided", **NOTHING_STORED}
+    after = await entry(api)
+    assert after["board_decision"]["outcome"] == "accepted"
+    assert {**after, "board_decision": None} == before
+    (kept,) = rows(settings, "SELECT consecutive_failures FROM watchlist_entries")
+    assert kept["consecutive_failures"] == failures
+    await ingested(api, pulled("p1"))
+    assert len(board_calls(fake_decisions)) == 1
 
 
 async def test_a_pull_sent_twice_changes_nothing_once_a_later_one_was_taken_in(

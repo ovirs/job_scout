@@ -34,7 +34,7 @@ def upgrade() -> None:
     op.add_column(
         "watchlist_entries", sa.Column("last_unchecked_pull_id", sa.String(), nullable=True)
     )
-    op.add_column("watchlist_entries", sa.Column("last_board_pull_id", sa.String(), nullable=True))
+    op.add_column("watchlist_entries", sa.Column("last_pull_id", sa.String(), nullable=True))
     op.add_column("llm_calls", sa.Column("watchlist_entry_id", sa.Integer(), nullable=True))
     op.create_table(
         "board_check_runs",
@@ -78,7 +78,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("board_check_runs")
     op.drop_column("llm_calls", "watchlist_entry_id")
-    op.drop_column("watchlist_entries", "last_board_pull_id")
+    op.drop_column("watchlist_entries", "last_pull_id")
     op.drop_column("watchlist_entries", "last_unchecked_pull_id")
     op.drop_column("watchlist_entries", "gate_waived")
     op.drop_column("watchlist_entries", "board_decision")

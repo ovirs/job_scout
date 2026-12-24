@@ -91,7 +91,7 @@ async def check(
     be. Unless its postings may be taken in, how the pull went is recorded, and all is
     committed; if they may, the entry is left locked, for the caller to store them before
     anything about it changes. A pull that a later one overtook while it waited is `undecided`,
-    and changes nothing: the later one's board is newer, whatever that came to.
+    and changes nothing: the later one is newer, whatever that came to.
     Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
     board = replace(board, postings=job_postings.distinct(board.postings))
     begun = await _begin(session, task_queue, task, owner_id, pull_id, board)
@@ -121,7 +121,7 @@ async def _begin(
     settled = await _settled(session, entry, pull_id, board)
     if settled in ("rejected", "undecided"):
         return settled
-    entry.last_board_pull_id = pull_id
+    pulls.record_board_read(entry, pull_id)
     if settled is not None:
         return settled
     run = await _run_of(session, entry, pull_id)

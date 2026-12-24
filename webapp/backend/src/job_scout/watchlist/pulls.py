@@ -50,10 +50,15 @@ async def active_entry(
 async def entry_of_snapshot(
     session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
 ) -> WatchlistEntry:
-    """The entry the pull's snapshot is of, locked as by `active_entry`; also when Discovery
-    rejected the company on this very pull, whose answer was lost. Raises `NotWatched`."""
+    """The entry the pull's snapshot is of, locked as by `active_entry`; also when the company
+    is no longer pulled, but this very pull came to something before, whose answer was lost:
+    Discovery rejected the company on it, or left its board unchecked. Raises `NotWatched`."""
     entry = await _entry(session, owner_id, ats, ats_board)
-    if entry is None or not (entry.status == "active" or gate.rejected_on(entry, pull_id)):
+    if entry is None or not (
+        entry.status == "active"
+        or gate.rejected_on(entry, pull_id)
+        or entry.last_unchecked_pull_id == pull_id
+    ):
         raise NotWatched(ats, ats_board)
     return entry
 
@@ -61,10 +66,11 @@ async def entry_of_snapshot(
 async def overtaken(
     session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str, pull_id: str
 ) -> bool:
-    """Whether another pull's board came in after this one's, which then changes nothing, even
-    if the company is no longer watched. The entry stays locked, as by `active_entry`."""
+    """Whether another pull was heard of after this one's board came in, which then changes
+    nothing, even if the company is no longer pulled. The entry stays locked, as by
+    `active_entry`."""
     entry = await _entry(session, owner_id, ats, ats_board)
-    return entry is not None and entry.last_board_pull_id != pull_id
+    return entry is not None and entry.last_pull_id != pull_id
 
 
 async def _entry(
@@ -92,6 +98,15 @@ def first_snapshot(entry: WatchlistEntry) -> bool:
 def already_stored(entry: WatchlistEntry, pull_id: str) -> bool:
     """Whether the pull's snapshot was stored before, so that this one is a retry."""
     return entry.last_snapshot_pull_id == pull_id
+
+
+def record_board_read(entry: WatchlistEntry, pull_id: str) -> None:
+    """The pull read the board, whatever comes of it, which may take a while: it is the last
+    heard of, and the failures in a row end here, so that those of later pulls count from it.
+    A retry changes nothing. The caller holds the entry locked, and commits."""
+    if entry.last_pull_id != pull_id:
+        entry.last_pull_id = pull_id
+        entry.consecutive_failures = 0
 
 
 async def record_success(
@@ -183,7 +198,7 @@ async def record_failure(
     entry.last_pull_at = now
     entry.last_pull_status = "failed"
     entry.last_pull_error = error
-    entry.last_failed_pull_id = pull_id
+    entry.last_failed_pull_id = entry.last_pull_id = pull_id
     entry.consecutive_failures += 1
     if entry.consecutive_failures >= BROKEN_AFTER:
         entry.status = "broken"
@@ -211,7 +226,7 @@ async def record_rate_limited(
     entry.last_pull_at = now
     entry.last_pull_status = "rate_limited"
     entry.last_pull_error = error
-    entry.last_rate_limited_pull_id = pull_id
+    entry.last_rate_limited_pull_id = entry.last_pull_id = pull_id
 
 
 async def _entry_without_snapshot(
