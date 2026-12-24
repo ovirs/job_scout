@@ -68,4 +68,7 @@ class WatchlistEntry(Base):
     last_rate_limited_pull_id: Mapped[str | None]
     last_snapshot_pull_id: Mapped[str | None]
     last_unchecked_pull_id: Mapped[str | None]
+    # The last pull whose board came in, whatever came of it: one before it that still waits for
+    # its board's check no longer has a say
+    last_board_pull_id: Mapped[str | None]
     deleted_at: Mapped[datetime | None]

@@ -1030,6 +1030,70 @@ async def test_a_pull_that_comes_as_an_earlier_ones_check_starts_takes_it_over(
     assert len(runs(settings)) == len(board_calls(fake_decisions)) == 1
 
 
+@pytest.mark.parametrize(
+    "later",
+    ["accepted", "rejected", "checked by itself", "rejected by a rule", "taken in once pasted"],
+)
+async def test_a_pull_still_waiting_as_a_later_one_overtakes_it_changes_nothing(
+    api: httpx.AsyncClient,
+    settings: Settings,
+    pull: Pull,
+    fake_decisions: FakeDecisions,
+    run_queued_tasks: RunTasks,
+    monkeypatch: pytest.MonkeyPatch,
+    later: str,
+) -> None:
+    await found(api)
+    scoring(fake_decisions, 0.9 if later == "rejected" else 0.1, 0.1)
+    old, new = snapshot(pulled("old")), snapshot(pulled("new"))
+    if later == "rejected by a rule":
+        new = snapshot(pulled("new", description="Not a job: this is our testing environment."))
+    wait_for = board_checks._wait_for
+    overtaken = asyncio.Event()
+
+    async def held_up(session: AsyncSession, task_queue: Any, run: Any, pull_id: str) -> str:
+        reason = await wait_for(session, task_queue, run, pull_id)
+        if pull_id == old["pull_id"]:
+            await overtaken.wait()
+        return reason
+
+    monkeypatch.setattr(board_checks, "_wait_for", held_up)
+    earlier = asyncio.create_task(submit_snapshot(api, old))
+    await check_queued(settings)
+    submitted: list[asyncio.Task[httpx.Response]] = []
+
+    async def submit_later(request: DecisionRequest) -> None:
+        if not submitted:
+            submitted.append(asyncio.create_task(submit_snapshot(api, new)))
+            async with asyncio.timeout(10):
+                while runs(settings)[0]["pull_id"] != new["pull_id"]:
+                    await asyncio.sleep(0.01)
+
+    if later in ("accepted", "rejected"):  # by the earlier one's check, taken over
+        fake_decisions.while_answering(submit_later)
+        await run_queued_tasks()
+        came_to = (await submitted[0]).json()
+    else:
+        if later == "taken in once pasted":
+            await watched(api, "https://jobs.lever.co/acme")
+        came_to = await pull(*new["postings"], pull_id=new["pull_id"])
+    refused = later.startswith("rejected")
+    assert came_to["board"] == ("rejected" if refused else "ingested")
+    if refused:
+        await add_anyway(api, (await entry(api))["id"])
+    before = await entry(api), await board_postings(api)
+
+    overtaken.set()
+
+    assert (await earlier).json() == {"board": "undecided", **NOTHING_STORED}
+    assert (await entry(api), await board_postings(api)) == before
+    assert set(before[1]) == (set() if refused else {"new"})
+    assert len(board_calls(fake_decisions)) <= 1
+    # Sent again, the later one comes to the same
+    assert (await submit_snapshot(api, new)).json()["board"] == came_to["board"]
+    assert set(await board_postings(api)) == set(before[1])
+
+
 async def test_a_check_put_back_on_the_queue_as_a_later_pull_takes_it_over_gives_way_to_its_own(
     api: httpx.AsyncClient,
     settings: Settings,

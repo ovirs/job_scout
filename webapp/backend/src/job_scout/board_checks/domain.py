@@ -12,9 +12,9 @@ ahead of the others, with their pacing, waits, prices and record of use. Only th
 board, which is not stored, so its snapshot waits for the answer: up to `ANSWER_WITHIN`. The
 worker keeps the decision on the entry itself, so an answer is never lost with the snapshot's
 request. A company has one check under way at most: one its worker is at when a later pull comes
-is that pull's from then on. What a run holds of the board goes as the run ends, or as its pull
-stops waiting for it, and a look every minute sees to those no request is left to wait for (see
-`register`).
+is that pull's from then on, and an earlier request still waiting comes to nothing. What a run
+holds of the board goes as the run ends, or as its pull stops waiting for it, and a look every
+minute sees to those no request is left to wait for (see `register`).
 
 A board that cannot be checked now stays undecided, with nothing of it stored, and its next pull
 tries again: with no Google key, while Google refuses calls for the account or the model has no
@@ -89,7 +89,8 @@ async def check(
     """What the pulled board comes to, checking it first, by a run of `task`, if it is still to
     be. Unless its postings may be taken in, how the pull went is recorded, and all is
     committed; if they may, the entry is left locked, for the caller to store them before
-    anything about it changes.
+    anything about it changes. A pull that a later one overtook while it waited is `undecided`,
+    and changes nothing: the later one's board is newer, whatever that came to.
     Raises `pulls.NotWatched`: the company may also be removed while the check is under way."""
     board = replace(board, postings=job_postings.distinct(board.postings))
     begun: Verdict | BoardCheckRun | None = None
@@ -97,8 +98,10 @@ async def check(
         begun = await _begin(session, task_queue, task, owner_id, pull_id, board)
     if not isinstance(begun, BoardCheckRun):
         return begun
-    unanswered = await _wait_for(session, task_queue, begun)
+    unanswered = await _wait_for(session, task_queue, begun, pull_id)
     entry = await _entry(session, owner_id, pull_id, board)
+    if entry.last_board_pull_id != pull_id:
+        return "undecided"
     settled = await _settled(session, entry, pull_id, board)
     return settled or await _undecided(session, entry, pull_id, unanswered)
 
@@ -116,6 +119,9 @@ async def _begin(
     take it over: to begin again."""
     entry = await _entry(session, owner_id, pull_id, board)
     settled = await _settled(session, entry, pull_id, board)
+    if settled in ("rejected", "undecided"):
+        return settled
+    entry.last_board_pull_id = pull_id
     if settled is not None:
         return settled
     broken = rules.broken_by(board.ats_board, board.postings)
@@ -254,14 +260,14 @@ async def _queue(
 
 
 async def _wait_for(
-    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun
+    session: AsyncSession, task_queue: procrastinate.App, run: BoardCheckRun, pull_id: str
 ) -> str:
-    """Wait until the run ends, or can bring no answer in time. Returns why it came to no
-    decision, if it did not."""
+    """Wait until the run ends, can bring no answer in time, or is a later pull's. Returns why
+    it came to no decision, if it did not."""
     asked = False
     while True:
         await session.refresh(run)
-        if not llm_runs.under_way(run):
+        if not llm_runs.under_way(run) or run.pull_id != pull_id:
             return run.failure_reason or NO_ANSWER
         wait = await _wait_of(session, run)
         if _now() >= run.wanted_until or (wait is not None and not waits.due_by(wait, _now())):
