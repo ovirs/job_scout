@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { listDefaultsOptions, listOfferedModelsOptions } from './api/@tanstack/react-query.gen'
 import type { ModelChoiceBody, OfferedModelRead, Step } from './api/types.gen'
-import { ModelChoiceFields, modelLabel, validChoice } from './ModelChoiceFields'
+import { ModelChoiceFields, modelLabel, sameChoice, validChoice } from './ModelChoiceFields'
 
 /** The model choice of a run the user is about to start, and how to change it. */
 export type RunChoice = {
@@ -28,10 +28,6 @@ export function useRunChoice(step: Step, kept: ModelChoiceBody | null = null): R
   const replaced =
     choice && !picked && preselected && !sameChoice(choice, preselected) ? preselected : null
   return { models, choice, pick: setPicked, replaced }
-}
-
-function sameChoice(a: ModelChoiceBody, b: ModelChoiceBody) {
-  return a.provider === b.provider && a.model === b.model && (a.effort ?? null) === (b.effort ?? null)
 }
 
 /** A compact picker of the Provider's model, and its effort where it has one, placed next to
