@@ -1,7 +1,8 @@
 """The ETL's task entrypoints: what each Airflow task runs. They hold no Airflow, so the
 Seam 2 tests run them against the real webapp with every outside service faked.
 
-Each takes the ETL's settings and, in tests, the HTTP transport every request goes through.
+Each takes the ETL's settings and, in tests, the HTTP transport every request goes through;
+`discovery`, which may wait minutes for links to be resolved, also takes the clock it waits by.
 """
 
 import httpx2
@@ -11,6 +12,7 @@ from job_scout_etl import discovery as discovery_run
 from job_scout_etl.adapters import ADAPTERS
 from job_scout_etl.ashby import Ashby
 from job_scout_etl.board_pulls import BoardPulls, MakeAdapter
+from job_scout_etl.clock import Clock, RealClock
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.discovery import Discovered
 from job_scout_etl.greenhouse import Greenhouse
@@ -38,7 +40,10 @@ async def report_adapters(
 
 
 async def discovery(
-    settings: EtlSettings, *, transport: httpx2.AsyncBaseTransport | None = None
+    settings: EtlSettings,
+    *,
+    transport: httpx2.AsyncBaseTransport | None = None,
+    clock: Clock | None = None,
 ) -> Discovered:
     """Run the Search Runs that are due, each Search on one search host through one search
     provider (from Endpoint 4), submitting each run's raw results (Endpoint 5) and reporting
@@ -47,7 +52,10 @@ async def discovery(
     task: only the webapp's not answering does."""
     async with WebappApi.open(settings, transport=transport) as webapp:
         return await discovery_run.run(
-            webapp, lambda keys: search_providers.connect(keys, settings, transport=transport)
+            webapp,
+            lambda keys: search_providers.connect(
+                keys, settings, clock=clock or RealClock(), transport=transport
+            ),
         )
 
 

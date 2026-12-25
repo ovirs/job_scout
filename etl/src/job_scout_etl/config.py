@@ -24,6 +24,10 @@ class EtlSettings(BaseSettings):
     # each later retry waits twice as long as the one before
     search_retry_wait_seconds: float = 2.0
 
+    # How long one query's Google links are given to be resolved by Serper, waits included,
+    # before those left are replaced by their board's URL or left out
+    search_resolve_limit_seconds: float = 300.0
+
     # How long a request to an ATS it could not answer waits before its first retry; each
     # later retry waits twice as long as the one before
     board_retry_wait_seconds: float = 2.0

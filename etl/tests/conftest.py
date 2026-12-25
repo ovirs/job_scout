@@ -7,6 +7,7 @@ The webapp's migrations run once into a template database; each worker keeps one
 cloned from it and resets dirty tables and sequences between tests. Docker must be running.
 """
 
+import asyncio
 import atexit
 import contextlib
 import fcntl
@@ -338,15 +339,43 @@ class EtlTransport(httpx2.AsyncBaseTransport):
         return await self._outside.handle_async_request(request)
 
 
+class FakeClock:
+    """The time `discovery` waits by: a wait passes at once, unless a test holds waits, and
+    moves the time on. A test reads the waits asked for, and can let time pass."""
+
+    def __init__(self) -> None:
+        self.time = 1000.0
+        self.waits: list[float] = []
+        self._go_on = asyncio.Event()
+        self._go_on.set()
+
+    def now(self) -> float:
+        return self.time
+
+    async def sleep(self, seconds: float) -> None:
+        until = self.time + seconds
+        self.waits.append(seconds)
+        await self._go_on.wait()
+        self.time = max(self.time, until)
+
+    def hold(self) -> None:
+        """Keep every wait from ending until `release`."""
+        self._go_on.clear()
+
+    def release(self) -> None:
+        self._go_on.set()
+
+
 @dataclass
 class Etl:
     """What a test runs an ETL task entrypoint with: `await entrypoint(etl.settings,
-    transport=etl.transport)`."""
+    transport=etl.transport)`, and `clock=etl.clock` for `discovery`."""
 
     settings: EtlSettings
     transport: EtlTransport
     webapp: Webapp
     outside: OutsideServices
+    clock: FakeClock
 
 
 class _WorkerDatabase:
@@ -457,7 +486,7 @@ def etl(webapp_app: FastAPI) -> Etl:
         brave_request_interval_seconds=0,
         board_retry_wait_seconds=0,
     )
-    return Etl(settings, EtlTransport(webapp, outside), webapp, outside)
+    return Etl(settings, EtlTransport(webapp, outside), webapp, outside, FakeClock())
 
 
 # The webapp, set up as the user (and, for what the ETL would report, the ETL) would, and

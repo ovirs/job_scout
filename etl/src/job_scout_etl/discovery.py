@@ -10,8 +10,14 @@ run holds of the provider's Monthly Cap. Its results are submitted in ranking or
 (Endpoint 5) under the run id the webapp handed it out with, with the number of requests the
 provider answered and of pages read. A run whose query fails is reported failed (Endpoint 6)
 first, and what it found, if anything, is then submitted under the same id. It never stops
-the other runs. A run is never run twice in one Discovery run, so a report the webapp did not
-record cannot keep it asking for ever.
+the other runs.
+
+Queries are searched one at a time. Resolving a query's links, which may take minutes, goes
+on beside the searches after it, and its run is reported once they are settled, so runs may be
+reported in another order than they were searched in; all are before the webapp is asked again.
+When a report cannot be made, no more is searched, but the runs searched by then are still
+reported, since their requests are spent, before the task fails. A run is never run twice in
+one Discovery run, so a report the webapp did not record cannot keep it asking for ever.
 
 Each Discovery run asks under an id of its own, the same on each of its asks, so that the
 webapp hands out to it, and holds for it, what no other Discovery run going on at the same
@@ -23,6 +29,7 @@ that one odd result fails nothing: a title is submitted without them, and a resu
 holds one is left out and logged, since a changed link may lead elsewhere.
 """
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Callable, Sequence
@@ -69,9 +76,15 @@ async def run(webapp: WebappApi, connect: Connect) -> Discovered:
         if not todo:
             _log_end(due.search_runs, ran, in_use=bool(due.search_providers))
             break
-        async with connect(due.search_providers) as providers:
+        errors: list[Exception] = []  # why reports could not be made
+        async with (
+            connect(due.search_providers) as providers,
+            asyncio.TaskGroup() as resolving,  # left once every run in it is reported
+        ):
             by_name = {provider.name: provider for provider in providers}
             for each in todo:
+                if errors:
+                    break
                 ran.add(each.combination)
                 provider = by_name.get(each.provider)
                 if provider is None:  # the webapp names one it hands no key for
@@ -80,8 +93,14 @@ async def run(webapp: WebappApi, connect: Connect) -> Discovered:
                     )
                     continue
                 searched.add(each.search_id)
-                if not await _run_on(webapp, provider, each):
-                    failed.add(each.search_id)
+                found = await _search(provider, each)
+                finishing = _finish(webapp, provider, each, found, failed, errors)
+                if any(result.unresolved is not None for result in found.results):
+                    resolving.create_task(finishing)
+                else:
+                    await finishing
+        if errors:
+            raise errors[0]
     log.info("Ran %d Searches, %d failed", len(searched), len(failed))
     return Discovered(searches=len(searched), failed=len(failed))
 
@@ -97,12 +116,18 @@ def _log_end(due: Sequence[DueRun], ran: set[tuple[int, str, str]], *, in_use: b
         log.info("Searched nothing: no Search Run is due")
 
 
-async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> bool:
-    """Run the Search on its host through the provider and report the run, each URL it found
-    once, in ranking order. Whether it went well."""
-    answered = Answered(limit=due.max_requests)
+@dataclass(frozen=True)
+class _Found:
+    """What a run's query came to, its links not resolved yet."""
+
     results: Sequence[SearchResult]
-    error: str | None = None
+    error: str | None  # why the query failed, if it did
+    answered: Answered
+
+
+async def _search(provider: SearchProvider, due: DueRun) -> _Found:
+    """Run the Search's query on its host through the provider."""
+    answered = Answered(limit=due.max_requests)
     try:
         results = await provider.search(
             [due.target_title, due.location_word],
@@ -112,7 +137,41 @@ async def _run_on(webapp: WebappApi, provider: SearchProvider, due: DueRun) -> b
             freshness=due.freshness,
         )
     except SearchFailed as failure:
-        results, error = failure.found, str(failure)
+        return _Found(failure.found, str(failure), answered)
+    return _Found(results, None, answered)
+
+
+async def _finish(
+    webapp: WebappApi,
+    provider: SearchProvider,
+    due: DueRun,
+    found: _Found,
+    failed: set[int],
+    errors: list[Exception],
+) -> None:
+    """Resolve the links of what the run found and report it, adding its Search to `failed`
+    if it did. What stops it from being reported is added to `errors`, not raised, so that it
+    does not stop the other runs from being reported."""
+    try:
+        if not await _report(webapp, provider, due, found):
+            failed.add(due.search_id)
+    except Exception as error:
+        errors.append(error)
+
+
+async def _report(
+    webapp: WebappApi, provider: SearchProvider, due: DueRun, searched: _Found
+) -> bool:
+    """Report the run, each URL it found once, in ranking order, with its links resolved.
+    Whether it went well."""
+    results, error, answered = searched.results, searched.error, searched.answered
+    try:
+        results = await provider.with_real_links(
+            results, run=f"Search {due.search_id} on {due.host}"
+        )
+    except SearchFailed as failure:
+        results = failure.found
+        error = str(failure) if error is None else f"{error}; {failure}"
     found: dict[str, SearchResult] = {}
     for result in _storable(results, provider.name, due.host):
         url = result.url.strip()
