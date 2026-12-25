@@ -243,13 +243,14 @@ The ETL's environment variables, each with a default in [compose.yaml](compose.y
 - `ETL_SERVICE_TOKEN`: the service credential, the same one the API checks.
 - `API_RETRY_WAIT_SECONDS`: how long a failed call to the webapp waits before its first retry (default 2).
 - `SEARCH_RETRY_WAIT_SECONDS`: how long a search request the provider could not answer waits before its first retry (default 2).
+- `SEARCH_RESOLVE_LIMIT_SECONDS`: how long Serper is given to resolve one query's Google links, waits included, before those left are replaced by their board's URL or left out (default 300).
 - `BRAVE_REQUEST_INTERVAL_SECONDS`: how far apart Brave's requests are spaced, to stay under its plan's per-second limit (default 1).
 - `BOARD_RETRY_WAIT_SECONDS`: how long a request to an ATS it could not answer waits before its first retry (default 2).
 - `AIRFLOW_PORT`: where the Airflow UI is published (default 8080).
 - `AIRFLOW_DB_USER`, `AIRFLOW_DB_PASSWORD`, `AIRFLOW_DB_NAME`: Airflow's metadata database.
 - `AIRFLOW_SECRET`: signs Airflow's sessions and the tokens its components present to each other. Set it to a long random value in `.env`.
 
-Inside its containers the ETL reads `JOB_SCOUT_API_URL` (where the webapp's API is; Compose sets `http://api:8000`), `ETL_SERVICE_TOKEN`, `API_RETRY_WAIT_SECONDS`, Discovery's two settings above and `BOARD_RETRY_WAIT_SECONDS`; Airflow reads its own `AIRFLOW__*` variables, which `compose.yaml` sets.
+Inside its containers the ETL reads `JOB_SCOUT_API_URL` (where the webapp's API is; Compose sets `http://api:8000`), `ETL_SERVICE_TOKEN`, `API_RETRY_WAIT_SECONDS`, Discovery's three settings above and `BOARD_RETRY_WAIT_SECONDS`; Airflow reads its own `AIRFLOW__*` variables, which `compose.yaml` sets.
 
 Each Airflow task only calls an entrypoint in `etl/src/job_scout_etl/tasks.py`, where the work is; the DAG files in `etl/dags/` say when, in what order and with what retries. The entrypoints hold no Airflow, so the tests run them directly. The adapters the ETL reports are listed in `etl/src/job_scout_etl/adapters.py`; each ATS's adapter is a module of its own, such as `greenhouse.py`, `ashby.py` or `lever.py`.
 

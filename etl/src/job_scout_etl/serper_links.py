@@ -68,7 +68,8 @@ def board_url(displayed_link: object) -> str | None:
         return None
     site, *path = (part.strip() for part in displayed_link.split("›"))
     host = site.lower().removeprefix("https://").removeprefix("http://")
-    board = path[0] if path else ""
+    # Decoded before it is judged, so that no escape hides what is not a board
+    board = unquote(path[0]).strip() if path else ""
     if (
         host not in _BOARD_HOSTS
         or not board
@@ -78,7 +79,7 @@ def board_url(displayed_link: object) -> str | None:
         or unstorable.is_in(board)
     ):
         return None
-    return f"https://{host}/{quote(unquote(board), safe='')}"
+    return f"https://{host}/{quote(board, safe='')}"
 
 
 async def resolve(

@@ -170,8 +170,8 @@ async def _report(
             results, run=f"Search {due.search_id} on {due.host}"
         )
     except SearchFailed as failure:
-        # Why the query itself failed, if it did, says more
-        results, error = failure.found, error or str(failure)
+        results = failure.found
+        error = str(failure) if error is None else f"{error}; {failure}"
     found: dict[str, SearchResult] = {}
     for result in _storable(results, provider.name, due.host):
         url = result.url.strip()

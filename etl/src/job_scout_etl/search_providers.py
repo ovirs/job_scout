@@ -197,12 +197,12 @@ class Serper:
             clock=self._clock,
             run=run,
         )
-        boards = {
-            link: board
-            for link, item in items.items()
-            if link not in resolved
-            and (board := serper_links.board_url(item.get("displayedLink"))) is not None
-        }
+        boards: dict[str, str] = {}
+        for r in results:  # not `items`: of two results with one link, one may show no board
+            if r.unresolved is not None and r.url not in resolved and r.url not in boards:
+                board = serper_links.board_url(r.unresolved.get("displayedLink"))
+                if board is not None:
+                    boards[r.url] = board
         left_out = len(items) - len(resolved) - len(boards)
         log.log(
             logging.WARNING if left_out else logging.INFO,

@@ -1351,6 +1351,7 @@ async def test_a_board_is_taken_from_what_serper_shows_only_when_it_names_one_fo
         ),
         "e": ("https://jobs.ashbyhq.com › solo funds", "https://jobs.ashbyhq.com/solo%20funds"),
         "f": ("https://jobs.lever.co › BDG › apply", "https://jobs.lever.co/BDG"),
+        "s": ("https://jobs.ashbyhq.com › mem%20labs", "https://jobs.ashbyhq.com/mem%20labs"),
     }
     unnamed: dict[str, object] = {
         "g": f"https://{GREENHOUSE}",
@@ -1365,12 +1366,17 @@ async def test_a_board_is_taken_from_what_serper_shows_only_when_it_names_one_fo
         "p": "https://acme.wd1.myworkdayjobs.com › Careers",  # a Lead needs its posting's URL
         "q": None,
         "r": 12,
+        "t": "https://jobs.lever.co › %61pply",
+        "u": "https://jobs.lever.co › acme%2E%2E%2E",
+        "v": "https://jobs.lever.co › acme%E2%80%A6",
+        "w": "https://jobs.lever.co › %20",
     }
     everything = {**{token: display for token, (display, _) in named.items()}, **unnamed}
     hits = [{**hit(goto(token), token), "displayedLink": d} for token, d in everything.items()]
-    # In raw JSON, which can escape half an emoji: a full page, and one of 8
+    # In raw JSON, which can escape half an emoji: full pages, and a short one
     serper.answer_next(
-        query("remote", GREENHOUSE), serper_page(*hits[:10]), serper_page(*hits[10:])
+        query("remote", GREENHOUSE),
+        *[serper_page(*hits[start : start + 10]) for start in range(0, len(hits), 10)],
     )
     await save_keys(user, serper="serper-key")
 
@@ -1380,6 +1386,32 @@ async def test_a_board_is_taken_from_what_serper_shows_only_when_it_names_one_fo
     assert {r["title"]: r["url"] for r in run["results"]} == {
         token: url for token, (_, url) in named.items()
     }
+
+
+@pytest.mark.parametrize("board_shown_first", [True, False])
+async def test_a_google_link_found_twice_is_asked_once_and_takes_the_board_either_result_shows(
+    etl: Etl, user: httpx2.AsyncClient, serper: FakeSerper, board_shown_first: bool
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote")
+    board, none = shown("twice", "initech", "jobs"), hit(goto("twice"))
+    pair = [board, none] if board_shown_first else [none, board]
+    first, again = [
+        {**h, "title": title} for h, title in zip(pair, ("First", "Again"), strict=True)
+    ]
+    serper.finds(query("remote", GREENHOUSE), first, greenhouse(1), again)
+    serper.retry_after = 300
+    await save_keys(user, serper="serper-key")
+
+    assert await discover(etl) == tasks.Discovered(searches=1, failed=0)
+
+    assert serper.asked_to_resolve == [[goto("twice")]]
+    (run,) = submitted(etl)
+    # Where it was first found, under the title it had there
+    assert run["results"] == [
+        {"url": f"https://{GREENHOUSE}/initech", "title": "First"},
+        greenhouse(1),
+    ]
 
 
 async def test_a_link_on_an_ats_with_no_adapter_is_left_out_when_not_resolved(
@@ -1781,10 +1813,17 @@ async def test_what_serper_found_before_a_page_failed_is_filed_by_its_real_links
     assert recorded(webapp_settings) == [
         ("myworkdayjobs.com", "serper", 2, len(found), 1, "failed")
     ]
-    # The page's failure is what is shown, not the link's
+    # The page's failure is shown, and the links lost when there were too many
+    lost = (
+        ""
+        if resolves
+        else "; 1 of Serper's 1 Google links were left out: they were not resolved, and name no"
+        " board"
+    )
     assert await last_runs(user) == {
-        "remote": ("failed", "Serper answered 403: No credit (on myworkdayjobs.com)")
+        "remote": ("failed", f"Serper answered 403: No credit{lost} (on myworkdayjobs.com)")
     }
+    assert len(reported_failed(etl)) == 1
 
 
 @UNSTORABLE
