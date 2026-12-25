@@ -6,7 +6,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# The commit the app is built from, and when: a new commit runs the build again, so both change
+ARG APP_COMMIT=dev
+RUN VITE_APP_COMMIT="$APP_COMMIT" VITE_APP_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" npm run build
 
 FROM caddy:2-alpine
 
