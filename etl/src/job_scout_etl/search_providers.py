@@ -6,11 +6,14 @@ A provider reads up to the pages of ranked results the webapp says, page by page
 also ask only for pages published recently, such as in the past week (a Fresh Run); Brave
 runs every query with no such filter (a Full Sweep), since its filter hides most ATS results.
 It keeps a result's title only where its terms allow storing it: Serper's
-results carry their title, Brave's are URLs only. Neither keeps a snippet. Every result's URL
-is the page's own: a Google redirect, which Serper may give instead, is resolved first (see
-`google_redirects`).
+results carry their title, Brave's are URLs only. Neither keeps a snippet.
 
-Every request is retried when the provider could not answer it (see `retries`); any other
+A query is run in two steps: `search` finds its results, and `with_real_links` then replaces
+the links that are not the results' own. Only Serper has any: the Google links it may give
+instead (see `serper_links`), which can take minutes to resolve, so the caller can search on
+in the meantime.
+
+Every search request is retried when the provider could not answer it (see `retries`); any other
 error answer, one still unanswered after the last attempt, or one of a shape the provider
 does not document, fails the query as `SearchFailed`. So does reaching the most requests the
 query may make, retries included, the webapp's share of the Monthly Cap for it: no request is
@@ -22,13 +25,14 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import httpx2
 from pydantic import SecretStr
 
-from job_scout_etl import google_redirects, retries, unstorable
+from job_scout_etl import retries, serper_links
+from job_scout_etl.clock import Clock
 from job_scout_etl.config import EtlSettings
 from job_scout_etl.retries import Answered
 
@@ -64,6 +68,8 @@ class SearchResult:
 
     url: str
     title: str | None
+    # The result as the provider gave it, while its URL is a link still to be resolved
+    unresolved: dict[str, Any] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,15 @@ class SearchProvider(Protocol):
         query fails or not. Raises `SearchFailed`."""
         ...
 
+    async def with_real_links(
+        self, results: Sequence[SearchResult], *, run: str
+    ) -> Sequence[SearchResult]:
+        """The results `search` found, in the same order, each still `unresolved` given its
+        real link or, failing that, its board's, or left out. What it logs names the `run`.
+        Makes no request that counts toward the Monthly Cap. Raises `SearchFailed` when too
+        many are left out."""
+        ...
+
 
 def site_query(phrases: Sequence[str], site: str) -> str:
     """The query both providers understand: each phrase quoted, then `site:`. A double quote
@@ -115,22 +130,29 @@ def site_query(phrases: Sequence[str], site: str) -> str:
 
 class Serper:
     """Serper's Google search API: pages of 10 results, each kept with its title, only those
-    published within a freshness filter when one is given (Google's `tbs=qdr:`). A
-    result Serper links through a Google redirect gets the link that leads to; one whose
-    redirect does not resolve is left out and logged. A query with redirects of which none
-    resolve fails, still giving the results that had their own link, unless each of them holds
-    a character that cannot be stored: those say nothing of whether Google resolves any."""
+    published within a freshness filter when one is given (Google's `tbs=qdr:`). A result
+    Serper links through Google gets the link Serper resolves it to, within a time limit for
+    the whole query, else its board's URL when Serper shows it, else is left out. A query fails
+    when more than half of its Google links are left out, still giving the rest."""
 
     name = "serper"
     URL = "https://google.serper.dev/search"
     PAGE_SIZE = 10
 
     def __init__(
-        self, http: httpx2.AsyncClient, api_key: SecretStr, *, retry_wait_seconds: float
+        self,
+        http: httpx2.AsyncClient,
+        api_key: SecretStr,
+        *,
+        retry_wait_seconds: float,
+        resolve_limit_seconds: float,
+        clock: Clock,
     ) -> None:
         self._http = http
         self._api_key = api_key
         self._retry_wait_seconds = retry_wait_seconds
+        self._resolve_limit_seconds = resolve_limit_seconds
+        self._clock = clock
 
     async def search(
         self,
@@ -157,38 +179,51 @@ class Serper:
                 if len(organic) < self.PAGE_SIZE:
                     break  # the last page
         except SearchFailed as failure:
-            try:
-                failure.found = await self._with_real_links(results, site)
-            except SearchFailed as unresolved:
-                failure.found = unresolved.found
+            failure.found = results
             raise
-        return await self._with_real_links(results, site)
+        return results
 
-    async def _with_real_links(self, results: list[SearchResult], site: str) -> list[SearchResult]:
-        """The results in the same order, each Google redirect replaced with the link it leads
-        to. Raises `SearchFailed` when none resolves of the redirects that could."""
-        redirects = dict.fromkeys(r.url for r in results if google_redirects.is_redirect(r.url))
-        if not redirects:
+    async def with_real_links(
+        self, results: Sequence[SearchResult], *, run: str
+    ) -> Sequence[SearchResult]:
+        items = {r.url: r.unresolved for r in results if r.unresolved is not None}
+        if not items:
             return results
-        resolved = await google_redirects.resolve(
-            self._http, redirects, retry_wait_seconds=self._retry_wait_seconds
+        resolved = await serper_links.resolve(
+            self._http,
+            self._api_key,
+            items,
+            limit_seconds=self._resolve_limit_seconds,
+            clock=self._clock,
+            run=run,
         )
-        if resolved.unresolved:
-            log.warning(
-                "Left out %d of %d Google redirects from Serper on %s: %s",
-                resolved.unresolved.total(),
-                len(redirects),
-                site,
-                resolved.reasons,
-            )
+        boards = {
+            link: board
+            for link, item in items.items()
+            if link not in resolved
+            and (board := serper_links.board_url(item.get("displayedLink"))) is not None
+        }
+        left_out = len(items) - len(resolved) - len(boards)
+        log.log(
+            logging.WARNING if left_out else logging.INFO,
+            "%s: of Serper's %d Google links, %d were resolved, %d replaced by their board and"
+            " %d left out",
+            run,
+            len(items),
+            len(resolved),
+            len(boards),
+            left_out,
+        )
+        links = resolved | boards
         real = [
-            SearchResult(url=resolved.links.get(r.url, r.url), title=r.title)
+            r if r.unresolved is None else SearchResult(url=links[r.url], title=r.title)
             for r in results
-            if r.url not in redirects or r.url in resolved.links
+            if r.unresolved is None or r.url in links
         ]
-        if not resolved.links and not all(unstorable.is_in(redirect) for redirect in redirects):
+        if left_out * 2 > len(items):
             raise SearchFailed(
-                f"None of Serper's {len(redirects)} Google redirects resolved: {resolved.reasons}",
+                f"{left_out} of Serper's {len(items)} Google links were left out: they were not"
+                " resolved, and name no board",
                 found=real,
             )
         return real
@@ -214,14 +249,16 @@ class Serper:
 
 
 def _serper_results(organic: list[dict[str, Any]]) -> list[SearchResult]:
-    """One page's results that have a link, with their titles."""
+    """One page's results that have a link, with their titles, those with one of Google's
+    still to be resolved."""
     results = []
     for item in organic:
         url = _url(item, "link", "Serper")
         if url is not None:
             title = item.get("title")
             title = (title.strip() or None) if isinstance(title, str) else None
-            results.append(SearchResult(url=url, title=title))
+            unresolved = item if serper_links.is_google_link(url) else None
+            results.append(SearchResult(url=url, title=title, unresolved=unresolved))
     return results
 
 
@@ -284,6 +321,11 @@ class Brave:
             raise
         return results
 
+    async def with_real_links(
+        self, results: Sequence[SearchResult], *, run: str
+    ) -> Sequence[SearchResult]:
+        return results  # Brave gives no others
+
     async def _page(self, q: str, offset: int, answered: Answered) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         wait = self._next_request_at - loop.time()
@@ -314,20 +356,27 @@ async def connect(
     keys: Sequence[SearchProviderKey],
     settings: EtlSettings,
     *,
+    clock: Clock,
     transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[list[SearchProvider]]:
     """The providers `keys` are for, in their order, sending their requests over `transport`
     when given (in tests)."""
     async with httpx2.AsyncClient(timeout=_TIMEOUT, transport=transport) as http:
-        yield [_connected(key, http, settings) for key in keys]
+        yield [_connected(key, http, settings, clock) for key in keys]
 
 
 def _connected(
-    key: SearchProviderKey, http: httpx2.AsyncClient, settings: EtlSettings
+    key: SearchProviderKey, http: httpx2.AsyncClient, settings: EtlSettings, clock: Clock
 ) -> SearchProvider:
     match key.provider:
         case Serper.name:
-            return Serper(http, key.api_key, retry_wait_seconds=settings.search_retry_wait_seconds)
+            return Serper(
+                http,
+                key.api_key,
+                retry_wait_seconds=settings.search_retry_wait_seconds,
+                resolve_limit_seconds=settings.search_resolve_limit_seconds,
+                clock=clock,
+            )
         case Brave.name:
             return Brave(
                 http,
