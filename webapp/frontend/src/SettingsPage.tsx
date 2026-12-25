@@ -466,6 +466,9 @@ function ModelsSection() {
       queryClient.setQueryData(listModelsQueryKey(), refreshed)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: listOfferedModelsQueryKey() }),
+        // Whether each step's default can be used, and its recommended choice is offered,
+        // comes from the listing
+        queryClient.invalidateQueries({ queryKey: listDefaultsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: listModelPricesQueryKey() }),
       ])
     },
