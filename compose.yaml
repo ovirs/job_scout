@@ -81,7 +81,11 @@ services:
 
   # Serves the built app with Caddy and proxies /api to the API, except the ETL's /api/etl.
   frontend:
-    build: ./webapp/frontend
+    build:
+      context: ./webapp/frontend
+      args:
+        # The commit the app shows it was built from
+        APP_COMMIT: ${APP_COMMIT:-dev}
     environment:
       API_URL: http://api:8000
     ports:

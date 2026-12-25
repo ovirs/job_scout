@@ -651,20 +651,26 @@ async def api_url(
     return _browser_api
 
 
-@pytest.fixture(scope="session")
-async def _vite_server(_browser_api: str) -> AsyncIterator[str]:
-    vite = FRONTEND / "node_modules" / ".bin" / "vite"
-    assert vite.exists(), "Install the frontend's packages: npm ci in webapp/frontend"
+def vite() -> str:
+    path = FRONTEND / "node_modules" / ".bin" / "vite"
+    assert path.exists(), "Install the frontend's packages: npm ci in webapp/frontend"
+    return str(path)
+
+
+@contextlib.asynccontextmanager
+async def serve_frontend(api_url: str, *command: str) -> AsyncIterator[str]:
+    """The frontend served by this Vite command, in front of the API given."""
     port = _free_port()
-    dev_server = await asyncio.create_subprocess_exec(
-        str(vite),
+    server = await asyncio.create_subprocess_exec(
+        vite(),
+        *command,
         "--host",
         "127.0.0.1",
         "--port",
         str(port),
         "--strictPort",
         cwd=FRONTEND,
-        env={**os.environ, "API_URL": _browser_api},
+        env={**os.environ, "API_URL": api_url},
         stdout=asyncio.subprocess.DEVNULL,
     )
     url = f"http://127.0.0.1:{port}"
@@ -677,12 +683,18 @@ async def _vite_server(_browser_api: str) -> AsyncIterator[str]:
                 except httpx.TransportError:
                     await asyncio.sleep(0.02)
             else:
-                pytest.fail("The frontend's dev server did not start")
+                pytest.fail("The frontend's server did not start")
         yield url
     finally:
-        if dev_server.returncode is None:
-            dev_server.terminate()
-            await dev_server.wait()
+        if server.returncode is None:
+            server.terminate()
+            await server.wait()
+
+
+@pytest.fixture(scope="session")
+async def _vite_server(_browser_api: str) -> AsyncIterator[str]:
+    async with serve_frontend(_browser_api) as url:
+        yield url
 
 
 @pytest.fixture

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, useEffect, useState } from 'react'
 import { AddPosting } from './AddPosting'
 import { getSetupOptions } from './api/@tanstack/react-query.gen'
 import { ApplicationPage, ApplicationsPage } from './ApplicationPage'
+import { AppVersion } from './AppVersion'
 import { ClippingPage } from './ClippingPage'
 import { CostsPage } from './CostsPage'
 import { DealBreakersPage } from './DealBreakersPage'
@@ -147,6 +148,7 @@ function Shell() {
             </div>
           ))}
         </nav>
+        <AppVersion />
       </header>
       <main className="content">
         <WaitBanner />
