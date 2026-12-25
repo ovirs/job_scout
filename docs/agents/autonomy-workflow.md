@@ -13,7 +13,7 @@ Contract for autonomous ticket execution in this repository. Reusable orchestrat
 
 | Role | Provider (`providerInstanceId` / `instanceId`) | Model | Options |
 | --- | --- | --- | --- |
-| Driver / Implementer | `claudeAgent` | `claude-opus-5-5` | `{"effort": "high"}` |
+| Driver / Implementer | `claudeAgent` | `claude-opus-5-6` | `{"effort": "high"}` |
 | Reviewer 1 | `antigravity` | `gemini-4-neon` | `{"thought_level": "high"}` |
 | Reviewer 2 | `codex` | `gpt-6.3-astra` | `{"reasoningEffort": "high"}` |
 
