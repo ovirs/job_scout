@@ -16,6 +16,13 @@ import { ScreeningBanner } from './ScreeningBanner'
 import { WaitBanner } from './WaitBanner'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
+import './prototype/prototype.css'
+import { useData } from './prototype/store'
+import { PrototypeSwitcher, variant } from './prototype/Switcher'
+import { VariantA } from './prototype/VariantA'
+import { VariantB } from './prototype/VariantB'
+import { VariantC } from './prototype/VariantC'
+import { VariantD, homeProblems } from './prototype/VariantD'
 
 type NavPage = { hash: string; label: string; glyph: string; page: ReactNode }
 
@@ -111,8 +118,27 @@ export default function App() {
   return <Shell />
 }
 
+/** PROTOTYPE (#214): the page a variant shows for a route, or null to show the app's own. */
+function prototypePage(page: string, sub: string): ReactNode {
+  if (variant === 'D' && ['#/searches', '#/screening-rules', '#/costs', '#/settings'].includes(page))
+    return <VariantD page={page} sub={sub} />
+  if (page !== '#/settings') return null
+  if (variant === 'A') return <VariantA sub={sub} />
+  if (variant === 'B') return <VariantB sub={sub} />
+  if (variant === 'C') return <VariantC sub={sub} />
+  return null
+}
+
 function Shell() {
-  const hash = useHash()
+  const full = useHash()
+  // PROTOTYPE (#214): a page may have a part of its own, as in #/settings/models
+  const split = /^(#\/(?:settings|searches|screening-rules|costs))(?:\/(.*))?$/.exec(full)
+  const hash = split?.[1] ?? full
+  const sub = split?.[2] ?? ''
+  const marks = homeProblems(useData())
+  useEffect(() => {
+    if (variant !== 'C') window.scrollTo(0, 0)
+  }, [sub])
   const record = recordPage(hash)
   const navPage = PAGES.find((page) => page.hash === hash) ?? JOB_POSTINGS
   const current = record
@@ -141,7 +167,12 @@ function Shell() {
                   <span className="nav-glyph" aria-hidden="true">
                     {page.glyph}
                   </span>
-                  {page.label}
+                  {variant === 'D' && page.hash === '#/settings' ? 'Models & keys' : page.label}
+                  {variant === 'D' && (marks[page.hash]?.length ?? 0) > 0 && (
+                    <span className={`p-dot ${marks[page.hash]?.some((p) => p.tone === 'bad') ? 'bad' : 'warn'}`}>
+                      {marks[page.hash]?.length}
+                    </span>
+                  )}
                 </a>
               ))}
             </div>
@@ -152,9 +183,10 @@ function Shell() {
         <WaitBanner />
         <ScreeningBanner />
         {/* Keyed so that moving between pages never carries one page's state into another */}
-        <Fragment key={current.hash}>{current.page}</Fragment>
+        <Fragment key={current.hash}>{prototypePage(current.hash, sub) ?? current.page}</Fragment>
       </main>
       <AddPosting />
+      <PrototypeSwitcher />
     </div>
   )
 }
