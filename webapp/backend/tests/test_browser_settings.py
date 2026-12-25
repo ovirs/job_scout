@@ -1,6 +1,7 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
-recommended Evaluation default kept through setup, a Search Provider's key added, refused and
+recommended Evaluation default kept through setup and still shown as recommended when an
+answer leaves out its effort, a Search Provider's key added, refused and
 removed, Fresh Runs, Full Sweeps and pages per Search Provider, each saved when the user says,
 a month's estimate of searches before they do, the Monthly Cap and when it stops Discovery,
 Discovery's limit on companies a day's run adds, model prices, and this month's LLM tokens and
@@ -11,7 +12,7 @@ import httpx2
 import psycopg
 import pytest
 from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
-from playwright.async_api import Dialog, Page, expect
+from playwright.async_api import Dialog, Page, Route, expect
 from test_etl_api import report_adapters
 from test_screening_rules import REMOTE_US, STAFF, location, saved, title
 from test_searches import save_key
@@ -117,6 +118,33 @@ async def test_setup_keeps_the_recommended_evaluation_default_and_settings_shows
         ("claude-opus-5-5", None),
         ("claude-opus-5-5", None),
     ]
+
+
+async def test_a_default_matches_its_recommended_choice_when_one_leaves_out_the_effort(
+    page: Page, api_url: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+
+    async def recommend_without_effort(route: Route) -> None:
+        answered = await route.fetch()
+        defaults = await answered.json()
+        for default in defaults:
+            if default["step"] == "evaluation":
+                # The same choice as the default (effort null), with no effort at all
+                default["recommended"] = {"provider": "anthropic", "model": "claude-opus-5-5"}
+        await route.fulfill(response=answered, json=defaults)
+
+    await page.route("**/api/settings/defaults", recommend_without_effort)
+    await page.goto("/#/settings")
+
+    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
+        "listitem", name="Evaluating a Job Posting"
+    )
+    await expect(evaluation).to_contain_text("Claude Opus 5.5")
+    await expect(evaluation.get_by_text("Recommended", exact=True)).to_be_visible()
+    await expect(evaluation.get_by_text("Recommended:")).to_have_count(0)
 
 
 async def test_a_search_providers_key_is_added_refused_and_removed(

@@ -17,6 +17,18 @@ function key(provider: string, model: string) {
   return `${provider}/${model}`
 }
 
+/** Whether two model choices are the same model at the same effort. A missing effort and a
+ * null one both mean the Provider's default, so they match. */
+export function sameChoice(a: ModelChoiceBody | null, b: ModelChoiceBody | null) {
+  return (
+    a !== null &&
+    b !== null &&
+    a.provider === b.provider &&
+    a.model === b.model &&
+    (a.effort ?? null) === (b.effort ?? null)
+  )
+}
+
 /** The offered model a choice names, if it is offered. */
 export function offeredModel(
   models: OfferedModelRead[],

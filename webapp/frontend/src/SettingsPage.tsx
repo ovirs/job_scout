@@ -72,7 +72,13 @@ import { Badge } from './Badge'
 import { CapNotices, day } from './CapNotices'
 import { DiscoveryDraftProvider, hasChanges, useDiscoveryDraft } from './DiscoveryDraft'
 import { DraftPicker, FREQUENCY_NAMES } from './FrequencyPicker'
-import { ModelChoiceFields, PROVIDER_NAMES, offeredModel, validChoice } from './ModelChoiceFields'
+import {
+  ModelChoiceFields,
+  PROVIDER_NAMES,
+  offeredModel,
+  sameChoice,
+  validChoice,
+} from './ModelChoiceFields'
 import {
   MissingPrice,
   ModelPricesSection,
@@ -1291,17 +1297,6 @@ function UsageRow({ row }: { row: TokensUsedRead }) {
       <td>{count(row.output_tokens)}</td>
       <td>{costText(row)}</td>
     </tr>
-  )
-}
-
-/** Whether two model choices are the same model at the same effort. */
-function sameChoice(a: ModelChoiceBody | null, b: ModelChoiceBody | null) {
-  return (
-    a !== null &&
-    b !== null &&
-    a.provider === b.provider &&
-    a.model === b.model &&
-    a.effort === b.effort
   )
 }
 
