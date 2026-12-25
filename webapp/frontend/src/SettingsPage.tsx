@@ -1415,11 +1415,15 @@ function DefaultsSetup() {
   return (
     <>
       <h2>Choose a default model</h2>
-      <p>
-        The model, and its effort where it has one, that reads, evaluates and writes. You can
-        choose another for each step later in Settings: a cheaper one for writing search words,
-        say.
-      </p>
+      {!defaults.isPending && (
+        <p>
+          {chosen.length > 0
+            ? 'The model, and its effort where it has one, for the other steps. The steps listed below keep theirs.'
+            : 'The model, and its effort where it has one, that reads, evaluates and writes.'}{' '}
+          You can choose another for each step later in Settings: a cheaper one for writing search
+          words, say.
+        </p>
+      )}
       {(offered.isPending || defaults.isPending) && <Loading />}
       {(offered.isError || defaults.isError) && <p role="alert">Could not load the models.</p>}
       {chosen.length > 0 && offered.data && (
