@@ -1,11 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import {
   getFirstRunBudgetOptions,
   getLlmUsageOptions,
   getScreeningOptions,
   listAtsFrequenciesOptions,
   listDefaultsOptions,
+  listDefaultsQueryKey,
   listModelPricesOptions,
+  listModelPricesQueryKey,
   listModelsOptions,
   listProvidersOptions,
   listSearchProvidersOptions,
@@ -59,6 +62,7 @@ export function useOverview(): { overview: Overview; failed: boolean } {
   const budget = useQuery(getFirstRunBudgetOptions())
   const usage = useQuery(getLlmUsageOptions())
   const waits = useQuery(listWaitsOptions())
+  useReadAgainOnNewListing(models.data)
   return {
     overview: {
       providers: providers.data,
@@ -87,6 +91,21 @@ export function useOverview(): { overview: Overview; failed: boolean } {
       waits,
     ].some((query) => query.isError),
   }
+}
+
+/** Asking for the models fetches a listing a day old anew, while the defaults and the prices are
+ * read from the listing as it was. So they are asked for again once a new one arrives; a request
+ * already under way is dropped, since it may have read the old one. */
+function useReadAgainOnNewListing(models: ModelsRead | undefined) {
+  const queryClient = useQueryClient()
+  const listed = models?.providers.map((each) => `${each.provider} ${each.fetched_at}`).join()
+  useEffect(() => {
+    if (listed === undefined) return
+    for (const queryKey of [listDefaultsQueryKey(), listModelPricesQueryKey()])
+      void queryClient
+        .cancelQueries({ queryKey })
+        .then(() => queryClient.invalidateQueries({ queryKey }))
+  }, [listed, queryClient])
 }
 
 /** The step whose default model a stage runs on, for each stage that runs on one. */

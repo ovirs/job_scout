@@ -3,22 +3,26 @@ with what each runs on, what it cost and a mark when something holds back its wo
 that open the section a message is about, the Advanced settings, and the width of a phone. What
 each section saves is covered by the other browser tests."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import timedelta
 
 import httpx
 import pytest
 from conftest import set_up_defaults, set_up_provider
-from playwright.async_api import Page, Route, expect
+from playwright.async_api import Page, Response, Route, expect
 from settings_helpers import SECTIONS, section_entry
 from test_etl_api import report_adapters
 from test_first_run_budget import first_runs_spend
 from test_model_prices import UNPRICED
+from test_models import age_listings
 from test_provider_caps import set_cap, spend
 from test_searches import save_key
 from test_waits import NO_CREDIT, api, refused  # noqa: F401  # fixtures
 
 from job_scout.config import Settings
-from job_scout.llm.fake import OPUS, FakeLlm, FakeModelLister
+from job_scout.llm.fake import OPUS, SONNET_5_5, FakeLlm, FakeModelLister
 from job_scout.llm.interface import ListedModel
 from job_scout.runtime import Runtime
 
@@ -313,6 +317,84 @@ async def test_a_default_whose_key_is_gone_is_fixed_in_accounts(
     await notice.get_by_role("link", name="Fix in Accounts").click()
     openai = page.get_by_role("listitem", name="OpenAI")
     await expect(openai.get_by_role("alert")).to_contain_text("cannot be used")
+
+
+@pytest.mark.parametrize(
+    ("listed", "chosen", "why"),
+    [
+        (SONNET_5_5, SONNET_5_5, f"does not offer {OPUS.id}"),
+        (replace(OPUS, efforts=()), OPUS, f"{OPUS.id} does not take the effort high"),
+    ],
+    ids=["no longer listed", "no longer takes the effort"],
+)
+async def test_a_default_that_models_and_prices_cannot_fix_is_changed_where_it_shows(
+    page: Page,
+    api_url: str,
+    fake_lister: FakeModelLister,
+    listed: ListedModel,
+    chosen: ListedModel,
+    why: str,
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await everything_works(client)
+        choice = {"provider": "anthropic", "model": OPUS.id, "effort": "high"}
+        await client.put("/api/settings/defaults", json={"evaluation": choice})
+        fake_lister.listings["anthropic"] = [listed]
+        await client.post("/api/settings/models/refresh")
+
+    await page.goto("/#/settings/evaluate")
+
+    notice = page.get_by_role("alert").filter(has_text="for evaluating postings cannot be used")
+    await expect(notice).to_contain_text(why)
+    await expect(notice.get_by_role("link")).to_have_count(0)
+    default = page.get_by_role("group", name="Default model")
+    await default.get_by_label("Model").select_option(f"anthropic/{chosen.id}")
+    await default.get_by_role("button", name="Save").click()
+    await expect(notice).to_have_count(0)
+    assert "Evaluate" not in await marked(page)
+
+
+@pytest.mark.parametrize("last", ["the models", "the defaults"])
+async def test_a_default_its_provider_withdrew_is_marked_once_a_day_old_listing_is_replaced(
+    page: Page, api_url: str, settings: Settings, fake_lister: FakeModelLister, last: str
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await everything_works(client)
+    fake_lister.listings["anthropic"] = [SONNET_5_5]
+    age_listings(settings, by=timedelta(days=1))
+    defaults_read, models_answered = asyncio.Event(), asyncio.Event()
+
+    async def read_the_old_listing(route: Route) -> None:
+        if defaults_read.is_set():
+            await route.continue_()
+            return
+        answered = await route.fetch()
+        body = await answered.body()
+        defaults_read.set()
+        if last == "the defaults":
+            await models_answered.wait()
+            await asyncio.sleep(0.2)
+        await route.fulfill(status=200, content_type="application/json", body=body)
+
+    async def wait_for_the_defaults(route: Route) -> None:
+        await defaults_read.wait()
+        if last == "the models":
+            await asyncio.sleep(0.2)
+        await route.continue_()
+
+    def answered(response: Response) -> None:
+        if response.url.endswith("/api/settings/models"):
+            models_answered.set()
+
+    page.on("response", answered)
+    await page.route("**/api/settings/defaults", read_the_old_listing)
+    await page.route("**/api/settings/models", wait_for_the_defaults)
+
+    await page.goto("/#/settings/screen")
+
+    await expect(section_entry(page, "Evaluate").locator(".mark")).to_have_attribute(
+        "title", "The default model for evaluating postings cannot be used"
+    )
 
 
 async def test_the_thresholds_are_closed_and_say_how_many_differ_from_the_defaults(

@@ -160,18 +160,28 @@ function modelProblems(overview: Overview): Problem[] {
   const found: Problem[] = []
   for (const { step, choice, problem, unpriced } of overview.defaults ?? []) {
     if (!choice) continue
-    const hasKey = overview.providers?.some((each) => each.provider === choice.provider && each.key)
-    if (problem)
+    if (problem) {
+      const noKey = overview.providers?.some(
+        (each) => each.provider === choice.provider && !each.key,
+      )
+      const hidden = overview.models?.providers.some((each) =>
+        each.models.some(
+          (model) =>
+            model.hidden && model.provider === choice.provider && model.id === choice.model,
+        ),
+      )
       found.push({
         id: `default-${step}`,
         tone: 'bad',
         title: `The default model for ${STEP_WORK[step]} cannot be used`,
-        detail: `${problem}. Its runs fail until you choose another.`,
+        detail: `${problem}. Its runs fail until you ${hidden ? 'offer it again or ' : ''}choose another.`,
         stages: [STEP_STAGES[step]],
-        fix: hasKey ? 'models' : 'accounts',
-        account: hasKey ? undefined : choice.provider,
+        // Only a hidden model can be offered again. One its Provider withdrew, or that no longer
+        // takes the effort, is replaced where its stage picks the model
+        fix: noKey ? 'accounts' : hidden ? 'models' : STEP_STAGES[step],
+        account: noKey ? choice.provider : undefined,
       })
-    else if (unpriced)
+    } else if (unpriced)
       found.push({
         id: `unpriced-${step}`,
         tone: 'warn',

@@ -45,7 +45,8 @@ async def test_the_budget_is_set_and_once_spent_settings_the_banner_and_the_cost
     await expect(banner).to_contain_text(
         "First Runs used up the First Run Budget. 2 postings wait."
     )
-    await expect(banner).to_contain_text("once you raise or turn off the First Run Budget")
+    raise_budget = banner.get_by_role("link", name="raise or turn off the First Run Budget")
+    await expect(raise_budget).to_have_attribute("href", "#/settings/discover")
     await expect(banner.get_by_role("button")).to_have_count(0)
 
     await page.goto("/#/costs")

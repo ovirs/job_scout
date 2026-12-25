@@ -48,6 +48,8 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
     banner = page.get_by_role("status", name="Automatic work on Google waits")
     await expect(banner).to_contain_text("Google reached its Monthly Cap. 1 posting waits.")
     await expect(banner).to_contain_text(resumes.replace("resumes", "Work resumes"))
+    raise_cap = banner.get_by_role("link", name="raise or turn off the cap in Settings")
+    await expect(raise_cap).to_have_attribute("href", "#/settings/accounts")
     await expect(page.get_by_text("Automatic work on this posting waits for its")).to_be_visible()
 
     await page.goto("/")

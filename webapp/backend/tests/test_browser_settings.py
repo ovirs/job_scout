@@ -87,7 +87,8 @@ async def test_a_steps_default_is_changed_and_a_default_that_cannot_be_used_is_f
         problem = page.get_by_role("alert").filter(has_text="for evaluating postings")
         await expect(problem).to_contain_text(
             "The default model for evaluating postings cannot be used. Anthropic does not offer"
-            " claude-opus-5-5, or it is hidden. Its runs fail until you choose another."
+            " claude-opus-5-5, or it is hidden. Its runs fail until you offer it again or choose"
+            " another."
         )
         await problem.get_by_role("link", name="Fix in Models and prices").click()
         await page.get_by_role("button", name="Offer claude-opus-5-5 again").click()
