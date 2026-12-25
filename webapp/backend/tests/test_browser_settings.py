@@ -1,12 +1,13 @@
-"""The Settings page in the browser: Provider keys shown masked, removing the last one
+"""The sections of the Settings page in the browser (`test_browser_settings_structure.py` has how
+they fit together): Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
 recommended Evaluation default kept through setup and still shown as recommended when an
 answer leaves out its effort, which steps setup says its model is for, each default's
 recommendation and problem shown anew when the models are refreshed, a Search Provider's
 key added, refused and removed, Fresh Runs, Full Sweeps and pages per Search Provider, each
 saved when the user says, a month's estimate of searches before they do, the Monthly Cap and
-when it stops Discovery, Discovery's limit on companies a day's run adds, model prices, and
-this month's LLM tokens and their cost."""
+when it stops Discovery, Discovery's limit on companies a day's run adds, model prices, and,
+on the Costs page, this month's LLM tokens and their cost."""
 
 import httpx
 import httpx2
@@ -14,6 +15,7 @@ import psycopg
 import pytest
 from conftest import TEST_KEY, FakeSearchProviders, set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Page, Route, expect
+from settings_helpers import section_entry
 from test_etl_api import report_adapters
 from test_screening_rules import REMOTE_US, STAFF, location, saved, title
 from test_searches import save_key
@@ -37,7 +39,7 @@ async def test_removing_the_last_key_returns_the_app_to_the_setup_screen(
         await dialog.accept()
 
     page.on("dialog", accept)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/accounts")
     anthropic = page.get_by_role("listitem", name="Anthropic")
     await expect(anthropic).to_contain_text("sk-…0000")
     await expect(anthropic).not_to_contain_text(TEST_KEY)
@@ -52,15 +54,15 @@ async def test_a_model_hidden_in_settings_is_no_longer_offered(page: Page, api_u
         await set_up_provider(client)
         await set_up_defaults(client)
 
-        await page.goto("/#/settings")
-        opus = page.get_by_role("list", name="Anthropic models").get_by_role(
-            "listitem", name="Claude Opus 5.5"
+        await page.goto("/#/settings/models")
+        opus = page.get_by_role("table", name="Models and prices").get_by_role(
+            "row", name="Claude Opus 5.5"
         )
         await expect(opus).to_contain_text("claude-opus-5-5")
-        await opus.get_by_role("button", name="Hide").click()
+        await opus.get_by_role("button", name="Hide claude-opus-5-5").click()
 
         await expect(opus).to_contain_text("Hidden")
-        await expect(opus.get_by_role("button", name="Offer again")).to_be_visible()
+        await expect(opus.get_by_role("button", name="Offer claude-opus-5-5 again")).to_be_visible()
         assert (await client.get("/api/models")).json() == []
 
 
@@ -71,22 +73,28 @@ async def test_a_steps_default_is_changed_and_a_default_that_cannot_be_used_is_f
         await set_up_provider(client)
         await set_up_defaults(client)
 
-        await page.goto("/#/settings")
-        evaluation = page.get_by_role("listitem", name="Evaluating a Job Posting")
+        await page.goto("/#/settings/evaluate")
+        evaluation = page.get_by_role("group", name="Default model")
         await expect(evaluation).to_contain_text("Claude Opus 5.5")
         await evaluation.get_by_label("Effort").select_option("max")
         await evaluation.get_by_role("button", name="Save").click()
         await expect(evaluation).to_contain_text("effort max")
 
-        opus = page.get_by_role("list", name="Anthropic models").get_by_role(
-            "listitem", name="Claude Opus 5.5"
-        )
-        await opus.get_by_role("button", name="Hide").click()
+        await page.goto("/#/settings/models")
+        await page.get_by_role("button", name="Hide claude-opus-5-5").click()
+        await section_entry(page, "Evaluate").click()
 
-        await expect(evaluation.get_by_role("alert")).to_have_text(
-            "This default cannot be used: Anthropic does not offer claude-opus-5-5, or it is"
-            " hidden. Runs of this step fail until you choose another."
+        problem = page.get_by_role("alert").filter(has_text="for evaluating postings")
+        await expect(problem).to_contain_text(
+            "The default model for evaluating postings cannot be used. Anthropic does not offer"
+            " claude-opus-5-5, or it is hidden. Its runs fail until you offer it again or choose"
+            " another."
         )
+        await problem.get_by_role("link", name="Fix in Models and prices").click()
+        await page.get_by_role("button", name="Offer claude-opus-5-5 again").click()
+        await section_entry(page, "Evaluate").click()
+        await expect(evaluation).to_contain_text("effort max")
+        await expect(problem).to_have_count(0)
         defaults = (await client.get("/api/settings/defaults")).json()
         assert [default["choice"]["effort"] for default in defaults] == [None, "max", None, None]
 
@@ -116,9 +124,8 @@ async def test_setup_keeps_the_recommended_evaluation_default_and_settings_shows
     await expect(page.get_by_text("reads, evaluates and writes")).to_have_count(0)
     await page.get_by_role("button", name="Use for the other steps").click()
 
-    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
-        "listitem", name="Evaluating a Job Posting"
-    )
+    await section_entry(page, "Evaluate").click()
+    evaluation = page.get_by_role("group", name="Default model")
     await expect(evaluation).to_contain_text("claude-sonnet-5-5, effort medium")
     await expect(evaluation).to_contain_text("Recommended")
     async with httpx.AsyncClient(base_url=api_url) as client:
@@ -156,22 +163,19 @@ async def test_a_default_matches_its_recommended_choice_when_one_leaves_out_the_
     async with httpx.AsyncClient(base_url=api_url) as client:
         await set_up_provider(client)
         await set_up_defaults(client)
+        defaults = (await client.get("/api/settings/defaults")).json()
+    for default in defaults:
+        if default["step"] == "evaluation":
+            # The same choice as the default (effort null), with no effort at all
+            default["recommended"] = {"provider": "anthropic", "model": "claude-opus-5-5"}
 
     async def recommend_without_effort(route: Route) -> None:
-        answered = await route.fetch()
-        defaults = await answered.json()
-        for default in defaults:
-            if default["step"] == "evaluation":
-                # The same choice as the default (effort null), with no effort at all
-                default["recommended"] = {"provider": "anthropic", "model": "claude-opus-5-5"}
-        await route.fulfill(response=answered, json=defaults)
+        await route.fulfill(json=defaults)
 
     await page.route("**/api/settings/defaults", recommend_without_effort)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/evaluate")
 
-    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
-        "listitem", name="Evaluating a Job Posting"
-    )
+    evaluation = page.get_by_role("group", name="Default model")
     await expect(evaluation).to_contain_text("Claude Opus 5.5")
     await expect(evaluation.get_by_text("Recommended", exact=True)).to_be_visible()
     await expect(evaluation.get_by_text("Recommended:")).to_have_count(0)
@@ -184,22 +188,24 @@ async def test_refreshing_the_models_shows_each_defaults_recommendation_and_prob
         await set_up_provider(client)
         await set_up_defaults(client)
 
-    await page.goto("/#/settings")
-    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
-        "listitem", name="Evaluating a Job Posting"
-    )
+    await page.goto("/#/settings/evaluate")
+    evaluation = page.get_by_role("group", name="Default model")
+    problem = page.get_by_role("alert").filter(has_text="The default model for evaluating postings")
     await expect(evaluation).to_contain_text("Claude Opus 5.5")
     await expect(evaluation.get_by_text("Recommended:")).to_have_count(0)
-    await expect(evaluation.get_by_role("alert")).to_have_count(0)
+    await expect(problem).to_have_count(0)
 
     fake_lister.listings["anthropic"] = [SONNET_5_5]
+    await section_entry(page, "Models and prices").click()
     await page.get_by_role("button", name="Refresh").click()
+    await expect(page.get_by_role("row", name="Claude Sonnet 5.5")).to_be_visible()
+    await section_entry(page, "Evaluate").click()
 
     await expect(evaluation.get_by_text("Recommended:")).to_contain_text(
         "Claude Sonnet 5.5 claude-sonnet-5-5, effort medium"
     )
-    await expect(evaluation.get_by_role("alert")).to_contain_text(
-        "This default cannot be used: Anthropic does not offer claude-opus-5-5"
+    await expect(problem).to_contain_text(
+        "cannot be used. Anthropic does not offer claude-opus-5-5"
     )
 
 
@@ -214,8 +220,8 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
         await dialog.accept()
 
     page.on("dialog", accept)
-    no_key = page.get_by_text("No key is set, so Discovery makes no searches.")
-    await page.goto("/#/settings")
+    no_key = page.get_by_text("No Search Provider has a key. Start with Serper.")
+    await page.goto("/#/settings/accounts")
     serper = page.get_by_role("list", name="Search Providers").get_by_role(
         "listitem", name="Serper"
     )
@@ -253,7 +259,7 @@ async def test_a_search_providers_key_is_added_refused_and_removed(
     await expect(page.get_by_text("No Searches yet.")).to_be_visible()
     await expect(notice).to_be_hidden()
 
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/accounts")
     await serper.get_by_role("button", name="Remove key").click()
     await expect(serper).to_contain_text("No key")
     await expect(no_key).to_be_visible()
@@ -267,8 +273,8 @@ async def test_how_often_each_ats_and_search_provider_is_searched_is_set(
         await set_up_defaults(client)
         await report_adapters(client, "lever")
 
-    await page.goto("/#/settings")
-    atss = page.get_by_role("region", name="ATSs searched")
+    await page.goto("/#/settings/discover")
+    atss = page.get_by_role("list", name="ATSs searched")
     lever = atss.get_by_role("listitem", name="Lever")
     icims = atss.get_by_role("listitem", name="iCIMS")
     await expect(lever).to_contain_text("Supported")
@@ -280,7 +286,7 @@ async def test_how_often_each_ats_and_search_provider_is_searched_is_set(
     await expect(icims).to_contain_text("Not saved")
     await icims.get_by_role("button", name="Save Search iCIMS").click()
     await expect(icims).to_contain_text("Saved")
-    brave = page.get_by_role("list", name="Search Providers").get_by_role("listitem", name="Brave")
+    brave = page.get_by_role("group", name="Brave")
     await expect(brave.get_by_label("Search through Brave")).to_have_value("weekly")
     await brave.get_by_label("Search through Brave").select_option("off")
     await brave.get_by_role("button", name="Save Search through Brave").click()
@@ -299,33 +305,29 @@ async def test_fresh_runs_full_sweeps_and_pages_are_set_and_a_filter_that_misses
         await set_up_defaults(client)
         await report_adapters(client, "lever")  # searched every 3 days
 
-    await page.goto("/#/settings")
-    providers = page.get_by_role("list", name="Search Providers")
-    serper = providers.get_by_role("listitem", name="Serper")
-    brave = providers.get_by_role("listitem", name="Brave")
-    freshness = serper.get_by_label("Fresh Runs on Serper ask for pages from")
-    full_sweep = serper.get_by_label("Full Sweeps on Serper")
+    await page.goto("/#/settings/discover")
+    serper = page.get_by_role("group", name="Serper")
+    brave = page.get_by_role("group", name="Brave")
+    freshness = serper.get_by_label("Fresh Runs ask for pages from")
+    full_sweep = serper.get_by_label("Full Sweeps")
     await expect(freshness).to_have_value("past_week")
     await expect(full_sweep).to_have_value("every_4_weeks")
     await expect(serper.get_by_label("Pages read per run on Serper")).to_have_value("6")
     await expect(brave.get_by_label("Pages read per run on Brave")).to_have_value("2")
-    await expect(brave.get_by_label("Fresh Runs on Brave ask for pages from")).to_have_count(0)
+    await expect(brave.get_by_label("Fresh Runs ask for pages from")).to_have_count(0)
+    await expect(brave).to_contain_text("Always runs Full Sweeps")
 
-    save_freshness = serper.get_by_role(
-        "button", name="Save Fresh Runs on Serper ask for pages from"
-    )
+    save_freshness = serper.get_by_role("button", name="Save Fresh Runs ask for pages from")
     await freshness.select_option("past_day")
     await save_freshness.click()
     await expect(serper.get_by_role("alert")).to_contain_text(
         "Fresh Runs on Serper look back only the past day, but Discovery would search Lever"
         " every 3 days: the days in between would be missed."
     )
-    await serper.get_by_role(
-        "button", name="Discard Fresh Runs on Serper ask for pages from"
-    ).click()
+    await serper.get_by_role("button", name="Discard Fresh Runs ask for pages from").click()
     await expect(freshness).to_have_value("past_week")
 
-    lever = page.get_by_role("region", name="ATSs searched").get_by_role("listitem", name="Lever")
+    lever = page.get_by_role("list", name="ATSs searched").get_by_role("listitem", name="Lever")
     await lever.get_by_label("Search Lever").select_option("daily")
     await lever.get_by_role("button", name="Save Search Lever").click()
     await expect(lever).to_contain_text("Saved")
@@ -333,7 +335,7 @@ async def test_fresh_runs_full_sweeps_and_pages_are_set_and_a_filter_that_misses
     await save_freshness.click()
     await expect(serper).to_contain_text("Saved")
     await full_sweep.select_option("every_week")
-    await serper.get_by_role("button", name="Save Full Sweeps on Serper").click()
+    await serper.get_by_role("button", name="Save Full Sweeps").click()
     await brave.get_by_label("Pages read per run on Brave").select_option("4")
     await brave.get_by_role("button", name="Save Pages read per run on Brave").click()
     await expect(brave).to_contain_text("Saved")
@@ -359,11 +361,9 @@ async def test_a_months_estimate_follows_changes_on_screen_before_they_are_saved
         await save_key(client)
         await saved(client, [title(STAFF)], [location(REMOTE_US, search_words=["remote"])])
 
-    await page.goto("/#/settings")
-    serper = page.get_by_role("list", name="Search Providers").get_by_role(
-        "listitem", name="Serper"
-    )
-    month = page.get_by_role("region", name="A month of searches").get_by_role(
+    await page.goto("/#/settings/discover")
+    serper = page.get_by_role("group", name="Serper")
+    month = page.get_by_role("list", name="A month of searches").get_by_role(
         "listitem", name="Serper a month"
     )
     # Every 3 days for 30 days, and a Full Sweep 4 weeks after the first: 11 runs of 6 pages
@@ -371,9 +371,18 @@ async def test_a_months_estimate_follows_changes_on_screen_before_they_are_saved
 
     await serper.get_by_label("Pages read per run on Serper").select_option("3")
     await expect(month).to_contain_text("about 33 requests a month, in 11 runs (66 as saved)")
-    lever = page.get_by_role("region", name="ATSs searched").get_by_role("listitem", name="Lever")
+    lever = page.get_by_role("list", name="ATSs searched").get_by_role("listitem", name="Lever")
     await lever.get_by_label("Search Lever").select_option("weekly")
     await expect(month).to_contain_text("about 15 requests a month, in 5 runs (66 as saved)")
+
+    # The changes stay while the user looks at another section
+    await section_entry(page, "Accounts").click()
+    await expect(month).to_be_hidden()
+    await section_entry(page, "Discover").click()
+    await expect(month).to_contain_text("about 15 requests a month, in 5 runs (66 as saved)")
+    await expect(serper.get_by_role("combobox", name="Pages read per run on Serper")).to_have_value(
+        "3"
+    )
 
     await page.reload()  # nothing was saved
     await expect(month).to_contain_text("about 66 requests a month, in 11 runs")
@@ -394,7 +403,7 @@ async def test_a_monthly_cap_is_set_and_settings_and_searches_say_when_it_stops_
         await set_up_defaults(client)
         await save_key(client)  # its check: one request
 
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/accounts")
     cap = page.get_by_role("form", name="Monthly Cap on Serper")
     await expect(cap).to_contain_text(
         "This month: 1 requests used of its Monthly Cap of 2000, 1999 left."
@@ -413,10 +422,11 @@ async def test_a_monthly_cap_is_set_and_settings_and_searches_say_when_it_stops_
     await expect(notice).to_contain_text(stopped)
     await page.goto("/#/searches")
     await expect(notice).to_contain_text(stopped)
-    settings_text = await notice.inner_text()
+    searches_text = await notice.inner_text()
 
-    await page.goto("/#/settings")
-    assert await notice.inner_text() == settings_text  # word for word, the date too
+    await notice.get_by_role("link", name="raise its cap").click()
+    await expect(cap).to_be_visible()
+    assert searches_text in await notice.inner_text()  # word for word, the date too
 
     # A cap fewer than a run's pages never resumes on its own
     await cap.get_by_label("Requests a month").fill("4")
@@ -439,8 +449,8 @@ async def test_discoverys_limit_on_companies_per_run_is_changed_and_turned_off(
         await set_up_provider(client)
         await set_up_defaults(client)
 
-    await page.goto("/#/settings")
-    form = page.get_by_role("form", name="Discovery", exact=True)
+    await page.goto("/#/settings/discover")
+    form = page.get_by_role("form", name="New companies")
     limited = form.get_by_label("Limit companies added per run")
     per_run = form.get_by_label("Companies per run")
     await expect(limited).to_be_checked()
@@ -474,7 +484,7 @@ async def test_this_months_llm_tokens_are_shown_per_provider_model_and_step(
     async with httpx.AsyncClient(base_url=api_url) as client:
         await set_up_provider(client)
         await set_up_defaults(client)
-    await page.goto("/#/settings")
+    await page.goto("/#/costs")
     await expect(page.get_by_text("No LLM calls yet this month.")).to_be_visible()
 
     with psycopg.connect(settings.database_url) as conn:
@@ -514,19 +524,17 @@ async def test_a_model_with_no_price_is_a_default_only_once_its_price_is_added(
         await set_up_provider(client)
         await set_up_defaults(client)
         await client.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/evaluate")
 
-    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
-        "listitem", name="Evaluating a Job Posting"
-    )
+    evaluation = page.get_by_role("group", name="Default model")
     await evaluation.get_by_label("Model").select_option("openai/gpt-5")
     await evaluation.get_by_role("button", name="Save").click()
     await expect(evaluation.get_by_role("alert")).to_contain_text("gpt-5 has no price.")
 
-    await page.get_by_text("OpenAI: ").click()
-    openai = page.get_by_role("table", name="OpenAI model prices")
-    await openai.get_by_role("button", name="Add the price of gpt-5", exact=True).click()
-    form = openai.get_by_role("form", name="Price of gpt-5")
+    await section_entry(page, "Models and prices").click()
+    table = page.get_by_role("table", name="Models and prices")
+    await table.get_by_role("button", name="Add the price of gpt-5", exact=True).click()
+    form = table.get_by_role("form", name="Price of gpt-5")
     for part, price in (
         ("Input", "1.25"),
         ("Cache read", "0.125"),
@@ -536,8 +544,11 @@ async def test_a_model_with_no_price_is_a_default_only_once_its_price_is_added(
         await form.get_by_label(part).fill(price)
     await form.get_by_role("button", name="Save price").click()
 
-    row = openai.get_by_role("row").filter(has=page.get_by_text("gpt-5", exact=True))
-    await expect(row).to_contain_text("gpt-5 Yours$1.25$0.125$1.25$10.00")
+    row = table.get_by_role("row", name="GPT-5 OpenAI")
+    await expect(row).to_contain_text("Your price")
+    await expect(row).to_contain_text("$1.25$0.125$1.25$10.00")
+    await section_entry(page, "Evaluate").click()
+    await evaluation.get_by_label("Model").select_option("openai/gpt-5")
     await evaluation.get_by_role("button", name="Save").click()
     await expect(evaluation).to_contain_text("GPT-5 gpt-5, Provider default effort")
 
@@ -546,20 +557,20 @@ async def test_a_shipped_price_is_replaced_and_taken_back(page: Page, api_url: s
     async with httpx.AsyncClient(base_url=api_url) as client:
         await set_up_provider(client)
         await set_up_defaults(client)
-    await page.goto("/#/settings")
-    await page.get_by_text("Anthropic: ").click()
-    table = page.get_by_role("table", name="Anthropic model prices")
+    await page.goto("/#/settings/models")
+    table = page.get_by_role("table", name="Models and prices")
     row = table.get_by_role("row").filter(has=page.get_by_text("claude-opus-5-5", exact=True))
-    await expect(row).to_contain_text("claude-opus-5-5 $4.00$0.20$5.00$20.00")
+    await expect(row).to_contain_text("$4.00$0.20$5.00$20.00")
 
     await row.get_by_role("button", name="Change the price of claude-opus-5-5").click()
     await table.get_by_label("Output").fill("0")
     await table.get_by_role("button", name="Save price").click()
-    await expect(row).to_contain_text("claude-opus-5-5 Yours$4.00$0.20$5.00$0.00")
+    await expect(row).to_contain_text("$4.00$0.20$5.00$0.00")
+    await expect(row).to_contain_text("Your price")
 
     await row.get_by_role("button", name="Change the price of claude-opus-5-5").click()
     await table.get_by_role("button", name="Drop your price").click()
-    await expect(row).to_contain_text("claude-opus-5-5 $4.00$0.20$5.00$20.00")
+    await expect(row).to_contain_text("$4.00$0.20$5.00$20.00")
 
 
 async def test_setup_asks_for_the_price_of_a_model_that_has_none(

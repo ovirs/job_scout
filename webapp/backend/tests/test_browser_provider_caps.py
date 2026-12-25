@@ -25,7 +25,7 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     spend(settings, 9.5, provider="google")
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/accounts")
     cap = page.get_by_role("form", name="Monthly Cap on Google")
     await expect(cap).to_contain_text("This month: $9.50 of its Monthly Cap of $25.00, for 1 call")
     await expect(cap.get_by_label("Dollars a month")).to_have_value("25")
@@ -35,7 +35,9 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
 
     first = date.fromisoformat(first_of_next_month())
     resumes = f"resumes on {first.day} {first:%B %Y} (UTC)"
-    await expect(cap.get_by_role("alert")).to_contain_text(resumes)
+    await expect(page.get_by_role("listitem", name="Google").get_by_role("alert")).to_contain_text(
+        resumes
+    )
 
     await ingested(api, pulled("p1"))
     await run_queued_tasks()
@@ -46,6 +48,8 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
     banner = page.get_by_role("status", name="Automatic work on Google waits")
     await expect(banner).to_contain_text("Google reached its Monthly Cap. 1 posting waits.")
     await expect(banner).to_contain_text(resumes.replace("resumes", "Work resumes"))
+    raise_cap = banner.get_by_role("link", name="raise or turn off the cap in Settings")
+    await expect(raise_cap).to_have_attribute("href", "#/settings/accounts")
     await expect(page.get_by_text("Automatic work on this posting waits for its")).to_be_visible()
 
     await page.goto("/")
@@ -69,7 +73,7 @@ async def test_a_cap_is_set_and_once_reached_the_banner_says_so_and_a_posting_is
     # Turned off, nothing waits any more
     await set_cap(api, None, "google")
     await run_queued_tasks()
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/accounts")
     await page.reload()
     await expect(cap.get_by_role("checkbox")).not_to_be_checked()
     await expect(banner).to_be_hidden()

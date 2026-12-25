@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { listWaitsOptions, tryWaitAgainMutation } from './api/@tanstack/react-query.gen'
 import type { WaitRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
 import { refusal } from './refusal'
+import { sectionHref } from './settings/sections'
 
 // How often a view of waiting work looks again: a wait's call may go through at any time,
 // tried by the worker or made by the user, and work then resumes
@@ -83,28 +85,46 @@ function postingsWaiting(count: number): string {
   return count === 1 ? '1 posting waits.' : `${count} postings wait.`
 }
 
-function resumes(wait: WaitRead, name: string): string {
+/** What resumes the work, with a link to the section of Settings where the user can. */
+function resumes(wait: WaitRead, name: string): ReactNode {
   switch (wait.reason) {
     case 'account': {
       const at = wait.next_try_at
         ? new Date(wait.next_try_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : null
-      const next = at ? ` One call is tried again at ${at}.` : ''
-      const fix = `add credit with ${name}, or save a new key in Settings`
-      return `Work resumes once a call goes through: ${fix}.${next}`
+      return (
+        <>
+          Work resumes once a call goes through: add credit with {name}, or{' '}
+          <a href={sectionHref('accounts')}>save a new key in Settings</a>.
+          {at && ` One call is tried again at ${at}.`}
+        </>
+      )
     }
     case 'monthly_cap':
       return (
-        `Work resumes on ${wait.resumes_on ? day(wait.resumes_on) : 'the first of next month'} ` +
-        '(UTC), or once you raise or turn off the cap in Settings. First Runs do not count ' +
-        'toward it, so it holds none of their work.'
+        <>
+          Work resumes on {wait.resumes_on ? day(wait.resumes_on) : 'the first of next month'}{' '}
+          (UTC), or once you{' '}
+          <a href={sectionHref('accounts')}>raise or turn off the cap in Settings</a>. First Runs
+          do not count toward it, so it holds none of their work.
+        </>
       )
     case 'first_run_budget':
       return (
-        'Their work resumes once you raise or turn off the First Run Budget in Settings: no new ' +
-        'month renews it. Other work goes on.'
+        <>
+          Their work resumes once you{' '}
+          <a href={sectionHref('discover')}>
+            raise or turn off the First Run Budget in Settings
+          </a>
+          : no new month renews it. Other work goes on.
+        </>
       )
     case 'no_price':
-      return 'Work resumes once you add its price under Model prices in Settings.'
+      return (
+        <>
+          Work resumes once you{' '}
+          <a href={sectionHref('models')}>add its price under Models and prices in Settings</a>.
+        </>
+      )
   }
 }

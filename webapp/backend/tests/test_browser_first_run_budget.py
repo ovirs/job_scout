@@ -25,19 +25,18 @@ async def test_the_budget_is_set_and_once_spent_settings_the_banner_and_the_cost
 ) -> None:
     first_runs_spend(settings, 9.5, provider="google")
     ids = await first_run_board(api, settings, old=OLD, newest=NEWEST)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/discover")
     budget = page.get_by_role("form", name="First Run Budget")
     amount = budget.get_by_label("Dollars for all First Runs")
     await expect(budget).to_contain_text("Spent: $9.50 of $75.00, for 1 call.")
     await expect(amount).to_have_value("75")
-    await expect(budget.get_by_role("alert")).to_be_hidden()
+    spent = page.get_by_role("alert").filter(has_text="First Runs used up the First Run Budget")
+    await expect(spent).to_be_hidden()
 
     await amount.fill("9.5")
     await budget.get_by_role("button", name="Save budget").click()
 
-    await expect(budget.get_by_role("alert")).to_contain_text(
-        "First Runs used up the First Run Budget"
-    )
+    await expect(spent).to_contain_text("Their work waits until you raise it or turn it off.")
 
     await queue_automatic(runtime, *ids.values())
     await run_queued_tasks()
@@ -46,14 +45,15 @@ async def test_the_budget_is_set_and_once_spent_settings_the_banner_and_the_cost
     await expect(banner).to_contain_text(
         "First Runs used up the First Run Budget. 2 postings wait."
     )
-    await expect(banner).to_contain_text("once you raise or turn off the First Run Budget")
+    raise_budget = banner.get_by_role("link", name="raise or turn off the First Run Budget")
+    await expect(raise_budget).to_have_attribute("href", "#/settings/discover")
     await expect(banner.get_by_role("button")).to_have_count(0)
 
     await page.goto("/#/costs")
     await expect(page.get_by_text("Spent of the First Run Budget: $9.50 of $9.50.")).to_be_visible()
 
     # Turned off, nothing waits any more
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/discover")
     await budget.get_by_role("checkbox").uncheck()
     await budget.get_by_role("button", name="Save budget").click()
     await expect(budget).to_contain_text("Saved")

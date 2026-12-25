@@ -38,6 +38,8 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
     await expect(banner).to_contain_text("3 postings wait.")
     await expect(banner).to_contain_text(NO_CREDIT.reason)
     await expect(banner).to_contain_text("One call is tried again at")
+    new_key = banner.get_by_role("link", name="save a new key in Settings")
+    await expect(new_key).to_have_attribute("href", "#/settings/accounts")
     await expect(page.get_by_text("Automatic work on this posting waits")).to_be_visible()
 
     fake_llm.evaluation.respond_with(NO_DEAL_BREAKERS_JUDGED)
@@ -74,7 +76,8 @@ async def test_the_banner_names_the_model_whose_price_is_missing(
     banner = page.get_by_role("status", name="Automatic work on gpt-5 waits")
     await expect(banner).to_contain_text("gpt-5 has no price")
     await expect(banner).to_contain_text("1 posting waits.")
-    await expect(banner).to_contain_text("add its price under Model prices in Settings")
+    fix = banner.get_by_role("link", name="add its price under Models and prices in Settings")
+    await expect(fix).to_have_attribute("href", "#/settings/models")
     await expect(banner.get_by_role("button")).to_have_count(0)
 
     await save_price(api)
