@@ -4,26 +4,14 @@ import {
   saveDiscoveryThresholdsMutation,
   savePostingThresholdsMutation,
   switchScreeningModelMutation,
-} from './api/@tanstack/react-query.gen'
-import { previewPostingThresholds } from './api/sdk.gen'
-import type { PostingThresholdsBody, ScreeningRead, ThresholdsPreviewRead } from './api/types.gen'
-import { costText } from './ModelPrices'
-import { refusal } from './refusal'
+} from '../api/@tanstack/react-query.gen'
+import { previewPostingThresholds } from '../api/sdk.gen'
+import type { PostingThresholdsBody, ScreeningRead, ThresholdsPreviewRead } from '../api/types.gen'
+import { costText } from '../ModelPrices'
+import { refusal } from '../refusal'
 
 const PREVIEW = 'thresholds-preview'
 const TYPING_MS = 300
-
-/** What Screening runs on, to change: its model, and the thresholds of that model's scores. */
-export function ScreeningTuning({ screening }: { screening: ScreeningRead }) {
-  // The forms start over with a model switched to, whose thresholds are its own
-  return (
-    <>
-      <ModelForm key={`model ${screening.model}`} screening={screening} />
-      <PostingThresholdsForm key={`posting ${screening.model}`} screening={screening} />
-      <DiscoveryThresholdsForm key={`discovery ${screening.model}`} screening={screening} />
-    </>
-  )
-}
 
 /** Thresholds as typed over those saved: what each field shows, and the numbers once every
  * field holds one from 0 to 1. */
@@ -114,7 +102,7 @@ function previewOptions(thresholds: PostingThresholdsBody) {
 
 /** The posting thresholds, with what saving those on screen would do. A save that calls for
  * new Focus checks asks first, and confirms only the checks it showed. */
-function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
+export function PostingThresholdsForm({ screening }: { screening: ScreeningRead }) {
   const queryClient = useQueryClient()
   const form = useThresholds<keyof PostingThresholdsBody>(screening.posting_thresholds)
   const typed = form.changed ? JSON.stringify(form.values) : null
@@ -343,7 +331,7 @@ function postings(count: number): string {
 
 /** The thresholds for the boards Discovery finds, saved without a preview: they change nothing
  * that is already there. */
-function DiscoveryThresholdsForm({ screening }: { screening: ScreeningRead }) {
+export function DiscoveryThresholdsForm({ screening }: { screening: ScreeningRead }) {
   const queryClient = useQueryClient()
   const form = useThresholds(screening.discovery_thresholds)
   const save = useMutation({
@@ -403,7 +391,7 @@ function DiscoveryThresholdsForm({ screening }: { screening: ScreeningRead }) {
 }
 
 /** The model that screens postings and the boards Discovery finds, switched with a button. */
-function ModelForm({ screening }: { screening: ScreeningRead }) {
+export function ScreeningModelForm({ screening }: { screening: ScreeningRead }) {
   const queryClient = useQueryClient()
   const [model, setModel] = useState(screening.model)
   const change = useMutation({
@@ -437,8 +425,8 @@ function ModelForm({ screening }: { screening: ScreeningRead }) {
         </select>
       </label>
       <p className="hint">
-        Each model scores differently, so switching puts all five thresholds below back to the new
-        model's defaults and screens every open pulled posting again, which costs calls to Google.
+        Each model scores differently, so switching puts all five thresholds, here and on Discover,
+        back to the new model's defaults and screens every open pulled posting again, which costs calls to Google.
         Boards Discovery has already decided stay as they are.
       </p>
       <div className="actions">

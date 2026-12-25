@@ -11,6 +11,7 @@ import httpx
 import pytest
 from board_helpers import ingested, pulled
 from playwright.async_api import Page, Route, expect
+from settings_helpers import section_entry
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
 from test_screening import BACKEND, DATA, PLATFORM, STAFF, add_google_key, by_title, noul, rules
@@ -33,14 +34,17 @@ async def test_without_a_google_key_the_banner_and_settings_say_postings_wait_un
     await rules(client)
     await ingested(client, pulled("p1"), pulled("p2"))
 
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/screen")
 
     banner = page.get_by_role("status", name="Screening cannot run")
     await expect(banner).to_contain_text("Postings are not screened without a Google key")
     await expect(banner).to_contain_text("2 postings wait.")
-    screening = page.get_by_role("definition").filter(has_text="never screened yet")
+    screening = page.get_by_role("group", name="Waiting to be screened")
     await expect(screening).to_contain_text("2 (2 never screened yet)")
-    await expect(page.get_by_label("Screening", exact=True)).to_contain_text("gemini-decision-2")
+    await expect(page.get_by_role("combobox", name="Screening model")).to_have_value(
+        "gemini-decision-2"
+    )
+    await banner.get_by_role("link", name="Add a Google key").click()
     google = page.get_by_role("listitem", name="Google")
     await expect(google).to_contain_text(
         "never your Career Profile, Preferences, Deal Breakers or Writing Guide"
@@ -49,7 +53,7 @@ async def test_without_a_google_key_the_banner_and_settings_say_postings_wait_un
     await add_google_key(client)
     await page.reload()
 
-    await expect(page.get_by_role("heading", name="Screening", exact=True)).to_be_visible()
+    await expect(page.get_by_role("heading", name="Accounts")).to_be_visible()
     await expect(banner).to_be_hidden()
 
 
@@ -151,7 +155,8 @@ async def test_new_thresholds_are_previewed_and_their_focus_checks_confirmed_bef
 ) -> None:
     await tuned(client, fake_llm, run_queued_tasks)
     before = await saved_thresholds(client)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
     form = page.get_by_role("form", name="Posting Screening")
     preview = form.get_by_role("status", name="What saving would do")
     save = form.get_by_role("button", name="Save", exact=True)
@@ -202,7 +207,8 @@ async def test_nothing_typed_while_the_save_looks_afresh_is_saved_unseen(
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     await tuned(client, fake_llm, run_queued_tasks)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
     form = page.get_by_role("form", name="Posting Screening")
     await form.get_by_label("Title").fill("0.4")
     await expect(form.get_by_role("status", name="What saving would do")).to_be_visible()
@@ -230,7 +236,8 @@ async def test_thresholds_saved_in_another_tab_take_the_question_back(
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     await tuned(client, fake_llm, run_queued_tasks)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
     form = page.get_by_role("form", name="Posting Screening")
     await form.get_by_label("Title").fill("0.4")
     await form.get_by_role("button", name="Save", exact=True).click()
@@ -240,10 +247,8 @@ async def test_thresholds_saved_in_another_tab_take_the_question_back(
     response = await client.put("/api/screening/posting-thresholds", json=elsewhere)
     assert response.status_code == 204, response.text
 
-    # Saving the other form refreshes what is saved
-    discovery = page.get_by_role("form", name="Discovery filtering")
-    await discovery.get_by_label("Aggregator").fill("0.6")
-    await discovery.get_by_role("button", name="Save").click()
+    # Coming back to this tab refreshes what is saved
+    await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
 
     await expect(form.get_by_role("spinbutton", name="Focus")).to_have_value("0.99")
     await expect(confirm).to_be_hidden()
@@ -260,7 +265,8 @@ async def test_a_save_that_would_check_more_than_was_shown_asks_again(
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     await tuned(client, fake_llm, run_queued_tasks)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
     form = page.get_by_role("form", name="Posting Screening")
     await form.get_by_label("Title").fill("0.4")
     await form.get_by_role("button", name="Save", exact=True).click()
@@ -292,7 +298,8 @@ async def test_discovery_thresholds_save_at_once_and_switching_the_model_resets_
     run_queued_tasks: Callable[[], Awaitable[None]],
 ) -> None:
     await tuned(client, fake_llm, run_queued_tasks)
-    await page.goto("/#/settings")
+    await page.goto("/#/settings/discover")
+    await page.get_by_text("Advanced").click()
     discovery = page.get_by_role("form", name="Discovery filtering")
     await expect(discovery).to_contain_text("only to boards checked from then on")
     await discovery.get_by_label("Aggregator").fill("0.6")
@@ -302,13 +309,17 @@ async def test_discovery_thresholds_save_at_once_and_switching_the_model_resets_
     assert status["discovery_thresholds"] == {"aggregator": 0.6, "it_services": 0.7}
     assert status["waiting"] == 0
 
+    await section_entry(page, "Screen").click()
     model = page.get_by_role("form", name="Screening model")
     await model.get_by_role("combobox").select_option("gemini-decision-1")
     await model.get_by_role("button", name="Switch model").click()
 
-    await expect(page.get_by_label("Screening", exact=True)).to_contain_text("gemini-decision-1")
-    await expect(discovery.get_by_label("Aggregator")).to_have_value("0.4")
+    waiting = page.get_by_role("group", name="Waiting to be screened")
+    await expect(waiting).to_contain_text("3")
+    await page.get_by_text("Advanced").click()
     posting = page.get_by_role("form", name="Posting Screening")
     await expect(posting.get_by_label("Title")).to_have_value("0.3")
     await expect(posting.get_by_label("Focus")).to_have_value("0.1")
-    await expect(page.get_by_role("definition").filter(has_text="3")).to_be_visible()
+    await section_entry(page, "Discover").click()
+    await page.get_by_text("Advanced").click()
+    await expect(discovery.get_by_label("Aggregator")).to_have_value("0.4")

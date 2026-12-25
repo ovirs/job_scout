@@ -74,7 +74,7 @@ async def test_the_banner_names_the_model_whose_price_is_missing(
     banner = page.get_by_role("status", name="Automatic work on gpt-5 waits")
     await expect(banner).to_contain_text("gpt-5 has no price")
     await expect(banner).to_contain_text("1 posting waits.")
-    await expect(banner).to_contain_text("add its price under Model prices in Settings")
+    await expect(banner).to_contain_text("add its price under Models and prices in Settings")
     await expect(banner.get_by_role("button")).to_have_count(0)
 
     await save_price(api)

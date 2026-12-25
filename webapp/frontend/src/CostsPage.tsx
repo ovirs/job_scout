@@ -1,10 +1,15 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
-import { getCostsOptions, getDiscoveryResultsOptions } from './api/@tanstack/react-query.gen'
-import type { CostsRead, FoundRead, SpentRead } from './api/types.gen'
+import {
+  getCostsOptions,
+  getDiscoveryResultsOptions,
+  getLlmUsageOptions,
+} from './api/@tanstack/react-query.gen'
+import type { CostsRead, FoundRead, SpentRead, TokensUsedRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
 import { callCount, costText, dollars, spentOfBudget } from './ModelPrices'
+import { sectionHref } from './settings/sections'
 import { STEP_NAMES } from './steps'
 import { Loading } from './Waiting'
 
@@ -24,8 +29,9 @@ export function CostsPage() {
         What your LLM calls cost in a calendar month (UTC), and the requests your Search Providers
         used. Every call a Provider answered counts, refused and retried ones included, at its
         model's price when it was made. The cost of a call is unknown, not $0, while its model has
-        no price. Prices, Monthly Caps and the First Run Budget are set in{' '}
-        <a href="#/settings">Settings</a>.
+        no price. <a href={sectionHref('models')}>Prices</a>,{' '}
+        <a href={sectionHref('accounts')}>Monthly Caps</a> and the{' '}
+        <a href={sectionHref('discover')}>First Run Budget</a> are set in Settings.
       </p>
       {costs.data && (
         <label className="inline">
@@ -73,7 +79,8 @@ function DiscoveryResults() {
         What Discovery's searches found for their requests, whatever the month chosen above: the
         companies they added to the Watchlist, and how many of those have at least one posting that
         screened in. A company counts for the Search Run that found it first; one Discovery
-        rejected does not count. Frequencies are set in <a href="#/settings">Settings</a>.
+        rejected does not count. Frequencies are set in{' '}
+        <a href={sectionHref('discover')}>Settings</a>.
       </p>
       <label className="inline">
         Period
@@ -228,6 +235,8 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
         </CostTable>
       )}
 
+      {isThisMonth && <TokensUsed />}
+
       <h3>Evaluations by day</h3>
       {costs.evaluation_days.length === 0 ? (
         <p className="hint">No Evaluations in {name}.</p>
@@ -253,7 +262,7 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
       {costs.first_run_budget.reached && (
         <p role="alert">
           First Runs used up the First Run Budget: their work waits until you raise it in{' '}
-          <a href="#/settings">Settings</a>.
+          <a href={sectionHref('discover')}>Settings</a>.
         </p>
       )}
       {costs.first_runs.length === 0 ? (
@@ -290,6 +299,63 @@ function MonthCosts({ costs }: { costs: CostsRead }) {
         ))}
       </CostTable>
     </>
+  )
+}
+
+/** The tokens this month's calls used. The API counts them for the current month only. */
+function TokensUsed() {
+  const usage = useQuery(getLlmUsageOptions())
+
+  return (
+    <>
+      <h3>Tokens</h3>
+      <p>
+        The tokens your LLM calls used this month, per Provider, model and step. Cached input is
+        counted apart, as it costs less.
+      </p>
+      {usage.isPending && <Loading />}
+      {usage.isError && <p role="alert">Could not load this month's tokens.</p>}
+      {usage.data &&
+        (usage.data.tokens.length === 0 ? (
+          <p className="hint">No LLM calls yet this month.</p>
+        ) : (
+          <CostTable
+            label="Tokens used this month"
+            columns={[
+              'Provider',
+              'Model',
+              'Step',
+              'Calls',
+              'Input',
+              'Cache read',
+              'Cache write',
+              'Output',
+              'Cost',
+            ]}
+          >
+            {usage.data.tokens.map((row) => (
+              <TokensRow key={`${row.provider} ${row.model} ${row.step}`} row={row} />
+            ))}
+          </CostTable>
+        ))}
+    </>
+  )
+}
+
+function TokensRow({ row }: { row: TokensUsedRead }) {
+  const count = (value: number | null) => (value === null ? '–' : value.toLocaleString())
+  return (
+    <tr>
+      <td>{PROVIDER_NAMES[row.provider]}</td>
+      <td>{row.model}</td>
+      <td>{STEP_NAMES[row.step]}</td>
+      <td>{count(row.calls)}</td>
+      <td>{count(row.input_tokens)}</td>
+      <td>{count(row.cache_read_tokens)}</td>
+      <td>{count(row.cache_write_tokens)}</td>
+      <td>{count(row.output_tokens)}</td>
+      <td>{costText(row)}</td>
+    </tr>
   )
 }
 

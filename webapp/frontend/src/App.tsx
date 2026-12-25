@@ -12,8 +12,10 @@ import { JobPostingPage } from './JobPostingPage'
 import { PostingLists } from './PostingLists'
 import { ScreeningRulesPage } from './ScreeningRulesPage'
 import { SearchesPage } from './SearchesPage'
-import { SettingsPage, SetupScreen } from './SettingsPage'
 import { ScreeningBanner } from './ScreeningBanner'
+import { SETTINGS_HREF, sectionAt } from './settings/sections'
+import { SettingsPage } from './settings/SettingsPage'
+import { SetupScreen } from './settings/SetupScreen'
 import { WaitBanner } from './WaitBanner'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
@@ -48,6 +50,13 @@ const SEARCHES: NavPage = {
   page: <SearchesPage />,
 }
 
+const SETTINGS: NavPage = {
+  hash: SETTINGS_HREF,
+  label: 'Settings',
+  glyph: '⚙',
+  page: <SettingsPage section="discover" />,
+}
+
 /** The main navigation, grouped by what the pages are about. */
 const GROUPS: { label: string; pages: NavPage[] }[] = [
   {
@@ -73,7 +82,7 @@ const GROUPS: { label: string; pages: NavPage[] }[] = [
     label: 'App',
     pages: [
       { hash: '#/costs', label: 'Costs', glyph: '$', page: <CostsPage /> },
-      { hash: '#/settings', label: 'Settings', glyph: '⚙', page: <SettingsPage /> },
+      SETTINGS,
     ],
   },
 ]
@@ -100,6 +109,19 @@ function recordPage(hash: string): { owner: NavPage; page: ReactNode } | null {
   return null
 }
 
+/** The page an address opens, and the one it lights up in the navigation. `key` tells one page
+ * from another: the sections of Settings are one page. */
+function pageAt(hash: string): { key: string; owner: NavPage; page: ReactNode } {
+  const record = recordPage(hash)
+  if (record) return { key: hash, ...record }
+  const section = sectionAt(hash)
+  if (section) {
+    return { key: SETTINGS.hash, owner: SETTINGS, page: <SettingsPage section={section} /> }
+  }
+  const owner = PAGES.find((page) => page.hash === hash) ?? JOB_POSTINGS
+  return { key: owner.hash, owner, page: owner.page }
+}
+
 /** Until a Provider and a default model for every step are set up, every route shows the setup
  * screen and nothing else. */
 export default function App() {
@@ -114,11 +136,7 @@ export default function App() {
 
 function Shell() {
   const hash = useHash()
-  const record = recordPage(hash)
-  const navPage = PAGES.find((page) => page.hash === hash) ?? JOB_POSTINGS
-  const current = record
-    ? { hash, owner: record.owner, page: record.page }
-    : { hash: navPage.hash, owner: navPage, page: navPage.page }
+  const current = pageAt(hash)
 
   return (
     <div className="shell">
@@ -154,7 +172,7 @@ function Shell() {
         <WaitBanner />
         <ScreeningBanner />
         {/* Keyed so that moving between pages never carries one page's state into another */}
-        <Fragment key={current.hash}>{current.page}</Fragment>
+        <Fragment key={current.key}>{current.page}</Fragment>
       </main>
       <AddPosting />
     </div>

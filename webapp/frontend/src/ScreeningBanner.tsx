@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getScreeningOptions } from './api/@tanstack/react-query.gen'
 import type { ScreeningRead } from './api/types.gen'
+import { sectionHref } from './settings/sections'
 
 // How often the banner looks again: postings arrive with every pull of a board
 const REFRESH_MS = 30_000
@@ -19,7 +20,11 @@ export function ScreeningBanner() {
           none is screened by keywords instead.
         </p>
         <div className="actions">
-          <a href={screening.data.has_google_key ? '#/screening-rules' : '#/settings'}>
+          <a
+            href={
+              screening.data.has_google_key ? '#/screening-rules' : sectionHref('accounts')
+            }
+          >
             {screening.data.has_google_key ? 'Save Screening Rules' : 'Add a Google key'}
           </a>
         </div>

@@ -5,7 +5,7 @@ import type {
   Frequency,
   FullSweepFrequency,
   SearchProvider,
-} from './api/types.gen'
+} from '../api/types.gen'
 
 /** Discovery's settings changed on screen and not saved yet, which the month's estimate is
  * made for: each one left out is as saved. */
