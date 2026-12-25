@@ -1,9 +1,10 @@
 """The Settings page in the browser: Provider keys shown masked, removing the last one
 returning the app to the setup screen, hiding a model, each step's default model, the
 recommended Evaluation default kept through setup and still shown as recommended when an
-answer leaves out its effort, a Search Provider's key added, refused and
-removed, Fresh Runs, Full Sweeps and pages per Search Provider, each saved when the user says,
-a month's estimate of searches before they do, the Monthly Cap and when it stops Discovery,
+answer leaves out its effort, each default's recommendation and problem shown anew when the
+models are refreshed, a Search Provider's key added, refused and removed, Fresh Runs, Full
+Sweeps and pages per Search Provider, each saved when the user says, a month's estimate of
+searches before they do, the Monthly Cap and when it stops Discovery,
 Discovery's limit on companies a day's run adds, model prices, and this month's LLM tokens and
 their cost."""
 
@@ -145,6 +146,32 @@ async def test_a_default_matches_its_recommended_choice_when_one_leaves_out_the_
     await expect(evaluation).to_contain_text("Claude Opus 5.5")
     await expect(evaluation.get_by_text("Recommended", exact=True)).to_be_visible()
     await expect(evaluation.get_by_text("Recommended:")).to_have_count(0)
+
+
+async def test_refreshing_the_models_shows_each_defaults_recommendation_and_problem_anew(
+    page: Page, api_url: str, fake_lister: FakeModelLister
+) -> None:
+    async with httpx.AsyncClient(base_url=api_url) as client:
+        await set_up_provider(client)
+        await set_up_defaults(client)
+
+    await page.goto("/#/settings")
+    evaluation = page.get_by_role("list", name="Defaults").get_by_role(
+        "listitem", name="Evaluating a Job Posting"
+    )
+    await expect(evaluation).to_contain_text("Claude Opus 5.5")
+    await expect(evaluation.get_by_text("Recommended:")).to_have_count(0)
+    await expect(evaluation.get_by_role("alert")).to_have_count(0)
+
+    fake_lister.listings["anthropic"] = [SONNET_5_5]
+    await page.get_by_role("button", name="Refresh").click()
+
+    await expect(evaluation.get_by_text("Recommended:")).to_contain_text(
+        "Claude Sonnet 5.5 claude-sonnet-5-5, effort medium"
+    )
+    await expect(evaluation.get_by_role("alert")).to_contain_text(
+        "This default cannot be used: Anthropic does not offer claude-opus-5-5"
+    )
 
 
 async def test_a_search_providers_key_is_added_refused_and_removed(
