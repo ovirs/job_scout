@@ -155,6 +155,7 @@ function inWords(entry: Entry): string {
     s.screened_in === 0 && s.active > 0 && `${count(s.active)} active`,
     s.waiting_screening > 0 && `${count(s.waiting_screening)} waiting for Screening`,
     s.waiting_evaluation > 0 && `${count(s.waiting_evaluation)} waiting for Evaluation`,
+    s.acted_first > 0 && `${count(s.acted_first)} you acted on first`,
     s.evaluation_failed > 0 && `${count(s.evaluation_failed)} failed to be evaluated`,
     s.closed > 0 && `${count(s.closed)} closed`,
   ].filter(Boolean)

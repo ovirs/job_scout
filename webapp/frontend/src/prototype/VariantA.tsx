@@ -15,6 +15,7 @@ const COLUMNS: { stat: Stat; label: string; start?: boolean }[] = [
   { stat: 'screened_out', label: 'Out' },
   { stat: 'screened_in', label: 'In' },
   { stat: 'waiting_evaluation', label: 'Waiting', start: true },
+  { stat: 'acted_first', label: 'You first' },
   { stat: 'evaluation_failed', label: 'Failed' },
   { stat: 'evaluated', label: 'Done' },
   { stat: 'recommended', label: 'Apply or maybe' },
@@ -100,7 +101,7 @@ export function VariantA({ beside = false }: { beside?: boolean }) {
                     <td />
                     <td className="start" />
                     <th colSpan={3} className="start" scope="colgroup">Screening</th>
-                    <th colSpan={4} className="start" scope="colgroup">Evaluation</th>
+                    <th colSpan={5} className="start" scope="colgroup">Evaluation</th>
                     <td colSpan={3} className="start" />
                   </tr>
                 )}

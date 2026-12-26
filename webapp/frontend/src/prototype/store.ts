@@ -16,6 +16,7 @@ export const STATS = [
   'screened_out',
   'screened_in',
   'waiting_evaluation',
+  'acted_first',
   'evaluation_failed',
   'evaluated',
   'recommended',
@@ -36,7 +37,14 @@ export type Posting = {
   id: number
   title: string
   location_text: string | null
-  step: 'evaluated' | 'evaluation_failed' | 'waiting_evaluation' | 'waiting_screening' | 'screened_out'
+  step:
+    | 'evaluated'
+    | 'evaluation_failed'
+    | 'waiting_evaluation'
+    | 'triaged_first'
+    | 'applied_first'
+    | 'waiting_screening'
+    | 'screened_out'
   recommendation: 'apply' | 'maybe' | 'skip' | null
   closed_at: string | null
   failed: { question: 'title' | 'location' | 'focus'; score: number; needs: number }[]
@@ -59,7 +67,11 @@ export const DEFINITIONS: { label: string; text: string }[] = [
   { label: 'Waiting for Screening', text: 'Not screened yet on their current text and Screening Rules.' },
   { label: 'Screened out', text: 'Screened, and did not meet the Screening Rules.' },
   { label: 'Screened in', text: 'Met the Screening Rules, or you chose to evaluate them anyway.' },
-  { label: 'Waiting for Evaluation', text: 'Screened in, with no Evaluation yet.' },
+  { label: 'Waiting for Evaluation', text: 'Screened in, with the Evaluation still to come.' },
+  {
+    label: 'You acted on first',
+    text: 'Screened in, but you triaged it or started an Application before its Evaluation, so it gets none unless you ask for one.',
+  },
   { label: 'Failed', text: 'Screened in, but the Evaluation failed. It is not tried again by itself.' },
   { label: 'Evaluated', text: 'Screened in, with a finished Evaluation.' },
   { label: 'Apply or maybe', text: 'Evaluated, and the recommendation is to apply, or maybe.' },

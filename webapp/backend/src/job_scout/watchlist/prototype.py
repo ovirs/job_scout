@@ -12,12 +12,15 @@ The stats, per company, over its Job Postings (same owner, `ats` and `ats_board`
 - evaluated: of the screened in, those with a finished Evaluation, even of an earlier text.
 - evaluation_failed: of the screened in, those with none whose latest one failed. Nothing
   retries it by itself, so it is not waiting.
-- waiting_evaluation: the rest of the screened in.
+- acted_first: of the rest, those the user triaged or started an Application for, which get no
+  automatic Evaluation (`applications.unacted`); not one whose Evaluation the user asked for, or
+  that is running, which goes ahead.
+- waiting_evaluation: the rest of the screened in, whose Evaluation is still to come.
 - recommended: of the evaluated, those whose latest finished one says apply or maybe.
 - closed: apart, for the record.
 
 So  active = waiting_screening + screened_out + screened_in
-and screened_in = evaluated + evaluation_failed + waiting_evaluation.
+and screened_in = evaluated + evaluation_failed + acted_first + waiting_evaluation.
 
 Every entry is in exactly one group, the first that fits:
 
@@ -52,6 +55,7 @@ STATS = (
     "screened_out",
     "screened_in",
     "waiting_evaluation",
+    "acted_first",
     "evaluation_failed",
     "evaluated",
     "recommended",
@@ -66,6 +70,7 @@ Sort = Literal[
     "screened_out",
     "screened_in",
     "waiting_evaluation",
+    "acted_first",
     "evaluation_failed",
     "evaluated",
     "recommended",
@@ -79,7 +84,7 @@ COLUMNS = {
 
 # With :rare, states the seed has none of are made up as the query runs, changing no row:
 # broken entries, companies with nothing active, closed postings, and postings
-# waiting for a step or sent on anyway
+# waiting for a step, sent on anyway, or acted on before their Evaluation
 POSTINGS = """
 postings as (
   select id, ats, ats_board, title, location_text, url, created_at,
@@ -88,12 +93,16 @@ postings as (
     evaluate_anyway or (:rare and id % 400 = 0) as sent_on,
     screened_in, closed_at, screening_scores,
     focus_check_due,
+    exists (select 1 from applications a where a.job_posting_id = job_postings.id
+      and a.deleted_at is null) or (:rare and id % 105 = 0) as applied,
+    exists (select 1 from triages t where t.job_posting_id = job_postings.id)
+      or (:rare and (id % 15 = 0 or id % 35 = 0)) as triaged,
     screened_content_hash is not distinct from content_hash
       and not (:rare and id % 13 = 0) as screened
   from job_postings where owner_id = :owner and ats is not null
 ),
 runs as (
-  select distinct on (job_posting_id) job_posting_id, status from evaluations
+  select distinct on (job_posting_id) job_posting_id, status, automatic from evaluations
   where owner_id = :owner and status <> 'skipped' and not (:rare and job_posting_id % 5 = 0)
   order by job_posting_id, id desc
 ),
@@ -108,6 +117,11 @@ judged as (
       when sent_on or (screened_in and screened) then
         case when done.job_posting_id is not null then 'evaluated'
              when runs.status = 'failed' then 'evaluation_failed'
+             when runs.status = 'running'
+               or (runs.status in ('queued', 'waiting') and not runs.automatic)
+               then 'waiting_evaluation'
+             when applied then 'applied_first'
+             when triaged then 'triaged_first'
              else 'waiting_evaluation' end
       when not screened or focus_check_due then 'waiting_screening'
       else 'screened_out'
@@ -124,8 +138,10 @@ counted as (
     count(*) filter (where not closed) as active,
     count(*) filter (where not closed and step = 'waiting_screening') as waiting_screening,
     count(*) filter (where not closed and step = 'screened_out') as screened_out,
-    count(*) filter (where not closed and step in
-      ('evaluated', 'evaluation_failed', 'waiting_evaluation')) as screened_in,
+    count(*) filter (where not closed
+      and step not in ('waiting_screening', 'screened_out')) as screened_in,
+    count(*) filter (where not closed
+      and step in ('triaged_first', 'applied_first')) as acted_first,
     count(*) filter (where not closed and step = 'waiting_evaluation') as waiting_evaluation,
     count(*) filter (where not closed and step = 'evaluation_failed') as evaluation_failed,
     count(*) filter (where not closed and step = 'evaluated') as evaluated,
@@ -225,9 +241,7 @@ async def prototype_watchlist(
 
 Show = Literal["screened_in", "screened_out", "waiting_screening", "closed"]
 SHOWN = {
-    "screened_in": (
-        "not closed and step in ('evaluated', 'evaluation_failed', 'waiting_evaluation')"
-    ),
+    "screened_in": "not closed and step not in ('waiting_screening', 'screened_out')",
     "screened_out": "not closed and step = 'screened_out'",
     "waiting_screening": "not closed and step = 'waiting_screening'",
     "closed": "closed",

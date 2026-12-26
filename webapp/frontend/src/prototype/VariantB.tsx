@@ -160,6 +160,7 @@ export function Company({ entry, onGone }: { entry: Entry; onGone: () => void })
               label="evaluated"
               notes={[
                 stats.waiting_evaluation > 0 && `${count(stats.waiting_evaluation)} waiting for Evaluation`,
+                stats.acted_first > 0 && `${count(stats.acted_first)} you acted on first`,
                 stats.evaluation_failed > 0 && `${count(stats.evaluation_failed)} failed`,
               ]}
             />
@@ -310,6 +311,8 @@ function PostingRow({ posting, show, onSent }: { posting: Posting; show: Show; o
         {posting.closed_at && <Badge>Closed on {posting.closed_at.slice(0, 10)}</Badge>}
         {posting.recommendation && <RecommendationBadge recommendation={posting.recommendation} />}
         {show === 'screened_in' && posting.step === 'waiting_evaluation' && <Badge>Waiting for Evaluation</Badge>}
+        {show === 'screened_in' && posting.step === 'triaged_first' && <Badge>Triaged before Evaluation</Badge>}
+        {show === 'screened_in' && posting.step === 'applied_first' && <Badge>Application before Evaluation</Badge>}
         {show === 'screened_in' && posting.step === 'evaluation_failed' && <Badge tone="bad">Evaluation failed</Badge>}
         {posting.failed.map(({ question, score, needs }) => (
           <Badge key={question} tone="warn">
