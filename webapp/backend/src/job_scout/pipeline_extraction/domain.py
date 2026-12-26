@@ -79,7 +79,7 @@ def _due_work(owner_id: uuid.UUID | None = None) -> ColumnElement[bool]:
     return and_(*clauses)
 
 
-def _for_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
+def for_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnElement[bool]:
     """A run of the posting, for the current version of its text."""
     return and_(
         run_type.job_posting_id == JobPosting.id,
@@ -96,7 +96,7 @@ def _under_way(run_type: type[PipelineExtraction] | type[Evaluation]) -> ColumnE
     return exists().where(
         run_type.job_posting_id == JobPosting.id,
         run_type.status.in_(llm_runs.UNDER_WAY),
-        or_(~run_type.automatic, _for_its_text(run_type)),
+        or_(~run_type.automatic, for_its_text(run_type)),
     )
 
 
@@ -104,7 +104,7 @@ def _read_its_text(run_type: type[PipelineExtraction] | type[Evaluation]) -> Col
     """Whether a run for the posting's current text ended, done or failed. A run replaced as
     stuck, or skipped, never ended its work."""
     return exists().where(
-        _for_its_text(run_type),
+        for_its_text(run_type),
         run_type.status.in_(("done", "failed")),
         run_type.failure_kind.is_distinct_from("stuck"),
     )
@@ -285,7 +285,7 @@ async def waiting(
             JobPosting.owner_id == owner_id,
             JobPosting.id.in_(job_posting_ids),
             exists().where(
-                _for_its_text(PipelineExtraction), PipelineExtraction.status == "waiting"
+                for_its_text(PipelineExtraction), PipelineExtraction.status == "waiting"
             ),
         )
     )

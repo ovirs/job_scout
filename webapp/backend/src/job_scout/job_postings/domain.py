@@ -105,6 +105,21 @@ def is_cleared_for_evaluation(posting: JobPosting) -> bool:
     )
 
 
+def awaits_screening() -> ColumnElement[bool]:
+    """A Pipeline posting that waits for Screening, in a query: not screened on its current
+    text yet, or no longer (its text, the Screening Rules or the model changed since, which
+    leaves the old answer in `screened_in`), or due the Focus check it was never asked."""
+    return or_(
+        JobPosting.screened_content_hash.is_distinct_from(JobPosting.content_hash),
+        JobPosting.focus_check_due,
+    )
+
+
+def is_awaiting_screening(posting: JobPosting) -> bool:
+    """Whether the Pipeline posting waits for Screening (see `awaits_screening`)."""
+    return posting.screened_content_hash != posting.content_hash or posting.focus_check_due
+
+
 async def withdraw_screenings(session: AsyncSession, *, owner_id: uuid.UUID) -> None:
     """Make the Screening of every Pipeline posting of the owner's out of date, what Screening
     reads besides them having changed: none is cleared by it any longer, and the open ones are

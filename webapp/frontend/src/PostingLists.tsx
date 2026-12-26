@@ -13,8 +13,9 @@ import {
 } from './api/@tanstack/react-query.gen'
 import type { JobPostingRead, ListJobPostingsData, ScreeningQuestion } from './api/types.gen'
 import { Badge } from './Badge'
-import { RecommendationBadge, ScoreBadge } from './EvaluationPanel'
+import { RecommendationBadge, ScoreBadge, UNDER_WAY_LABELS } from './EvaluationPanel'
 import { refusal } from './refusal'
+import { QUESTIONS, ScreeningScoreBadge } from './ScreeningScoreBadge'
 import { TriageButtons } from './TriageButtons'
 import { Loading } from './Waiting'
 import { WAITING_REFRESH_MS } from './WaitBanner'
@@ -42,13 +43,6 @@ const SORTS: { sort: Sort; label: string }[] = [
   { sort: 'score', label: 'Score, highest first' },
   { sort: 'near-miss', label: 'Near misses first' },
   { sort: 'age', label: 'Age, newest first' },
-]
-
-/** The Screening questions, as the Screened out list names them. */
-const QUESTIONS: { question: ScreeningQuestion; label: string }[] = [
-  { question: 'title', label: 'Title' },
-  { question: 'location', label: 'Location' },
-  { question: 'focus', label: 'Focus' },
 ]
 
 export function PostingLists() {
@@ -108,9 +102,9 @@ export function PostingLists() {
             onChange={(e) => setFailing(e.target.value as ScreeningQuestion | '')}
           >
             <option value="">Any question</option>
-            {QUESTIONS.map((q) => (
-              <option key={q.question} value={q.question}>
-                {q.label}
+            {Object.entries(QUESTIONS).map(([question, label]) => (
+              <option key={question} value={question}>
+                {label}
               </option>
             ))}
           </select>
@@ -215,7 +209,7 @@ function RerunUnacted() {
 const WAITING_LABELS: Record<NonNullable<JobPostingRead['waits_for']>, string> = {
   screening: 'Screening waiting',
   extraction: 'Extraction waiting',
-  evaluation: 'Evaluation waiting',
+  evaluation: UNDER_WAY_LABELS.waiting,
 }
 
 /** Why a posting has no Evaluation of its text yet, with a retry when it failed, and a way past
@@ -224,13 +218,11 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
   const status = posting.evaluation_status
   const underWay = status === 'queued' || status === 'running'
   const label =
-    status === 'queued'
-      ? 'Evaluation queued'
-      : status === 'running'
-        ? 'Evaluating…'
-        : posting.waits_for
-          ? WAITING_LABELS[posting.waits_for]
-          : 'Not evaluated'
+    status === 'queued' || status === 'running'
+      ? UNDER_WAY_LABELS[status]
+      : posting.waits_for
+        ? WAITING_LABELS[posting.waits_for]
+        : 'Not evaluated'
   return (
     <p className="hint">
       <Badge tone={underWay ? 'accent' : 'neutral'} busy={underWay}>
@@ -305,15 +297,25 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
       <Badge>Screened out</Badge>{' '}
       {scores && (
         <ul className="scores" aria-label="Screening Scores">
-          <ScoreItem label="Title" score={scores.title} needs={needs('title')} />
-          <ScoreItem label="Location" score={scores.location} needs={needs('location')} />
-          {scores.focuses?.map((focus, index) => (
-            <ScoreItem
-              key={index}
-              label={`Focus: ${focus.centres_on}`}
-              score={focus.score}
-              needs={needs('focus')}
+          <li>
+            <ScreeningScoreBadge question="title" score={scores.title} needs={needs('title')} />
+          </li>
+          <li>
+            <ScreeningScoreBadge
+              question="location"
+              score={scores.location}
+              needs={needs('location')}
             />
+          </li>
+          {scores.focuses?.map((focus, index) => (
+            <li key={index}>
+              <ScreeningScoreBadge
+                question="focus"
+                about={focus.centres_on}
+                score={focus.score}
+                needs={needs('focus')}
+              />
+            </li>
           ))}
         </ul>
       )}{' '}
@@ -340,17 +342,5 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
         </span>
       )}
     </div>
-  )
-}
-
-/** One Screening Score; one that failed says the threshold it needed. */
-function ScoreItem({ label, score, needs }: { label: string; score: number; needs?: number }) {
-  return (
-    <li>
-      <Badge tone={needs === undefined ? 'neutral' : 'warn'}>
-        {label} {score.toFixed(2)}
-        {needs !== undefined && `, needs ${needs.toFixed(2)}`}
-      </Badge>
-    </li>
   )
 }

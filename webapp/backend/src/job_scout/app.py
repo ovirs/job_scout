@@ -31,6 +31,7 @@ from job_scout.search_providers.routes import router as search_providers
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
 from job_scout.watchlist.routes import router as watchlist
+from job_scout.watchlist_view.routes import router as watchlist_view
 
 # Each package's routes, in the order the OpenAPI schema lists them
 ROUTERS = [
@@ -50,6 +51,7 @@ ROUTERS = [
     costs,  # what a month cost, on the Costs page
     waits,  # why automatic work waits, shown in a banner
     search_providers,
+    watchlist_view,  # the Watchlist page: its companies, with what each brings in
     watchlist,
     discovery,  # the Searches screen, and Discovery's Setting
     leads,

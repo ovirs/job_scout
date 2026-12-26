@@ -3213,19 +3213,121 @@
     "/api/watchlist": {
       "get": {
         "summary": "List Watchlist",
-        "description": "The watched companies and those Discovery rejected, removed ones left out, by name.",
+        "description": "A page of the watched companies and those Discovery rejected, removed ones left out, each\nwith the counts of its postings: those whose company name or board slug contains `q`, in any\ncase, and in one `filter` if given. Every company is in the first filter that fits:\nrejected by Discovery; needs attention (broken, or its last pull failed or could not be\nchecked); with matches (a posting screened in); none screened in; nothing active. `counts`\nsays how many of those searched for each holds. Sorted by `sort`, in `order`: unless given,\nby name from A, and by a count from the highest. A page past the last gives the last.",
         "operationId": "list_watchlist",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[^\\x00]*$",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "with_matches",
+                    "none_screened_in",
+                    "nothing_active",
+                    "needs_attention",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Filter"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "active",
+                "screened_in",
+                "recommended"
+              ],
+              "type": "string",
+              "default": "screened_in",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WatchlistEntryRead"
-                  },
-                  "type": "array",
-                  "title": "Response List Watchlist"
+                  "$ref": "#/components/schemas/WatchlistPageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3237,14 +3339,14 @@
         "description": "Watch the board a pasted URL names (the board's own, or one of its postings'). A\nremoved, rejected or broken entry comes back. Refused, saying why, unless the URL is on\na supported ATS: 409 when already watched, 422 otherwise. One Discovery found and has not\ndecided on yet is then watched at the user's word, with no check of its board.",
         "operationId": "add_to_watchlist",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WatchlistAdd"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -3271,6 +3373,44 @@
       }
     },
     "/api/watchlist/{entry_id}": {
+      "get": {
+        "summary": "Get Watchlist Company",
+        "description": "One company of the Watchlist, with the counts of its postings.",
+        "operationId": "get_watchlist_company",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistCompanyRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "summary": "Rename Watchlist Entry",
         "description": "Rename the company, for the entry and every Job Posting from its board.",
@@ -3337,6 +3477,97 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watchlist/{entry_id}/job-postings": {
+      "get": {
+        "summary": "List Company Postings",
+        "description": "A page of the postings pulled for the company that are on one tab, whose title contains\n`q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with\nEvaluate anyway), best evaluated first; screened out, near misses first, with the questions\neach failed; waiting for Screening, the newest first; or closed, best evaluated first, then\nthe latest closed. `counts` says how many of those searched for each tab holds, and `stats`\nhow many postings the company has, whatever the search.",
+        "operationId": "list_company_postings",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "screened_in",
+                "screened_out",
+                "waiting_for_screening",
+                "closed"
+              ],
+              "type": "string",
+              "default": "screened_in",
+              "title": "Tab"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[^\\x00]*$",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000000,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyPostingsPageRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5051,6 +5282,239 @@
           "pasted_text"
         ],
         "title": "ClippingSubmit"
+      },
+      "CompanyFilterCounts": {
+        "properties": {
+          "all": {
+            "type": "integer",
+            "title": "All"
+          },
+          "with_matches": {
+            "type": "integer",
+            "title": "With Matches"
+          },
+          "none_screened_in": {
+            "type": "integer",
+            "title": "None Screened In"
+          },
+          "nothing_active": {
+            "type": "integer",
+            "title": "Nothing Active"
+          },
+          "needs_attention": {
+            "type": "integer",
+            "title": "Needs Attention"
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all",
+          "with_matches",
+          "none_screened_in",
+          "nothing_active",
+          "needs_attention",
+          "rejected"
+        ],
+        "title": "CompanyFilterCounts"
+      },
+      "CompanyPostingRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "location_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Text"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "standing": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "waiting_for_screening",
+              "screened_out",
+              "evaluated",
+              "evaluation_failed",
+              "triaged_first",
+              "application_first",
+              "evaluation_queued",
+              "evaluation_running",
+              "evaluation_waiting",
+              "evaluation_due"
+            ],
+            "title": "Standing"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "skip"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "screening_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ScreeningFailureRead"
+            },
+            "type": "array",
+            "title": "Screening Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "location_text",
+          "closed_at",
+          "standing",
+          "recommendation",
+          "screening_failed"
+        ],
+        "title": "CompanyPostingRead",
+        "description": "What the company view shows of a pulled posting."
+      },
+      "CompanyPostingsPageRead": {
+        "properties": {
+          "evaluating": {
+            "type": "boolean",
+            "title": "Evaluating"
+          },
+          "evaluation_waiting": {
+            "type": "boolean",
+            "title": "Evaluation Waiting"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyPostingRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PostingTabCounts"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CompanyStats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluating",
+          "evaluation_waiting",
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "counts",
+          "stats"
+        ],
+        "title": "CompanyPostingsPageRead"
+      },
+      "CompanyStats": {
+        "properties": {
+          "active": {
+            "type": "integer",
+            "title": "Active"
+          },
+          "waiting_for_screening": {
+            "type": "integer",
+            "title": "Waiting For Screening"
+          },
+          "screened_out": {
+            "type": "integer",
+            "title": "Screened Out"
+          },
+          "screened_in": {
+            "type": "integer",
+            "title": "Screened In"
+          },
+          "evaluated": {
+            "type": "integer",
+            "title": "Evaluated"
+          },
+          "evaluation_failed": {
+            "type": "integer",
+            "title": "Evaluation Failed"
+          },
+          "acted_on_first": {
+            "type": "integer",
+            "title": "Acted On First"
+          },
+          "waiting_for_evaluation": {
+            "type": "integer",
+            "title": "Waiting For Evaluation"
+          },
+          "recommended": {
+            "type": "integer",
+            "title": "Recommended"
+          },
+          "closed": {
+            "type": "integer",
+            "title": "Closed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "waiting_for_screening",
+          "screened_out",
+          "screened_in",
+          "evaluated",
+          "evaluation_failed",
+          "acted_on_first",
+          "waiting_for_evaluation",
+          "recommended",
+          "closed"
+        ],
+        "title": "CompanyStats",
+        "description": "How many of a company's pulled postings stand where. All but `closed` count active ones\nonly, and they add up: active = waiting for Screening + screened out + screened in, and\nscreened in = evaluated + failed + acted on first + waiting for Evaluation."
       },
       "CostsRead": {
         "properties": {
@@ -7990,6 +8454,34 @@
         "title": "PostingCopyRead",
         "description": "The posting as it was when the Application first moved to Applied."
       },
+      "PostingTabCounts": {
+        "properties": {
+          "screened_in": {
+            "type": "integer",
+            "title": "Screened In"
+          },
+          "screened_out": {
+            "type": "integer",
+            "title": "Screened Out"
+          },
+          "waiting_for_screening": {
+            "type": "integer",
+            "title": "Waiting For Screening"
+          },
+          "closed": {
+            "type": "integer",
+            "title": "Closed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screened_in",
+          "screened_out",
+          "waiting_for_screening",
+          "closed"
+        ],
+        "title": "PostingTabCounts"
+      },
       "PostingThresholdsBody": {
         "properties": {
           "title": {
@@ -9951,6 +10443,179 @@
         ],
         "title": "WatchlistAdd"
       },
+      "WatchlistCompanyRead": {
+        "properties": {
+          "evaluating": {
+            "type": "boolean",
+            "title": "Evaluating"
+          },
+          "evaluation_waiting": {
+            "type": "boolean",
+            "title": "Evaluation Waiting"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "ats_label": {
+            "type": "string",
+            "title": "Ats Label"
+          },
+          "ats_board": {
+            "type": "string",
+            "title": "Ats Board"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "user_renamed": {
+            "type": "boolean",
+            "title": "User Renamed"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "discovery"
+            ],
+            "title": "Origin"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Added At"
+          },
+          "discovered_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveringSearchRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discovered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovered At"
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rejected_by_discovery",
+              "broken"
+            ],
+            "title": "Status"
+          },
+          "board_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardDecisionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_pull_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull At"
+          },
+          "last_pull_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "failed",
+                  "rate_limited",
+                  "unchecked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull Status"
+          },
+          "last_pull_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pull Error"
+          },
+          "filter": {
+            "type": "string",
+            "enum": [
+              "with_matches",
+              "none_screened_in",
+              "nothing_active",
+              "needs_attention",
+              "rejected"
+            ],
+            "title": "Filter"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CompanyStats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluating",
+          "evaluation_waiting",
+          "id",
+          "ats",
+          "ats_label",
+          "ats_board",
+          "company_name",
+          "user_renamed",
+          "origin",
+          "added_at",
+          "discovered_by",
+          "discovered_at",
+          "verified",
+          "status",
+          "board_decision",
+          "last_pull_at",
+          "last_pull_status",
+          "last_pull_error",
+          "filter",
+          "stats"
+        ],
+        "title": "WatchlistCompanyRead",
+        "description": "A Watchlist entry with what its company brings in."
+      },
       "WatchlistEntryRead": {
         "properties": {
           "id": {
@@ -10096,6 +10761,41 @@
           "last_pull_error"
         ],
         "title": "WatchlistEntryRead"
+      },
+      "WatchlistPageRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistCompanyRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CompanyFilterCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "counts"
+        ],
+        "title": "WatchlistPageRead"
       },
       "WatchlistRename": {
         "properties": {

@@ -33,10 +33,21 @@ async def watched(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
 
 
 async def watchlist(client: httpx.AsyncClient) -> list[dict[str, Any]]:
-    response = await client.get("/api/watchlist")
-    assert response.status_code == 200
-    entries: list[dict[str, Any]] = response.json()
-    return entries
+    """Every entry, by name, as adding one returns it: without what its company brings in,
+    which `test_watchlist_view` covers."""
+    entries: list[dict[str, Any]] = []
+    while True:
+        response = await client.get(
+            "/api/watchlist",
+            params={"sort": "name", "page": len(entries) // 100 + 1, "page_size": 100},
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        entries += page["items"]
+        if len(entries) >= page["total"]:
+            break
+    added = ("filter", "stats", "evaluating", "evaluation_waiting")
+    return [{k: v for k, v in entry.items() if k not in added} for entry in entries]
 
 
 @pytest.fixture

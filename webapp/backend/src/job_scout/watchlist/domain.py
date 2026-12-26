@@ -220,16 +220,6 @@ async def found_by(session: AsyncSession, entries: Iterable[WatchlistEntry]) -> 
     return {search.id: search for search in found}
 
 
-async def entries(session: AsyncSession, *, owner_id: uuid.UUID) -> list[WatchlistEntry]:
-    """The owner's entries, removed ones left out, by company name."""
-    found = await session.scalars(
-        select(WatchlistEntry)
-        .where(WatchlistEntry.owner_id == owner_id, WatchlistEntry.deleted_at.is_(None))
-        .order_by(func.lower(WatchlistEntry.company_name), WatchlistEntry.id)
-    )
-    return list(found)
-
-
 async def entry(
     session: AsyncSession, *, owner_id: uuid.UUID, entry_id: int
 ) -> WatchlistEntry | None:

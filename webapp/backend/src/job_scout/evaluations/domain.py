@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -255,20 +255,32 @@ async def history(
     return list(runs)
 
 
+def latest_runs(owner_id: uuid.UUID) -> Select[Evaluation]:
+    """The latest Evaluation of each of the owner's postings that has one, done or not; one
+    that was skipped does not count."""
+    return _last_of_each_posting(owner_id).where(Evaluation.status != "skipped")
+
+
+def current_runs(owner_id: uuid.UUID) -> Select[Evaluation]:
+    """The current (latest done) Evaluation of each of the owner's postings that has one."""
+    return _last_of_each_posting(owner_id).where(Evaluation.status == "done")
+
+
+def _last_of_each_posting(owner_id: uuid.UUID) -> Select[Evaluation]:
+    return (
+        select(Evaluation)
+        .where(Evaluation.owner_id == owner_id)
+        .order_by(Evaluation.job_posting_id, Evaluation.id.desc())
+        .ext(distinct_on(Evaluation.job_posting_id))
+    )
+
+
 async def latest_by_posting(
     session: AsyncSession, *, owner_id: uuid.UUID, job_posting_ids: list[int]
 ) -> dict[int, Evaluation]:
-    """The latest Evaluation of each of the postings that has one, done or not; one that was
-    skipped does not count."""
+    """The latest Evaluation of each of the postings that has one (see `latest_runs`)."""
     runs = await session.scalars(
-        select(Evaluation)
-        .where(
-            Evaluation.owner_id == owner_id,
-            Evaluation.job_posting_id.in_(job_posting_ids),
-            Evaluation.status != "skipped",
-        )
-        .order_by(Evaluation.job_posting_id, Evaluation.id.desc())
-        .ext(distinct_on(Evaluation.job_posting_id))
+        latest_runs(owner_id).where(Evaluation.job_posting_id.in_(job_posting_ids))
     )
     return {run.job_posting_id: run for run in runs}
 
@@ -278,14 +290,7 @@ async def current_by_posting(
 ) -> dict[int, Evaluation]:
     """The current (latest done) Evaluation of each of the postings that has one."""
     runs = await session.scalars(
-        select(Evaluation)
-        .where(
-            Evaluation.owner_id == owner_id,
-            Evaluation.job_posting_id.in_(job_posting_ids),
-            Evaluation.status == "done",
-        )
-        .order_by(Evaluation.job_posting_id, Evaluation.id.desc())
-        .ext(distinct_on(Evaluation.job_posting_id))
+        current_runs(owner_id).where(Evaluation.job_posting_id.in_(job_posting_ids))
     )
     return {run.job_posting_id: run for run in runs}
 

@@ -18,7 +18,7 @@ import { SettingsPage } from './settings/SettingsPage'
 import { SetupScreen } from './settings/SetupScreen'
 import { WaitBanner } from './WaitBanner'
 import { Loading } from './Waiting'
-import { WatchlistPage } from './WatchlistPage'
+import { WatchlistPage } from './watchlist/WatchlistPage'
 
 type NavPage = { hash: string; label: string; glyph: string; page: ReactNode }
 
@@ -118,7 +118,8 @@ function pageAt(hash: string): { key: string; owner: NavPage; page: ReactNode } 
   if (section) {
     return { key: SETTINGS.hash, owner: SETTINGS, page: <SettingsPage section={section} /> }
   }
-  const owner = PAGES.find((page) => page.hash === hash) ?? JOB_POSTINGS
+  // What follows a `?` is the page's own, such as which companies the Watchlist shows
+  const owner = PAGES.find((page) => page.hash === hash.split('?')[0]) ?? JOB_POSTINGS
   return { key: owner.hash, owner, page: owner.page }
 }
 

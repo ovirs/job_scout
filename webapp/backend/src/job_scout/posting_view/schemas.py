@@ -67,6 +67,18 @@ class ScreeningFailureRead(BaseModel):
     score: float
     threshold: float
 
+    @classmethod
+    def all_of(
+        cls, scores: ScreeningScores | None, thresholds: PostingThresholds | None
+    ) -> "list[ScreeningFailureRead]":
+        """The questions these scores fail by the thresholds, in the order asked."""
+        if scores is None or thresholds is None:
+            return []
+        return [
+            cls(question=question, score=score, threshold=thresholds.of(question))
+            for question, score in scores.failed(thresholds).items()
+        ]
+
 
 # The step of its automatic work a posting waits for, on its way to its Evaluation
 WaitingStep = Literal["screening", "extraction", "evaluation"]
@@ -128,7 +140,6 @@ class JobPostingRead(BaseModel):
             if posting.screening_scores is None
             else ScreeningScores.model_validate(posting.screening_scores)
         )
-        failed = {} if scores is None or thresholds is None else scores.failed(thresholds)
         return cls(
             id=posting.id,
             source=posting.source,
@@ -148,13 +159,7 @@ class JobPostingRead(BaseModel):
             screening_scores=scores,
             matched_target_title=posting.matched_target_title,
             screening_rules_version_id=posting.screening_rules_version_id,
-            screening_failed=[
-                ScreeningFailureRead(
-                    question=question, score=score, threshold=thresholds.of(question)
-                )
-                for question, score in failed.items()
-                if thresholds is not None
-            ],
+            screening_failed=ScreeningFailureRead.all_of(scores, thresholds),
             focus_check_due=posting.focus_check_due,
             evaluate_anyway=posting.evaluate_anyway,
             waits_for=waits_for,
