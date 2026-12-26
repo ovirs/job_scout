@@ -14,7 +14,7 @@ from typing import Any
 import httpx2
 import psycopg
 import pytest
-from conftest import ETL_TOKEN, WEBAPP, Etl
+from conftest import ETL_TOKEN, WEBAPP, Etl, watchlist
 from job_scout.config import Settings
 from pydantic import SecretStr
 
@@ -59,8 +59,7 @@ async def support(user: httpx2.AsyncClient, *ats: str) -> None:
 
 
 async def boards(user: httpx2.AsyncClient) -> list[str]:
-    response = await user.get("/api/watchlist")
-    return sorted(entry["ats_board"] for entry in response.json())
+    return sorted(await watchlist(user))
 
 
 async def leads(user: httpx2.AsyncClient) -> dict[str, str | None]:

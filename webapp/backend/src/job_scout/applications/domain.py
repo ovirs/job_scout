@@ -298,7 +298,7 @@ async def acted_on(session: AsyncSession, posting: JobPosting) -> bool:
     """Whether the user has acted on the posting: it has a Triage or a live Application."""
     found = await session.scalar(
         select(JobPosting.id).where(
-            JobPosting.id == posting.id, _has_triage() | _has_live_application()
+            JobPosting.id == posting.id, _has_triage() | has_live_application()
         )
     )
     return found is not None
@@ -341,14 +341,15 @@ async def update_text(
 def unacted() -> ColumnElement[bool]:
     """Whether a Job Posting is unacted, in a query: it has neither a Triage nor a live
     Application."""
-    return ~_has_triage() & ~_has_live_application()
+    return ~_has_triage() & ~has_live_application()
 
 
 def _has_triage() -> Exists:
     return exists().where(Triage.job_posting_id == JobPosting.id)
 
 
-def _has_live_application() -> Exists:
+def has_live_application() -> Exists:
+    """Whether a Job Posting has a live Application, in a query."""
     return exists().where(
         Application.job_posting_id == JobPosting.id, Application.deleted_at.is_(None)
     )

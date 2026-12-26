@@ -376,6 +376,153 @@ export type ClippingSubmit = {
 };
 
 /**
+ * CompanyFilterCounts
+ */
+export type CompanyFilterCounts = {
+    /**
+     * All
+     */
+    all: number;
+    /**
+     * With Matches
+     */
+    with_matches: number;
+    /**
+     * None Screened In
+     */
+    none_screened_in: number;
+    /**
+     * Nothing Active
+     */
+    nothing_active: number;
+    /**
+     * Needs Attention
+     */
+    needs_attention: number;
+    /**
+     * Rejected
+     */
+    rejected: number;
+};
+
+/**
+ * CompanyPostingRead
+ *
+ * What the company view shows of a pulled posting.
+ */
+export type CompanyPostingRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Location Text
+     */
+    location_text: string | null;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
+    /**
+     * Standing
+     */
+    standing: 'closed' | 'waiting_for_screening' | 'screened_out' | 'evaluated' | 'evaluation_failed' | 'triaged_first' | 'application_first' | 'evaluation_queued' | 'evaluation_running' | 'evaluation_waiting' | 'evaluation_due';
+    /**
+     * Recommendation
+     */
+    recommendation: 'apply' | 'maybe' | 'skip' | null;
+    /**
+     * Screening Failed
+     */
+    screening_failed: Array<ScreeningFailureRead>;
+};
+
+/**
+ * CompanyPostingsPageRead
+ */
+export type CompanyPostingsPageRead = {
+    /**
+     * Evaluating
+     */
+    evaluating: boolean;
+    /**
+     * Evaluation Waiting
+     */
+    evaluation_waiting: boolean;
+    /**
+     * Items
+     */
+    items: Array<CompanyPostingRead>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    counts: PostingTabCounts;
+};
+
+/**
+ * CompanyStats
+ *
+ * How many of a company's pulled postings stand where. All but `closed` count active ones
+ * only, and they add up: active = waiting for Screening + screened out + screened in, and
+ * screened in = evaluated + failed + acted on first + waiting for Evaluation.
+ */
+export type CompanyStats = {
+    /**
+     * Active
+     */
+    active: number;
+    /**
+     * Waiting For Screening
+     */
+    waiting_for_screening: number;
+    /**
+     * Screened Out
+     */
+    screened_out: number;
+    /**
+     * Screened In
+     */
+    screened_in: number;
+    /**
+     * Evaluated
+     */
+    evaluated: number;
+    /**
+     * Evaluation Failed
+     */
+    evaluation_failed: number;
+    /**
+     * Acted On First
+     */
+    acted_on_first: number;
+    /**
+     * Waiting For Evaluation
+     */
+    waiting_for_evaluation: number;
+    /**
+     * Recommended
+     */
+    recommended: number;
+    /**
+     * Closed
+     */
+    closed: number;
+};
+
+/**
  * CostsRead
  *
  * What a calendar month (UTC) cost.
@@ -1822,6 +1969,28 @@ export type PostingCopyRead = {
 };
 
 /**
+ * PostingTabCounts
+ */
+export type PostingTabCounts = {
+    /**
+     * Screened In
+     */
+    screened_in: number;
+    /**
+     * Screened Out
+     */
+    screened_out: number;
+    /**
+     * Waiting For Screening
+     */
+    waiting_for_screening: number;
+    /**
+     * Closed
+     */
+    closed: number;
+};
+
+/**
  * PostingThresholdsBody
  *
  * The score each question about a posting must reach to pass; a Focus's, that of the
@@ -2968,6 +3137,85 @@ export type WatchlistAdd = {
 };
 
 /**
+ * WatchlistCompanyRead
+ *
+ * A Watchlist entry with what its company brings in.
+ */
+export type WatchlistCompanyRead = {
+    /**
+     * Evaluating
+     */
+    evaluating: boolean;
+    /**
+     * Evaluation Waiting
+     */
+    evaluation_waiting: boolean;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Label
+     */
+    ats_label: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+    /**
+     * Company Name
+     */
+    company_name: string;
+    /**
+     * User Renamed
+     */
+    user_renamed: boolean;
+    /**
+     * Origin
+     */
+    origin: 'manual' | 'discovery';
+    /**
+     * Added At
+     */
+    added_at: string;
+    discovered_by: DiscoveringSearchRead | null;
+    /**
+     * Discovered At
+     */
+    discovered_at: string | null;
+    /**
+     * Verified
+     */
+    verified: boolean;
+    /**
+     * Status
+     */
+    status: 'active' | 'rejected_by_discovery' | 'broken';
+    board_decision: BoardDecisionRead | null;
+    /**
+     * Last Pull At
+     */
+    last_pull_at: string | null;
+    /**
+     * Last Pull Status
+     */
+    last_pull_status: 'ok' | 'failed' | 'rate_limited' | 'unchecked' | null;
+    /**
+     * Last Pull Error
+     */
+    last_pull_error: string | null;
+    /**
+     * Filter
+     */
+    filter: 'with_matches' | 'none_screened_in' | 'nothing_active' | 'needs_attention' | 'rejected';
+    stats: CompanyStats;
+};
+
+/**
  * WatchlistEntryRead
  */
 export type WatchlistEntryRead = {
@@ -3029,6 +3277,29 @@ export type WatchlistEntryRead = {
      * Last Pull Error
      */
     last_pull_error: string | null;
+};
+
+/**
+ * WatchlistPageRead
+ */
+export type WatchlistPageRead = {
+    /**
+     * Items
+     */
+    items: Array<WatchlistCompanyRead>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    counts: CompanyFilterCounts;
 };
 
 /**
@@ -5221,17 +5492,49 @@ export type SaveSearchProviderKeyResponse = SaveSearchProviderKeyResponses[keyof
 export type ListWatchlistData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string;
+        /**
+         * Filter
+         */
+        filter?: 'with_matches' | 'none_screened_in' | 'nothing_active' | 'needs_attention' | 'rejected' | null;
+        /**
+         * Sort
+         */
+        sort?: 'name' | 'active' | 'screened_in' | 'recommended';
+        /**
+         * Order
+         */
+        order?: 'asc' | 'desc' | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
     url: '/api/watchlist';
 };
 
+export type ListWatchlistErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListWatchlistError = ListWatchlistErrors[keyof ListWatchlistErrors];
+
 export type ListWatchlistResponses = {
     /**
-     * Response List Watchlist
-     *
      * Successful Response
      */
-    200: Array<WatchlistEntryRead>;
+    200: WatchlistPageRead;
 };
 
 export type ListWatchlistResponse = ListWatchlistResponses[keyof ListWatchlistResponses];
@@ -5291,6 +5594,36 @@ export type RemoveFromWatchlistResponses = {
 
 export type RemoveFromWatchlistResponse = RemoveFromWatchlistResponses[keyof RemoveFromWatchlistResponses];
 
+export type GetWatchlistCompanyData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: never;
+    url: '/api/watchlist/{entry_id}';
+};
+
+export type GetWatchlistCompanyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetWatchlistCompanyError = GetWatchlistCompanyErrors[keyof GetWatchlistCompanyErrors];
+
+export type GetWatchlistCompanyResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatchlistCompanyRead;
+};
+
+export type GetWatchlistCompanyResponse = GetWatchlistCompanyResponses[keyof GetWatchlistCompanyResponses];
+
 export type RenameWatchlistEntryData = {
     body: WatchlistRename;
     path: {
@@ -5320,6 +5653,53 @@ export type RenameWatchlistEntryResponses = {
 };
 
 export type RenameWatchlistEntryResponse = RenameWatchlistEntryResponses[keyof RenameWatchlistEntryResponses];
+
+export type ListCompanyPostingsData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: {
+        /**
+         * Tab
+         */
+        tab?: 'screened_in' | 'screened_out' | 'waiting_for_screening' | 'closed';
+        /**
+         * Q
+         */
+        q?: string;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/watchlist/{entry_id}/job-postings';
+};
+
+export type ListCompanyPostingsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListCompanyPostingsError = ListCompanyPostingsErrors[keyof ListCompanyPostingsErrors];
+
+export type ListCompanyPostingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CompanyPostingsPageRead;
+};
+
+export type ListCompanyPostingsResponse = ListCompanyPostingsResponses[keyof ListCompanyPostingsResponses];
 
 export type AddRejectedCompanyAnywayData = {
     body?: never;

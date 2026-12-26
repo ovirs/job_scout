@@ -50,6 +50,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
+from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import FailureKind, ModelChoice, Outcome
@@ -337,7 +338,7 @@ class Held:
         return (
             (self.first_run if posting.in_first_run else self.ongoing)
             and posting.ats is not None
-            and (posting.screened_content_hash != posting.content_hash or posting.focus_check_due)
+            and job_postings.is_awaiting_screening(posting)
         )
 
 

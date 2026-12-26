@@ -1,0 +1,240 @@
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { type MouseEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  evaluateAnywayMutation,
+  listCompanyPostingsInfiniteQueryKey,
+} from '../api/@tanstack/react-query.gen'
+import { listCompanyPostings } from '../api/sdk.gen'
+import type { CompanyPostingRead, WatchlistCompanyRead } from '../api/types.gen'
+import { Badge, type Tone } from '../Badge'
+import { RecommendationBadge, UNDER_WAY_LABELS } from '../EvaluationPanel'
+import { refusal } from '../refusal'
+import { ScreeningScoreBadge } from '../ScreeningScoreBadge'
+import { Loading } from '../Waiting'
+import { SearchInput } from './SearchInput'
+import { useRefresh } from './useRefresh'
+import { count, type PostingTab, refreshAfter, type Scroll, TABS, type View } from './view'
+
+const PAGE_SIZE = 50
+
+/** Every posting pulled for the company, a tab at a time, loading more as the list scrolls. */
+export function CompanyPostings({
+  company,
+  tab: asked,
+  find,
+  returnTo,
+  onChange,
+}: {
+  company: WatchlistCompanyRead
+  tab: PostingTab
+  find: string
+  returnTo: RefObject<Scroll | null>
+  onChange: (changes: Partial<View>, leftAt?: Scroll) => void
+}) {
+  const { stats } = company
+  // The last two tabs only show while they hold any
+  const tabs = TABS.filter((each) => each.tab.startsWith('screened') || stats[each.tab] > 0)
+  const { tab, empty } = tabs.find((each) => each.tab === asked) ?? TABS[0]!
+  const [sent, setSent] = useState<string | null>(null)
+
+  const path = { entry_id: company.id }
+  const query = { tab, q: find, page_size: PAGE_SIZE }
+  const postings = useInfiniteQuery({
+    queryKey: listCompanyPostingsInfiniteQueryKey({ path, query }),
+    queryFn: async ({ pageParam: page, signal }) => {
+      const options = { path, query: { ...query, page }, signal, throwOnError: true } as const
+      return (await listCompanyPostings(options)).data
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.page_size < last.total ? last.page + 1 : null),
+    // The list stays while the next search loads, but not while another tab does
+    placeholderData: (last, before) =>
+      before?.queryKey[0].query?.tab === tab ? last : undefined,
+    refetchInterval: (query) => refreshAfter(query.state.data?.pages.slice(0, 1) ?? []),
+  })
+  const pages = postings.data?.pages ?? []
+  const total = pages[0]?.total ?? 0
+  // A posting may move to a later page between the two being read
+  const items = [
+    ...new Map(pages.flatMap((page) => page.items).map((each) => [each.id, each])).values(),
+  ]
+  // While searching, each tab says how many match there
+  const counts = find ? pages[0]?.counts : stats
+
+  const top = useRef<HTMLDivElement>(null)
+  const end = useRef<HTMLDivElement>(null)
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } = postings
+  useEffect(() => {
+    if (!end.current || !hasNextPage || isFetchingNextPage) return
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage()
+      },
+      { root: paneOf(end.current), rootMargin: '600px' },
+    )
+    seen.observe(end.current)
+    return () => seen.disconnect()
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
+
+  // Back from a posting, to where the list was left, loading as much of it as there was
+  const loaded = postings.isSuccess && !isPlaceholderData
+  useLayoutEffect(() => {
+    const target = returnTo.current
+    if (!target || !loaded || !top.current) return
+    const pane = paneOf(top.current)
+    const scrolls = pane ?? document.documentElement
+    const reach = scrolls.scrollHeight - scrolls.clientHeight
+    if (hasNextPage && reach < (pane ? target.pane : target.page)) {
+      if (!isFetchingNextPage) void fetchNextPage()
+      return
+    }
+    returnTo.current = null
+    pane?.scrollTo(0, target.pane)
+    window.scrollTo(0, target.page)
+  }, [returnTo, loaded, fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
+
+  /** From far down one list, start at the top of the next. */
+  function toTop() {
+    if (!top.current) return
+    const pane = paneOf(top.current)
+    const past = (pane?.getBoundingClientRect().top ?? 0) - top.current.getBoundingClientRect().top
+    if (past > 0) (pane ?? window).scrollBy(0, -past)
+  }
+
+  /** Keep where the list is as the user leaves it for a posting, to come back to. */
+  function leaving(event: MouseEvent) {
+    if (!top.current || !(event.target as Element).closest('a')) return
+    onChange({ tab, find }, { pane: paneOf(top.current)?.scrollTop ?? 0, page: window.scrollY })
+  }
+
+  return (
+    <div ref={top}>
+      <div className="posting-tabs">
+        <div className="segmented" role="group" aria-label="Postings">
+          {tabs.map((each) => (
+            <button
+              key={each.tab}
+              type="button"
+              aria-pressed={each.tab === tab}
+              onClick={() => {
+                onChange({ tab: each.tab })
+                setSent(null)
+                toTop()
+              }}
+            >
+              {each.label} {counts ? count(counts[each.tab]) : '…'}
+            </button>
+          ))}
+        </div>
+        <div className="posting-search">
+          <SearchInput
+            label="Search this company’s postings"
+            placeholder="Search posting titles"
+            q={find}
+            onSearch={(next) => {
+              onChange({ find: next })
+              toTop()
+            }}
+          />
+          <span className="hint" role="status">
+            {sent
+              ? `“${sent}” is under Screened in now.`
+              : tab === 'screened_out' && total > 0 && 'Near misses first'}
+          </span>
+        </div>
+      </div>
+      {postings.isPending && <Loading />}
+      {postings.isError && <p role="alert">Could not load the postings.</p>}
+      {loaded && total === 0 && <p>{find ? `No title here contains “${find}”.` : empty}</p>}
+      {items.length > 0 && (
+        <ul
+          className="rows company-postings"
+          aria-label={TABS.find((each) => each.tab === tab)!.label}
+          aria-busy={isPlaceholderData}
+          onClick={leaving}
+        >
+          {items.map((posting) => (
+            <PostingRow key={posting.id} posting={posting} onSent={() => setSent(posting.title)} />
+          ))}
+        </ul>
+      )}
+      {hasNextPage && (
+        <div ref={end}>
+          <Loading label="Loading more" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** What the company scrolls in: its own pane where there is room for one, or null for the page. */
+function paneOf(element: Element): Element | null {
+  const pane = element.closest('.watchlist-company')
+  return pane && getComputedStyle(pane).overflowY === 'auto' ? pane : null
+}
+
+/** Where the Evaluation of a posting without one stands; the other standings say nothing more
+ * than the tab does. */
+const STANDINGS: Partial<
+  Record<CompanyPostingRead['standing'], { label: string; tone?: Tone; busy?: boolean }>
+> = {
+  evaluation_queued: { label: UNDER_WAY_LABELS.queued, tone: 'accent', busy: true },
+  evaluation_running: { label: UNDER_WAY_LABELS.running, tone: 'accent', busy: true },
+  evaluation_waiting: { label: UNDER_WAY_LABELS.waiting },
+  evaluation_due: { label: 'Waiting for Evaluation' },
+  triaged_first: { label: 'Triaged before Evaluation' },
+  application_first: { label: 'Application before Evaluation' },
+  evaluation_failed: { label: 'Evaluation failed', tone: 'bad' },
+}
+
+function PostingRow({ posting, onSent }: { posting: CompanyPostingRead; onSent: () => void }) {
+  const standing = STANDINGS[posting.standing]
+  return (
+    <li>
+      <a href={`#/job-postings/${posting.id}`}>{posting.title}</a>
+      <span className="hint">{posting.location_text}</span>
+      <span className="posting-badges">
+        {posting.closed_at && <Badge>Closed on {posting.closed_at.slice(0, 10)}</Badge>}
+        {posting.recommendation && <RecommendationBadge recommendation={posting.recommendation} />}
+        {standing && (
+          <Badge tone={standing.tone} busy={standing.busy}>
+            {standing.label}
+          </Badge>
+        )}
+        {posting.screening_failed.map((failed) => (
+          <ScreeningScoreBadge key={failed.question} {...failed} needs={failed.threshold} />
+        ))}
+        {posting.standing === 'screened_out' && <EvaluateAnyway posting={posting} onSent={onSent} />}
+      </span>
+    </li>
+  )
+}
+
+function EvaluateAnyway({ posting, onSent }: { posting: CompanyPostingRead; onSent: () => void }) {
+  const refresh = useRefresh()
+  const evaluate = useMutation({
+    ...evaluateAnywayMutation(),
+    onSuccess: () => {
+      onSent()
+      return refresh()
+    },
+  })
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Evaluate anyway: ${posting.title}`}
+        disabled={evaluate.isPending}
+        aria-busy={evaluate.isPending}
+        onClick={() => evaluate.mutate({ path: { job_posting_id: posting.id } })}
+      >
+        {evaluate.isPending ? 'Queuing…' : 'Evaluate anyway'}
+      </button>
+      {evaluate.isError && (
+        <span role="alert">
+          {refusal(evaluate.error) ?? 'Could not queue the Evaluation. Try again.'}
+        </span>
+      )}
+    </>
+  )
+}

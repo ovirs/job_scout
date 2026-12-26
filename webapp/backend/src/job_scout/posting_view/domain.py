@@ -246,8 +246,13 @@ def listing(
 
 
 def _shortfall(entry: Entry) -> tuple[bool, float]:
-    scores = entry.screening_scores()
-    return (scores is None, 0.0 if scores is None else scores.shortfall(entry.thresholds))
+    return near_miss(entry.screening_scores(), entry.thresholds)
+
+
+def near_miss(scores: ScreeningScores | None, thresholds: PostingThresholds) -> tuple[bool, float]:
+    """What postings sort by for near misses to come first: how far below the thresholds they
+    scored, unscreened last."""
+    return (scores is None, 0.0 if scores is None else scores.shortfall(thresholds))
 
 
 def _score_desc(entry: Entry) -> tuple[bool, int]:

@@ -1385,3 +1385,337 @@ ul.scores {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --- The Watchlist: a table of companies, and one of them open beside it. Its columns are of
+   fixed widths, and only the company's own pane scrolls, so that opening one moves nothing --- */
+
+.watchlist-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.watchlist-bar > input {
+  width: 22rem;
+}
+
+.watch-company {
+  flex: 1 1 28rem;
+  gap: 0.5rem;
+}
+
+.watch-company p {
+  margin: 0;
+}
+
+.watchlist {
+  display: grid;
+  grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 2rem;
+}
+
+.company-table {
+  margin: 0.75rem 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.company-table[aria-busy='true'],
+.company-postings[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.company-table table {
+  display: table;
+  table-layout: fixed;
+}
+
+.company-table :is(th, td) {
+  vertical-align: middle;
+}
+
+.company-table thead th:not(:first-child) {
+  width: 4.6rem;
+}
+
+.company-table :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.company-table button {
+  padding: 0.1rem 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-align: inherit;
+}
+
+.company-table thead [aria-sort] {
+  color: var(--accent);
+}
+
+.company-table tbody th {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.company-table .badge {
+  margin-left: 0;
+}
+
+.company-table tbody tr {
+  cursor: pointer;
+}
+
+.company-table tbody tr:hover {
+  background: var(--sunken);
+}
+
+.company-table tbody tr.open {
+  background: var(--accent-soft);
+}
+
+.company-table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.zero {
+  color: var(--muted);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.9rem;
+}
+
+.pager label.inline {
+  margin: 0;
+}
+
+.pager select {
+  padding: 0.2rem 0.4rem;
+}
+
+.pager [aria-current] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.watchlist-company {
+  position: sticky;
+  top: 1rem;
+  box-sizing: border-box;
+  height: calc(100vh - 2rem);
+  margin-top: 0.75rem;
+  padding: 0 0.25rem 5rem; /* clear of the floating button */
+  container-type: inline-size;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.company-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.company-nav > .back {
+  display: none;
+}
+
+.company-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.company-header > h3 {
+  margin: 0;
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.watchlist-company article > p {
+  max-width: 75ch;
+  margin: 0.4rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.pull-error {
+  color: var(--bad);
+}
+
+.watchlist-company .facts {
+  font-size: 0.9rem;
+}
+
+.watchlist-company .facts > div {
+  display: contents;
+}
+
+.company-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 1.5rem 0 1rem;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.company-steps > li {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border-left: 1px solid var(--line);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.company-steps > li:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
+.company-steps span {
+  display: block;
+  font-size: 1.7rem;
+  font-weight: 650;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.company-steps small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.posting-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.4rem 0;
+  background: var(--bg);
+}
+
+.posting-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.posting-search > input {
+  width: 18rem;
+}
+
+/* On one line whatever it says, so that the list under it stays put */
+.posting-search > .hint {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.company-postings > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  align-items: center;
+  gap: 0 1rem;
+}
+
+.company-postings > li > .hint {
+  grid-column: 1;
+  font-size: 0.85rem;
+}
+
+.company-postings .badge {
+  margin-left: 0;
+}
+
+.posting-badges {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem 0.4rem;
+}
+
+.posting-badges button {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+@container (max-width: 34rem) {
+  .company-steps {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .company-steps > li:nth-child(3) {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .company-steps > li:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .posting-badges {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+    margin-top: 0.2rem;
+  }
+}
+
+@media (max-width: 68rem) {
+  /* No room for both: the list alone, and a picked company in its place until the user goes back */
+  .watchlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .watchlist > .watchlist-company,
+  .company-picked > :is(.watchlist-bar, .segmented),
+  .company-picked > .watchlist > .watchlist-table {
+    display: none;
+  }
+
+  .company-picked > .watchlist > .watchlist-company {
+    display: block;
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+
+  .company-nav > .back {
+    display: inline-flex;
+  }
+
+  .company-table tbody tr.open {
+    background: none;
+  }
+}
+
+@media (max-width: 48rem) {
+  .watchlist-bar > input {
+    width: 100%;
+  }
+}

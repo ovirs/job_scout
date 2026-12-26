@@ -36,6 +36,13 @@ const RECOMMENDATION_TONES: Record<Recommendation, Tone> = {
   skip: 'bad',
 }
 
+/** An Evaluation under way, as the lists of postings say it. */
+export const UNDER_WAY_LABELS = {
+  queued: 'Evaluation queued',
+  running: 'Evaluating…',
+  waiting: 'Evaluation waiting',
+}
+
 export function RecommendationBadge({ recommendation }: { recommendation: Recommendation }) {
   return <Badge tone={RECOMMENDATION_TONES[recommendation]}>{RECOMMENDATIONS[recommendation]}</Badge>
 }

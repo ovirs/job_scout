@@ -510,8 +510,10 @@ async def watch(user: httpx2.AsyncClient, url: str) -> None:
 
 async def watchlist(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
     """The Watchlist entries, by board."""
-    response = await user.get("/api/watchlist")
-    return {entry["ats_board"]: entry for entry in response.json()}
+    response = await user.get("/api/watchlist", params={"page_size": 100})
+    page = response.json()
+    assert page["total"] == len(page["items"]), "more entries than one page holds"
+    return {entry["ats_board"]: entry for entry in page["items"]}
 
 
 async def postings(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
