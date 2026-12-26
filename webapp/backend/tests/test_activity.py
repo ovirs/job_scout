@@ -195,6 +195,26 @@ async def test_a_look_that_never_ran_or_is_late_means_new_work_is_not_looked_for
     assert [look["late"] for look in late["looks"]] == [False, True]
 
 
+async def test_a_look_last_ran_when_the_last_one_to_end_did_whatever_their_order(
+    client: httpx.AsyncClient, settings: Settings, runtime: Runtime, run_queued_tasks: RunTasks
+) -> None:
+    await the_looks_run(runtime, run_queued_tasks)
+    # Another, queued later, ended first
+    await queue.look_soon(runtime.task_queue, queue.SCREENING_TASK)
+    await run_queued_tasks()
+    sql(
+        settings,
+        "UPDATE procrastinate_events SET at = now() - interval '130 s' WHERE job_id ="
+        " (SELECT max(id) FROM procrastinate_jobs WHERE task_name = %s)",
+        queue.SCREENING_TASK,
+    )
+    a_worker(settings)
+
+    read = await shown(client)
+
+    assert ([look["late"] for look in read["looks"]], read["state"]) == ([False, False], "idle")
+
+
 async def test_it_works_while_a_run_is_in_line_or_running_or_between_two_tries(
     api: httpx.AsyncClient,  # noqa: F811
     settings: Settings,
@@ -661,8 +681,10 @@ async def test_every_step_shows_what_it_was_about(
         [text] = [run["outcome"]["text"] for run in read if run["title"] == posting_title]
         return str(text)
 
-    # Judged by today's thresholds, which it passes
-    assert await screening_of("in", False) == "Screened out: by earlier thresholds"
+    # Which thresholds it was judged by is not kept, so no score is blamed that passes now
+    assert await screening_of("in", False) == (
+        "Screened out: no score fails the thresholds of today"
+    )
     assert await screening_of("in", None) == (
         "Not used: the posting or the rules changed meanwhile"
     )
@@ -670,6 +692,27 @@ async def test_every_step_shows_what_it_was_about(
     sql(settings, "UPDATE watchlist_entries SET board_decision = NULL")
     [check] = (await ended(client, step="board_check"))["items"]
     assert check["outcome"] == {"text": "Not used", "good": False}
+
+
+async def test_an_abandoned_clippings_run_stays_done_or_failed_as_it_ended(
+    client: httpx.AsyncClient, fake_llm: FakeLlm, run_queued_tasks: RunTasks
+) -> None:
+    async def abandoned() -> int:
+        clipping = await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})
+        await run_queued_tasks()
+        clipping_id: int = clipping.json()["id"]
+        assert (await client.post(f"/api/clippings/{clipping_id}/abandon")).is_success
+        return clipping_id
+
+    done = await abandoned()
+    fake_llm.manual_entry_extraction.respond_with(REJECTED)
+    failed = await abandoned()
+
+    [ended_well] = (await ended(client, status="done"))["items"]
+    [ended_badly] = (await ended(client, status="failed"))["items"]
+    assert (ended_well["id"], ended_well["failure"]) == (done, None)
+    assert (ended_badly["id"], ended_badly["outcome"]) == (failed, None)
+    assert ended_badly["failure"] == {"kind": "rejected", "reason": REJECTED.reason}
 
 
 async def test_filters_search_every_ended_run_and_the_list_grows_by_its_limit(

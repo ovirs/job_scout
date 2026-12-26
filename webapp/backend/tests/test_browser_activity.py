@@ -68,6 +68,24 @@ async def test_it_says_how_the_work_stands_and_narrows_to_the_stage_picked(
     await expect(ended).to_be_visible()
 
 
+async def test_it_works_before_the_worker_and_the_etl_ever_ran(
+    page: Page,
+    client: httpx.AsyncClient,  # set up, as every page but the setup screen needs, and no more
+) -> None:
+    await page.goto("/#/activity")
+
+    await expect(page.get_by_text("The worker is not running")).to_be_visible()
+    await expect(page.get_by_text("Worker not started")).to_be_visible()
+    await expect(page.get_by_text("Screening look never ran")).to_be_visible()
+    for text in ("Nothing is running.", "Nothing is in line.", "No run matches."):
+        await expect(page.get_by_text(text)).to_be_visible()
+    for name, never in (("Discovery", "Has not run yet"), ("Board pulls", "None yet")):
+        card = page.get_by_role("button", name=name)
+        await expect(card).to_contain_text(never)
+        await card.click()
+        await expect(page.get_by_text("It last checked in never.")).to_be_visible()
+
+
 async def test_the_ended_runs_are_filtered_and_grow_by_twenty(
     page: Page,
     api: httpx.AsyncClient,  # noqa: F811  # the fixture imported

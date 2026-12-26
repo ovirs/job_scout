@@ -32,7 +32,8 @@ export function EtlDetails({
           {plural(discovery.companies_added, 'company', 'companies')}.{' '}
           {discovery.failed > 0 && (
             <span className="is-bad">
-              {n(discovery.failed)} failed, the last with: {discovery.error}
+              {n(discovery.failed)} failed
+              {discovery.error ? `, the last with: ${discovery.error}` : '.'}
             </span>
           )}
         </p>
@@ -56,8 +57,9 @@ function Pulls({ pulls }: { pulls: BoardPullsRead }) {
       <p>{counts.filter(Boolean).join(', ')}.</p>
       {pulls.failing.length > 0 && (
         <ul className="rows">
-          {pulls.failing.map((each) => (
-            <li key={each.company}>
+          {pulls.failing.map((each, index) => (
+            // Two boards may share a company's name
+            <li key={`${index} ${each.company}`}>
               <strong>{each.company}</strong>{' '}
               <span className="hint">
                 failed {plural(each.consecutive_failures, 'time')} in a row

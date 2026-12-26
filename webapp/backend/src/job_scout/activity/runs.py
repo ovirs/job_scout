@@ -123,9 +123,12 @@ def _runs(owner_id: uuid.UUID) -> Subquery:
             step, run, in_first_run=JobPosting.in_first_run, posting_id=run.job_posting_id
         ).join(JobPosting, JobPosting.id == run.job_posting_id)
 
-    # Once read, a Clipping goes on to be confirmed or abandoned: its run is done all the same
+    # Once its run ended, a Clipping goes on to be confirmed, or abandoned, read or failed: what
+    # became of the run stays as it was
     clipping_status = case(
-        (Clipping.status.in_(("confirmed", "abandoned")), "done"), else_=Clipping.status
+        (Clipping.status.not_in(("confirmed", "abandoned")), Clipping.status),
+        (Clipping.failure_kind.is_not(None), "failed"),
+        else_="done",
     )
     return union_all(
         of(
@@ -439,10 +442,12 @@ def _screened(row: Row[Any], thresholds: PostingThresholds) -> OutcomeRead:
         return OutcomeRead(text="Not used: the posting or the rules changed meanwhile", good=False)
     if row.screened_in:
         return OutcomeRead(text="Screened in", good=True)
-    # By the thresholds now, since those it was judged by are not kept
+    # By the thresholds now, since those it was judged by are not kept. With none failed, it was
+    # either by others, or for want of a description to check a Focus against
     failed = ScreeningScores.model_validate(row.screening_scores).failed(thresholds)
     return OutcomeRead(
-        text=f"Screened out: {', '.join(failed) or 'by earlier thresholds'}", good=False
+        text=f"Screened out: {', '.join(failed) or 'no score fails the thresholds of today'}",
+        good=False,
     )
 
 
