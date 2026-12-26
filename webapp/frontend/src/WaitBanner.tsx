@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { listWaitsOptions, tryWaitAgainMutation } from './api/@tanstack/react-query.gen'
+import { listWaitsOptions } from './api/@tanstack/react-query.gen'
 import type { WaitRead } from './api/types.gen'
 import { day } from './CapNotices'
 import { PROVIDER_NAMES } from './ModelChoiceFields'
-import { refusal } from './refusal'
 import { sectionHref } from './settings/sections'
+import { TryAgain } from './TryAgain'
 
 // How often a view of waiting work looks again: a wait's call may go through at any time,
 // tried by the worker or made by the user, and work then resumes
@@ -14,7 +14,7 @@ export const WAITING_REFRESH_MS = 10_000
 // How often the banner looks for a wait while none is in place
 const REFRESH_MS = 30_000
 
-/** Above every page while automatic work waits: why, how many postings wait, and what
+/** Above every page but Activity, which says it in place, while automatic work waits: why, how many postings wait, and what
  * resumes it. Nothing while nothing waits. */
 export function WaitBanner() {
   const waits = useQuery({
@@ -32,12 +32,6 @@ export function WaitBanner() {
 }
 
 function WaitNotice({ wait }: { wait: WaitRead }) {
-  const queryClient = useQueryClient()
-  const tryAgain = useMutation({
-    ...tryWaitAgainMutation(),
-    // Whatever waited may be under way again, on any page
-    onSettled: () => queryClient.invalidateQueries(),
-  })
   // The First Run Budget's covers every Provider, for First Runs alone
   const name = wait.model ?? (wait.provider ? PROVIDER_NAMES[wait.provider] : 'First Runs')
   return (
@@ -49,20 +43,8 @@ function WaitNotice({ wait }: { wait: WaitRead }) {
       {wait.detail && <p className="wait-detail">{wait.detail}</p>}
       <div className="actions">
         <span>{resumes(wait, name)}</span>
-        {wait.reason === 'account' && (
-          <button
-            type="button"
-            disabled={tryAgain.isPending}
-            aria-busy={tryAgain.isPending}
-            onClick={() => tryAgain.mutate({ path: { wait_id: wait.id } })}
-          >
-            {tryAgain.isPending ? 'Trying…' : 'Try again'}
-          </button>
-        )}
+        {wait.reason === 'account' && <TryAgain wait={wait} />}
       </div>
-      {tryAgain.isError && (
-        <p role="alert">{refusal(tryAgain.error) ?? 'Could not try again. Try once more.'}</p>
-      )}
     </section>
   )
 }

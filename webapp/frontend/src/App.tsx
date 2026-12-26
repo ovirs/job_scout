@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
+import { ActivityPage } from './activity/ActivityPage'
 import { AddPosting } from './AddPosting'
 import { getSetupOptions } from './api/@tanstack/react-query.gen'
 import { ApplicationPage, ApplicationsPage } from './ApplicationPage'
@@ -50,6 +51,13 @@ const SEARCHES: NavPage = {
   page: <SearchesPage />,
 }
 
+const ACTIVITY: NavPage = {
+  hash: '#/activity',
+  label: 'Activity',
+  glyph: '≈',
+  page: <ActivityPage />,
+}
+
 const SETTINGS: NavPage = {
   hash: SETTINGS_HREF,
   label: 'Settings',
@@ -81,6 +89,7 @@ const GROUPS: { label: string; pages: NavPage[] }[] = [
   {
     label: 'App',
     pages: [
+      ACTIVITY,
       { hash: '#/costs', label: 'Costs', glyph: '$', page: <CostsPage /> },
       SETTINGS,
     ],
@@ -170,7 +179,8 @@ function Shell() {
         <AppVersion />
       </header>
       <main className="content">
-        <WaitBanner />
+        {/* The Activity page says itself what waits, beside the work it holds */}
+        {current.owner !== ACTIVITY && <WaitBanner />}
         <ScreeningBanner />
         {/* Keyed so that moving between pages never carries one page's state into another */}
         <Fragment key={current.key}>{current.page}</Fragment>

@@ -6,13 +6,15 @@ stored. Its board is decided once: whatever Settings, the Screening Rules or the
 later, the decision stays as it was made, with the evidence it was made on. The user's word
 goes before it: a company they pasted, or added anyway, is never checked.
 
-`applies` is the one rule on that. Whoever acts on it holds the entry locked.
+`applies` is the one rule on that, and `still_to_check` the same in SQL. Whoever acts on it holds
+the entry locked.
 """
 
 from datetime import datetime
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
+from sqlalchemy import ColumnElement, and_
 
 from job_scout.watchlist.models import WatchlistEntry
 
@@ -112,6 +114,17 @@ def applies(entry: WatchlistEntry) -> bool:
         and entry.board_decision is None
         and not entry.gate_waived
         and entry.deleted_at is None
+    )
+
+
+def still_to_check() -> ColumnElement[bool]:
+    """`applies`, of the entries a query reads."""
+    return and_(
+        WatchlistEntry.origin == "discovery",
+        WatchlistEntry.last_snapshot_pull_id.is_(None),
+        WatchlistEntry.board_decision.is_(None),
+        ~WatchlistEntry.gate_waived,
+        WatchlistEntry.deleted_at.is_(None),
     )
 
 

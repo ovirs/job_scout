@@ -7,6 +7,7 @@ import httpx2
 from fastapi import FastAPI
 
 from job_scout import tables  # noqa: F401  # registers every table before the first query
+from job_scout.activity.routes import router as activity
 from job_scout.applications.routes import router as applications
 from job_scout.clippings.routes import router as clippings
 from job_scout.config import Settings
@@ -50,6 +51,7 @@ ROUTERS = [
     llm_usage,  # what the LLM calls used, shown in Settings
     costs,  # what a month cost, on the Costs page
     waits,  # why automatic work waits, shown in a banner
+    activity,  # what the background work is doing, on the Activity page
     search_providers,
     watchlist_view,  # the Watchlist page: its companies, with what each brings in
     watchlist,
@@ -80,6 +82,7 @@ def create_app(
             app.state.model_lister = model_lister or ProviderModelLister()
             app.state.search_transport = search_transport
             app.state.etl_service_token = settings.etl_service_token
+            app.state.worker_slots = settings.worker_concurrency
             yield
 
     app = FastAPI(

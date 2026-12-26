@@ -80,8 +80,9 @@ exhaustive_ignores = ["alembic", "llm"]
 layers = [
     # Wiring: builds the app and the worker, and hands in the LLM
     "app : worker : openapi : runtime : tables : llm.providers : llm.anthropic_adapter : llm.openai_adapter : llm.gemini_adapter : llm.gemini_decisions : llm.fake",
-    # The Watchlist page shows what each company's postings came to, as the posting view has them
-    "watchlist_view",
+    # The Watchlist page shows what each company's postings came to, as the posting view has them.
+    # The Activity page shows what the runs of every step are doing, and what the ETL reported
+    "watchlist_view | activity",
     # The ETL-facing HTTP contract coordinates the concepts the ETL feeds
     "posting_view | etl_api",
     # Pipeline postings that screened in go on to extraction and Evaluation, unless acted on.

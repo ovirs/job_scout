@@ -124,6 +124,23 @@ def _needs_evaluation() -> ColumnElement[bool]:
     )
 
 
+async def due(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    run_type: type[PipelineExtraction] | type[Evaluation],
+) -> dict[bool, int]:
+    """How many of the owner's postings are due a run of the table, as the looks find them,
+    before they are queued: by whether a First Run brought them in."""
+    needs = _needs_extraction() if run_type is PipelineExtraction else _needs_evaluation()
+    found = await session.execute(
+        select(JobPosting.in_first_run, func.count())
+        .where(_due_work(owner_id), needs)
+        .group_by(JobPosting.in_first_run)
+    )
+    return {in_first_run: count for in_first_run, count in found}
+
+
 async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[PipelineExtraction]:
     """Queue a Pipeline Extraction of each of the owner's postings that needs one, in the
     session, and return them for the caller to commit and enqueue. A posting read before
