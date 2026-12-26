@@ -798,6 +798,31 @@ async def test_the_postings_come_50_at_a_time_and_the_title_search_covers_them_a
     assert (await tab(api, "screened_in", q="6%"))["total"] == 0
 
 
+async def test_the_page_can_ask_for_every_posting_of_the_largest_board(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await stored(api, DATA)
+    with psycopg.connect(settings.database_url) as conn:
+        columns = [
+            name
+            for (name,) in conn.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_name = 'job_postings' AND is_generated = 'NEVER'"
+                " AND column_name NOT IN ('id', 'ats_posting_id')"
+            )
+        ]
+        copied = ", ".join(columns)
+        conn.execute(
+            f"INSERT INTO job_postings (ats_posting_id, {copied})"
+            f" SELECT 'copy ' || n, {copied} FROM job_postings, generate_series(1, 10000) n"
+        )
+
+    # 50 more than there were, each time
+    found = await tab(api, "waiting_for_screening", page_size=10_050)
+
+    assert (found["total"], len({each["id"] for each in found["items"]})) == (10_001, 10_001)
+
+
 @pytest.mark.parametrize("path", ["", "/job-postings"])
 async def test_a_company_is_read_as_of_one_moment(
     api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch, path: str

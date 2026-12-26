@@ -3551,7 +3551,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 10000,
+              "maximum": 1000000000,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"

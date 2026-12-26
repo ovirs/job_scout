@@ -31,6 +31,10 @@ function Watchlist() {
   const returnTo = useRef(useState(leftAt)[0])
   const { table, leaving } = usePhoneScroll(view.company)
 
+  function open(id: number) {
+    returnTo.current = null
+    opened.open(id)
+  }
   const reload = (changes: Partial<View>) => opened.move({ page: 1, ...changes })
   const counts = list.data?.counts
   return (
@@ -46,7 +50,7 @@ function Watchlist() {
         />
         <WatchCompany
           onShow={(added) => {
-            opened.open(added.id)
+            open(added.id)
             change({ q: added.company_name, filter: null, page: 1 })
           }}
         />
@@ -81,7 +85,7 @@ function Watchlist() {
                   busy={list.isPlaceholderData}
                   onOpen={(id) => {
                     leaving()
-                    opened.open(id)
+                    open(id)
                   }}
                   onSort={reload}
                 />
@@ -111,7 +115,7 @@ function Watchlist() {
                 type="button"
                 aria-label="Previous company"
                 disabled={index <= 0}
-                onClick={() => opened.open(items[index - 1]!.id)}
+                onClick={() => open(items[index - 1]!.id)}
               >
                 ↑ Previous
               </button>
@@ -119,7 +123,7 @@ function Watchlist() {
                 type="button"
                 aria-label="Next company"
                 disabled={index < 0 || index >= items.length - 1}
-                onClick={() => opened.open(items[index + 1]!.id)}
+                onClick={() => open(items[index + 1]!.id)}
               >
                 ↓ Next
               </button>

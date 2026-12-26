@@ -142,7 +142,8 @@ export function CompanyPostings({
         offset: below(pane, posting),
         pane: pane?.scrollTop ?? 0,
         page: window.scrollY,
-        wanted,
+        // More may show than is wanted, kept from an earlier visit to the tab
+        wanted: Math.max(wanted, data?.page_size ?? 0),
         explained,
       },
     )
@@ -158,6 +159,7 @@ export function CompanyPostings({
               type="button"
               aria-pressed={each.tab === tab}
               onClick={() => {
+                if (each.tab === tab) return toTop()
                 show({ tab: each.tab })
                 setSent(null)
               }}

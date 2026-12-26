@@ -382,25 +382,25 @@ async def screened_out(client: httpx.AsyncClient, settings: Settings, count: int
 async def test_scrolling_on_during_a_refresh_shows_every_posting_once(
     page: Page, api: httpx.AsyncClient, settings: Settings
 ) -> None:
-    """Evaluate anyway moves the later postings up, one of them from the next page to the page
-    already shown."""
+    """Evaluate anyway moves the later postings up, while the list is still read again."""
     await screened_out(api, settings, 75)
-    slow = False
-
-    async def slowly(route: Route) -> None:
-        if slow:
-            await asyncio.sleep(0.7)
-        await route.continue_()
-
-    await page.route("**/job-postings?*", slowly)
     await page.goto("/#/watchlist")
     await tabs(page, "Screened out").click()
     await expect(postings(page)).to_have_count(50)
-    slow = True
+    refreshing, let_go = asyncio.Event(), asyncio.Event()
 
+    async def held(route: Route) -> None:
+        refreshing.set()
+        await let_go.wait()
+        await route.continue_()
+
+    await page.route("**/job-postings?*", held)
     await postings(page).nth(3).get_by_role("button", name="Evaluate anyway").click()
-    await expect(tabs(page, "Screened out")).to_have_text("Screened out 74")
+    await asyncio.wait_for(refreshing.wait(), timeout=5)
     await postings(page).last.scroll_into_view_if_needed()
+    await expect(postings(page).last).to_be_in_viewport()
+    await page.wait_for_timeout(300)  # for the page to see that its end is in view
+    let_go.set()
 
     await expect(postings(page)).to_have_count(74)
     assert await shown_ids(page) == await listed_ids(api, "screened_out")
@@ -570,6 +570,33 @@ async def test_going_back_finds_the_posting_where_it_was_under_the_open_explaine
     after = await back.evaluate("link => link.getBoundingClientRect().top")
     assert after == pytest.approx(before, abs=2)
     await expect(page.locator("details[open]")).to_have_count(1)
+
+
+async def test_going_back_finds_the_posting_after_its_tab_was_clicked_again(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await screened_out(api, settings, 160)
+    await page.goto("/#/watchlist")
+    await tabs(page, "Screened out").click()
+    for shown in (50, 100, 150):
+        await expect(postings(page)).to_have_count(shown)
+        await postings(page).last.scroll_into_view_if_needed()
+    await expect(postings(page)).to_have_count(160)
+    await tabs(page, "Screened out").click()  # goes to its top
+    await expect(postings(page).first).to_be_in_viewport()
+    link = postings(page).nth(124).get_by_role("link")
+    await link.scroll_into_view_if_needed()
+    chosen = await link.inner_text()
+    before = await scrolled(page)
+
+    await link.click()
+    await expect(page.get_by_role("heading", name=chosen)).to_be_visible()
+    await page.reload()
+    await expect(page.get_by_role("heading", name=chosen)).to_be_visible()
+    await page.go_back()
+
+    await expect(page.get_by_role("link", name=chosen)).to_be_in_viewport()
+    assert await scrolled(page) == pytest.approx(before, abs=2)
 
 
 async def test_on_a_phone_a_picked_company_takes_the_place_of_the_list(

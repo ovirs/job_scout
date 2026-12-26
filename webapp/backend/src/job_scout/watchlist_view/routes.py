@@ -19,9 +19,9 @@ router = APIRouter(prefix="/api")
 SearchText = Annotated[str, Query(pattern=r"^[^\x00]*$")]
 PageNumber = Annotated[int, Query(ge=1, le=1_000_000)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
-# The page reads as many of a company's postings as it shows at once, not page after page, so
-# that none is missed or shown twice when they change in between
-PostingsPageSize = Annotated[int, Query(ge=1, le=10_000)]
+# The page reads all of a company's postings that it shows at once, not page after page, so that
+# none is missed or shown twice when they change in between: as many as a company may have
+PostingsPageSize = Annotated[int, Query(ge=1, le=1_000_000_000)]
 
 
 @router.get("/watchlist")
