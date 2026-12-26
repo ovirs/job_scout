@@ -27,7 +27,7 @@ _LOWEST = -(2**31)
 _PUBLISHED_FROM = datetime(2000, 1, 1, tzinfo=UTC)
 
 # A worker whose last heartbeat, sent every 10 seconds, is older than this has died
-_WORKER_DEAD_AFTER = timedelta(seconds=30)
+WORKER_DEAD_AFTER = timedelta(seconds=30)
 
 # The task that queues Screening for the open Pipeline postings that need it; what it does
 # is `screening`'s, which registers it to run every minute. Named here, so that what changes
@@ -97,7 +97,7 @@ async def holds(session: AsyncSession, task_name: str, run_id: int, queued_at: d
             "task_name": task_name,
             "run_id": run_id,
             "queued_at": queued_at,
-            "dead_after": _WORKER_DEAD_AFTER,
+            "dead_after": WORKER_DEAD_AFTER,
         },
     )
     return bool(found)

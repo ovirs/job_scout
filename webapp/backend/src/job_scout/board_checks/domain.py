@@ -31,7 +31,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import procrastinate
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -337,6 +337,26 @@ async def let_go_of_expired(sessions: async_sessionmaker[AsyncSession]) -> None:
         for run in running:
             await llm_runs.give_up_if_stuck(session, run)
             run.let_go()
+
+
+async def due(session: AsyncSession, *, owner_id: uuid.UUID) -> dict[bool, int]:
+    """How many of the owner's companies have a board still to be checked, with no check under
+    way: their next pull that can read the board has it checked. By whether Discovery found them
+    in a First Run."""
+    found = await session.execute(
+        select(WatchlistEntry.in_first_run, func.count())
+        .where(
+            WatchlistEntry.owner_id == owner_id,
+            WatchlistEntry.status == "active",  # the only ones pulled
+            gate.still_to_check(),
+            ~exists().where(
+                BoardCheckRun.watchlist_entry_id == WatchlistEntry.id,
+                BoardCheckRun.status.in_(llm_runs.UNDER_WAY),
+            ),
+        )
+        .group_by(WatchlistEntry.in_first_run)
+    )
+    return {in_first_run: count for in_first_run, count in found}
 
 
 async def still_wanted(session: AsyncSession, run: BoardCheckRun) -> bool:

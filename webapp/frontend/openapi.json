@@ -2951,6 +2951,125 @@
         }
       }
     },
+    "/api/activity": {
+      "get": {
+        "summary": "Get Activity",
+        "description": "Whether the background work goes on, what is to do at each stage and what holds it, what is\nrunning and next in line, and what the ETL last reported. Changes nothing.",
+        "operationId": "get_activity",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activity/ended": {
+      "get": {
+        "summary": "List Ended Runs",
+        "description": "The runs that ended, the last first: done and failed ones, or those of one `status`; those\nskipped show only when asked for. Changes nothing.",
+        "operationId": "list_ended_runs",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RunStep"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Step"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "done",
+                    "failed",
+                    "skipped"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "started_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "app",
+                    "user"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started By"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedRunsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/search-providers": {
       "get": {
         "summary": "List Search Providers",
@@ -4567,6 +4686,88 @@
         ],
         "title": "AcceptableLocationSave"
       },
+      "ActivityRead": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ActivityState"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerRead"
+          },
+          "looks": {
+            "items": {
+              "$ref": "#/components/schemas/LookRead"
+            },
+            "type": "array",
+            "title": "Looks"
+          },
+          "waits": {
+            "items": {
+              "$ref": "#/components/schemas/WaitRead"
+            },
+            "type": "array",
+            "title": "Waits"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageRead"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/RunningRunRead"
+            },
+            "type": "array",
+            "title": "Running"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "title": "Max Attempts"
+          },
+          "etl": {
+            "$ref": "#/components/schemas/EtlRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "state",
+          "worker",
+          "looks",
+          "waits",
+          "stages",
+          "running",
+          "lines",
+          "max_attempts",
+          "etl"
+        ],
+        "title": "ActivityRead"
+      },
+      "ActivityState": {
+        "type": "string",
+        "enum": [
+          "worker_not_running",
+          "not_looking_for_work",
+          "working_some_held",
+          "working",
+          "idle_some_held",
+          "idle"
+        ]
+      },
       "AdapterReport": {
         "properties": {
           "adapters": {
@@ -4883,6 +5084,59 @@
         ],
         "title": "BoardDecisionRead",
         "description": "What Discovery's rejection gate decided on the company's board, once, and by what: kept\nas it was made, whatever changed since."
+      },
+      "BoardPullsRead": {
+        "properties": {
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ended At"
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "rate_limited": {
+            "type": "integer",
+            "title": "Rate Limited"
+          },
+          "unchecked": {
+            "type": "integer",
+            "title": "Unchecked"
+          },
+          "not_pulled": {
+            "type": "integer",
+            "title": "Not Pulled"
+          },
+          "broken": {
+            "type": "integer",
+            "title": "Broken"
+          },
+          "failing": {
+            "items": {
+              "$ref": "#/components/schemas/FailingCompanyRead"
+            },
+            "type": "array",
+            "title": "Failing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ended_at",
+          "ok",
+          "failed",
+          "rate_limited",
+          "unchecked",
+          "not_pulled",
+          "broken",
+          "failing"
+        ],
+        "title": "BoardPullsRead",
+        "description": "The board pulls of the last day (UTC) with one, from each company's latest pull."
       },
       "BoardScores": {
         "properties": {
@@ -6426,6 +6680,48 @@
         "title": "DiscoveryResultsRead",
         "description": "What Discovery found for its requests. An ATS, a Search Provider or a kind with no\nSearch Run ever is left out."
       },
+      "DiscoveryRunRead": {
+        "properties": {
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ended At"
+          },
+          "search_runs": {
+            "type": "integer",
+            "title": "Search Runs"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "companies_added": {
+            "type": "integer",
+            "title": "Companies Added"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ended_at",
+          "search_runs",
+          "failed",
+          "companies_added",
+          "error"
+        ],
+        "title": "DiscoveryRunRead",
+        "description": "The last Discovery run: the Search Runs handed out together."
+      },
       "DiscoveryThresholdsBody": {
         "properties": {
           "aggregator": {
@@ -6551,6 +6847,183 @@
         "title": "DueAsk",
         "description": "Discovery's ask for what is due."
       },
+      "EndedRunRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/RunStep"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "job_posting_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Posting Id"
+          },
+          "watchlist_entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Entry Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmRunFailureRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "id",
+          "automatic",
+          "title",
+          "company",
+          "job_posting_id",
+          "watchlist_entry_id",
+          "model",
+          "effort",
+          "status",
+          "finished_at",
+          "seconds",
+          "cost",
+          "outcome",
+          "failure"
+        ],
+        "title": "EndedRunRead"
+      },
+      "EndedRunsRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EndedRunRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "more": {
+            "type": "boolean",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "more"
+        ],
+        "title": "EndedRunsRead"
+      },
       "EstimateDraft": {
         "properties": {
           "frequencies": {
@@ -6606,6 +7079,55 @@
         "type": "object",
         "title": "EstimateDraft",
         "description": "Settings on screen, not saved yet, each laid over the saved one it names; those left\nout are as saved."
+      },
+      "EtlRead": {
+        "properties": {
+          "checked_in_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked In At"
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue"
+          },
+          "discovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryRunRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pulls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardPullsRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_in_at",
+          "overdue",
+          "discovery",
+          "pulls"
+        ],
+        "title": "EtlRead",
+        "description": "What the ETL last reported. Whether it is up cannot be seen from the app (ADR 0001), only\nthat it has been silent for too long."
       },
       "EtlSearchProvider": {
         "properties": {
@@ -7238,6 +7760,29 @@
           "nice_to_have_technologies"
         ],
         "title": "ExtractedFields"
+      },
+      "FailingCompanyRead": {
+        "properties": {
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company",
+          "error",
+          "consecutive_failures"
+        ],
+        "title": "FailingCompanyRead"
       },
       "FirstRunBudgetRead": {
         "properties": {
@@ -7921,6 +8466,52 @@
         ],
         "title": "LeadRead"
       },
+      "LineRead": {
+        "properties": {
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedRunRead"
+            },
+            "type": "array",
+            "title": "Next"
+          },
+          "next_total": {
+            "type": "integer",
+            "title": "Next Total"
+          },
+          "later": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedRunRead"
+            },
+            "type": "array",
+            "title": "Later"
+          },
+          "later_total": {
+            "type": "integer",
+            "title": "Later Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "next",
+          "next_total",
+          "later",
+          "later_total"
+        ],
+        "title": "LineRead",
+        "description": "What waits its turn on the queue: of one stage, or of all work."
+      },
       "LlmRunFailureRead": {
         "properties": {
           "kind": {
@@ -7999,6 +8590,44 @@
         ],
         "title": "LlmUsageRead",
         "description": "This calendar month's tokens in UTC, from its start, and their cost, per Provider,\nmodel and step."
+      },
+      "Look": {
+        "type": "string",
+        "enum": [
+          "queue_screening",
+          "queue_pipeline_work"
+        ]
+      },
+      "LookRead": {
+        "properties": {
+          "look": {
+            "$ref": "#/components/schemas/Look"
+          },
+          "last_ran_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ran At"
+          },
+          "late": {
+            "type": "boolean",
+            "title": "Late"
+          }
+        },
+        "type": "object",
+        "required": [
+          "look",
+          "last_ran_at",
+          "late"
+        ],
+        "title": "LookRead",
+        "description": "When a look for due work, which runs every minute, last ran to its end."
       },
       "ModelChoiceBody": {
         "properties": {
@@ -8380,6 +9009,25 @@
         ],
         "title": "OfferedModelRead",
         "description": "A model a picker offers: the owner's Provider lists it for their key, and the owner\nhas not hidden it."
+      },
+      "OutcomeRead": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "good": {
+            "type": "boolean",
+            "title": "Good"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "good"
+        ],
+        "title": "OutcomeRead",
+        "description": "What a done run came to, in a few words, and whether that is good news."
       },
       "PagesSave": {
         "properties": {
@@ -8923,12 +9571,251 @@
         "title": "PullOutcome",
         "description": "A pull that produced no snapshot."
       },
+      "QueuedRunRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/RunStep"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "job_posting_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Posting Id"
+          },
+          "watchlist_entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Entry Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "id",
+          "automatic",
+          "title",
+          "company",
+          "job_posting_id",
+          "watchlist_entry_id",
+          "model",
+          "effort",
+          "attempt",
+          "starts_at"
+        ],
+        "title": "QueuedRunRead"
+      },
       "Rule": {
         "type": "string",
         "enum": [
           "test_board",
           "agency_wording"
         ]
+      },
+      "RunStep": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/StageStep"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "clipping",
+              "cover_letter",
+              "location_search_words"
+            ]
+          }
+        ]
+      },
+      "RunningRunRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/RunStep"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "job_posting_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Posting Id"
+          },
+          "watchlist_entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Entry Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "id",
+          "automatic",
+          "title",
+          "company",
+          "job_posting_id",
+          "watchlist_entry_id",
+          "model",
+          "effort",
+          "attempt",
+          "started_at"
+        ],
+        "title": "RunningRunRead"
       },
       "SalaryRange": {
         "properties": {
@@ -9937,6 +10824,88 @@
         "title": "SpentRead",
         "description": "What a number of calls cost. `cost`, in dollars, is that of the calls whose cost is\nknown, null when there were calls and none is: an unknown cost, of a call of a model with\nno price, is not 0."
       },
+      "StageCountsRead": {
+        "properties": {
+          "due": {
+            "type": "integer",
+            "title": "Due"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "held_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Held By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "due",
+          "queued",
+          "running",
+          "waiting",
+          "done",
+          "failed",
+          "skipped",
+          "held_by"
+        ],
+        "title": "StageCountsRead",
+        "description": "A stage's work: what is to do now, and what ended in the last 24 hours. A posting tried\ntwice counts twice among the latter."
+      },
+      "StageRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/StageStep"
+          },
+          "first_runs": {
+            "$ref": "#/components/schemas/StageCountsRead"
+          },
+          "ongoing": {
+            "$ref": "#/components/schemas/StageCountsRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "first_runs",
+          "ongoing"
+        ],
+        "title": "StageRead",
+        "description": "A stage's work, that of First Runs apart from the ongoing rest, which includes whatever\nthe user starts."
+      },
+      "StageStep": {
+        "type": "string",
+        "enum": [
+          "board_check",
+          "screening",
+          "extraction",
+          "evaluation"
+        ]
+      },
       "Step": {
         "type": "string",
         "enum": [
@@ -10810,6 +11779,43 @@
           "company_name"
         ],
         "title": "WatchlistRename"
+      },
+      "WorkerRead": {
+        "properties": {
+          "last_heartbeat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "busy": {
+            "type": "integer",
+            "title": "Busy"
+          },
+          "slots": {
+            "type": "integer",
+            "title": "Slots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_heartbeat",
+          "running",
+          "busy",
+          "slots"
+        ],
+        "title": "WorkerRead",
+        "description": "The latest worker: every one stopped cleanly is gone, so with none there is no heartbeat."
       }
     },
     "securitySchemes": {

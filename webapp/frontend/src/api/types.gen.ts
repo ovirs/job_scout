@@ -42,6 +42,45 @@ export type AcceptableLocationSave = {
 };
 
 /**
+ * ActivityRead
+ */
+export type ActivityRead = {
+    /**
+     * As Of
+     */
+    as_of: string;
+    state: ActivityState;
+    worker: WorkerRead;
+    /**
+     * Looks
+     */
+    looks: Array<LookRead>;
+    /**
+     * Waits
+     */
+    waits: Array<WaitRead>;
+    /**
+     * Stages
+     */
+    stages: Array<StageRead>;
+    /**
+     * Running
+     */
+    running: Array<RunningRunRead>;
+    /**
+     * Lines
+     */
+    lines: Array<LineRead>;
+    /**
+     * Max Attempts
+     */
+    max_attempts: number;
+    etl: EtlRead;
+};
+
+export type ActivityState = 'worker_not_running' | 'not_looking_for_work' | 'working_some_held' | 'working' | 'idle_some_held' | 'idle';
+
+/**
  * AdapterReport
  */
 export type AdapterReport = {
@@ -200,6 +239,46 @@ export type BoardDecisionRead = {
     reason: string | null;
     rule: Rule | null;
     scores: BoardScores | null;
+};
+
+/**
+ * BoardPullsRead
+ *
+ * The board pulls of the last day (UTC) with one, from each company's latest pull.
+ */
+export type BoardPullsRead = {
+    /**
+     * Ended At
+     */
+    ended_at: string;
+    /**
+     * Ok
+     */
+    ok: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Rate Limited
+     */
+    rate_limited: number;
+    /**
+     * Unchecked
+     */
+    unchecked: number;
+    /**
+     * Not Pulled
+     */
+    not_pulled: number;
+    /**
+     * Broken
+     */
+    broken: number;
+    /**
+     * Failing
+     */
+    failing: Array<FailingCompanyRead>;
 };
 
 /**
@@ -953,6 +1032,34 @@ export type DiscoveryResultsRead = {
 };
 
 /**
+ * DiscoveryRunRead
+ *
+ * The last Discovery run: the Search Runs handed out together.
+ */
+export type DiscoveryRunRead = {
+    /**
+     * Ended At
+     */
+    ended_at: string;
+    /**
+     * Search Runs
+     */
+    search_runs: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Companies Added
+     */
+    companies_added: number;
+    /**
+     * Error
+     */
+    error: string | null;
+};
+
+/**
  * DiscoveryThresholdsBody
  *
  * The score at which each question about a board Discovery found rejects it: whether it
@@ -1038,6 +1145,77 @@ export type DueAsk = {
 };
 
 /**
+ * EndedRunRead
+ */
+export type EndedRunRead = {
+    step: RunStep;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Automatic
+     */
+    automatic: boolean;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Company
+     */
+    company: string | null;
+    /**
+     * Job Posting Id
+     */
+    job_posting_id: number | null;
+    /**
+     * Watchlist Entry Id
+     */
+    watchlist_entry_id: number | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Effort
+     */
+    effort: string | null;
+    /**
+     * Status
+     */
+    status: 'done' | 'failed' | 'skipped';
+    /**
+     * Finished At
+     */
+    finished_at: string;
+    /**
+     * Seconds
+     */
+    seconds: number | null;
+    /**
+     * Cost
+     */
+    cost: number | null;
+    outcome: OutcomeRead | null;
+    failure: LlmRunFailureRead | null;
+};
+
+/**
+ * EndedRunsRead
+ */
+export type EndedRunsRead = {
+    /**
+     * Items
+     */
+    items: Array<EndedRunRead>;
+    /**
+     * More
+     */
+    more: boolean;
+};
+
+/**
  * EstimateDraft
  *
  * Settings on screen, not saved yet, each laid over the saved one it names; those left
@@ -1064,6 +1242,25 @@ export type EstimateDraft = {
     ats_frequencies?: {
         [key: string]: Frequency;
     };
+};
+
+/**
+ * EtlRead
+ *
+ * What the ETL last reported. Whether it is up cannot be seen from the app (ADR 0001), only
+ * that it has been silent for too long.
+ */
+export type EtlRead = {
+    /**
+     * Checked In At
+     */
+    checked_in_at: string | null;
+    /**
+     * Overdue
+     */
+    overdue: boolean;
+    discovery: DiscoveryRunRead | null;
+    pulls: BoardPullsRead | null;
 };
 
 /**
@@ -1358,6 +1555,24 @@ export type ExtractedFields = {
      * Nice To Have Technologies
      */
     nice_to_have_technologies: Array<Technology>;
+};
+
+/**
+ * FailingCompanyRead
+ */
+export type FailingCompanyRead = {
+    /**
+     * Company
+     */
+    company: string;
+    /**
+     * Error
+     */
+    error: string;
+    /**
+     * Consecutive Failures
+     */
+    consecutive_failures: number;
 };
 
 /**
@@ -1676,6 +1891,31 @@ export type LeadRead = {
 };
 
 /**
+ * LineRead
+ *
+ * What waits its turn on the queue: of one stage, or of all work.
+ */
+export type LineRead = {
+    step: StageStep | null;
+    /**
+     * Next
+     */
+    next: Array<QueuedRunRead>;
+    /**
+     * Next Total
+     */
+    next_total: number;
+    /**
+     * Later
+     */
+    later: Array<QueuedRunRead>;
+    /**
+     * Later Total
+     */
+    later_total: number;
+};
+
+/**
  * LlmRunFailureRead
  *
  * Why an LLM run failed.
@@ -1716,6 +1956,25 @@ export type LlmUsageRead = {
      * Tokens
      */
     tokens: Array<TokensUsedRead>;
+};
+
+export type Look = 'queue_screening' | 'queue_pipeline_work';
+
+/**
+ * LookRead
+ *
+ * When a look for due work, which runs every minute, last ran to its end.
+ */
+export type LookRead = {
+    look: Look;
+    /**
+     * Last Ran At
+     */
+    last_ran_at: string | null;
+    /**
+     * Late
+     */
+    late: boolean;
 };
 
 /**
@@ -1923,6 +2182,22 @@ export type OfferedModelRead = {
      * Efforts
      */
     efforts: Array<string>;
+};
+
+/**
+ * OutcomeRead
+ *
+ * What a done run came to, in a few words, and whether that is good news.
+ */
+export type OutcomeRead = {
+    /**
+     * Text
+     */
+    text: string;
+    /**
+     * Good
+     */
+    good: boolean;
 };
 
 /**
@@ -2243,7 +2518,103 @@ export type PullOutcome = {
     error: string;
 };
 
+/**
+ * QueuedRunRead
+ */
+export type QueuedRunRead = {
+    step: RunStep;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Automatic
+     */
+    automatic: boolean;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Company
+     */
+    company: string | null;
+    /**
+     * Job Posting Id
+     */
+    job_posting_id: number | null;
+    /**
+     * Watchlist Entry Id
+     */
+    watchlist_entry_id: number | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Effort
+     */
+    effort: string | null;
+    /**
+     * Attempt
+     */
+    attempt: number;
+    /**
+     * Starts At
+     */
+    starts_at: string | null;
+};
+
 export type Rule = 'test_board' | 'agency_wording';
+
+export type RunStep = StageStep | 'clipping' | 'cover_letter' | 'location_search_words';
+
+/**
+ * RunningRunRead
+ */
+export type RunningRunRead = {
+    step: RunStep;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Automatic
+     */
+    automatic: boolean;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Company
+     */
+    company: string | null;
+    /**
+     * Job Posting Id
+     */
+    job_posting_id: number | null;
+    /**
+     * Watchlist Entry Id
+     */
+    watchlist_entry_id: number | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Effort
+     */
+    effort: string | null;
+    /**
+     * Attempt
+     */
+    attempt: number | null;
+    /**
+     * Started At
+     */
+    started_at: string;
+};
 
 /**
  * SalaryRange
@@ -2839,6 +3210,61 @@ export type SpentRead = {
     unknown_cost_calls: number;
 };
 
+/**
+ * StageCountsRead
+ *
+ * A stage's work: what is to do now, and what ended in the last 24 hours. A posting tried
+ * twice counts twice among the latter.
+ */
+export type StageCountsRead = {
+    /**
+     * Due
+     */
+    due: number;
+    /**
+     * Queued
+     */
+    queued: number;
+    /**
+     * Running
+     */
+    running: number;
+    /**
+     * Waiting
+     */
+    waiting: number;
+    /**
+     * Done
+     */
+    done: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Skipped
+     */
+    skipped: number;
+    /**
+     * Held By
+     */
+    held_by: Array<number>;
+};
+
+/**
+ * StageRead
+ *
+ * A stage's work, that of First Runs apart from the ongoing rest, which includes whatever
+ * the user starts.
+ */
+export type StageRead = {
+    step: StageStep;
+    first_runs: StageCountsRead;
+    ongoing: StageCountsRead;
+};
+
+export type StageStep = 'board_check' | 'screening' | 'extraction' | 'evaluation';
+
 export type Step = 'extraction' | 'evaluation' | 'cover_letter' | 'location_search_words';
 
 /**
@@ -3311,6 +3737,30 @@ export type WatchlistRename = {
      * Company Name
      */
     company_name: string;
+};
+
+/**
+ * WorkerRead
+ *
+ * The latest worker: every one stopped cleanly is gone, so with none there is no heartbeat.
+ */
+export type WorkerRead = {
+    /**
+     * Last Heartbeat
+     */
+    last_heartbeat: string | null;
+    /**
+     * Running
+     */
+    running: boolean;
+    /**
+     * Busy
+     */
+    busy: number;
+    /**
+     * Slots
+     */
+    slots: number;
 };
 
 export type ListJobPostingsData = {
@@ -5326,6 +5776,64 @@ export type TryWaitAgainResponses = {
 };
 
 export type TryWaitAgainResponse = TryWaitAgainResponses[keyof TryWaitAgainResponses];
+
+export type GetActivityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/activity';
+};
+
+export type GetActivityResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActivityRead;
+};
+
+export type GetActivityResponse = GetActivityResponses[keyof GetActivityResponses];
+
+export type ListEndedRunsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Step
+         */
+        step?: RunStep | null;
+        /**
+         * Status
+         */
+        status?: 'done' | 'failed' | 'skipped' | null;
+        /**
+         * Started By
+         */
+        started_by?: 'app' | 'user' | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/activity/ended';
+};
+
+export type ListEndedRunsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListEndedRunsError = ListEndedRunsErrors[keyof ListEndedRunsErrors];
+
+export type ListEndedRunsResponses = {
+    /**
+     * Successful Response
+     */
+    200: EndedRunsRead;
+};
+
+export type ListEndedRunsResponse = ListEndedRunsResponses[keyof ListEndedRunsResponses];
 
 export type ListSearchProvidersData = {
     body?: never;

@@ -972,6 +972,10 @@ mark.active {
   margin: 0;
 }
 
+.wait-banner .actions > [role='alert'] {
+  flex-basis: 100%;
+}
+
 /* A screened-out posting's Screening Scores, in a row of badges */
 ul.scores {
   display: inline-flex;
@@ -1717,5 +1721,405 @@ ul.scores {
 @media (max-width: 48rem) {
   .watchlist-bar > input {
     width: 100%;
+  }
+}
+
+/* ============================================================================================
+   Activity: the stages a posting passes through, and what runs, is next and ended under them
+   ============================================================================================ */
+
+.activity small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.activity .is-good {
+  color: var(--good);
+}
+
+.activity .is-warn {
+  color: var(--warn);
+}
+
+.activity .is-bad {
+  color: var(--bad);
+}
+
+.activity-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  margin: 0.75rem 0 1.25rem;
+}
+
+.activity-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.activity-facts > li {
+  margin: 0;
+}
+
+.activity-facts > .is-bad {
+  font-weight: 600;
+}
+
+.activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 2rem;
+}
+
+.activity-head > :is(h3, h4) {
+  margin: 0;
+}
+
+.stage-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 0.8fr)) repeat(4, minmax(0, 1fr));
+  gap: 1.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage-cards > li {
+  position: relative;
+  margin: 0;
+}
+
+.stage-cards > li + li::before {
+  content: '→' / '';
+  position: absolute;
+  left: -1.05rem;
+  top: 2.6rem;
+  color: var(--muted);
+}
+
+.stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  width: 100%;
+  height: 100%;
+  min-height: 11rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-panel);
+  font-weight: 400;
+  text-align: left;
+}
+
+/* The ETL's, which the app only hears from */
+.stage-card.etl {
+  background: none;
+  border-style: dashed;
+}
+
+.stage-card.overdue {
+  border-color: var(--bad);
+}
+
+.stage-card.held {
+  background: var(--warn-soft);
+}
+
+.stage-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.stage-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.stage-live {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--good);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.stage-count {
+  font-size: 1.6rem;
+  font-weight: 650;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-count.zero {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.stage-parts,
+.stage-foot {
+  display: grid;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.stage-foot {
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+
+.stage-held {
+  margin-top: 0.2rem;
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.stage-split {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.stage-split strong {
+  display: inline-block;
+  min-width: 5.5rem;
+}
+
+.held-line {
+  margin: 0.6rem 0;
+  padding: 0.6rem 0.9rem;
+  background: var(--warn-soft);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+
+.held-line > button {
+  margin-top: 0.4rem;
+}
+
+.held-line > [role='alert'] {
+  margin: 0.4rem 0 0;
+}
+
+.activity-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 1.75rem;
+  margin-top: 1rem;
+}
+
+.activity-work h4,
+.activity-work .activity-head {
+  margin-top: 0;
+}
+
+.activity-work :is(.rows, .hint) + h4 {
+  margin-top: 1.25rem;
+}
+
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.activity-filters > select {
+  padding: 0.25rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.activity .rows {
+  margin-top: 0.6rem;
+}
+
+.activity .rows > li {
+  font-size: 0.875rem;
+}
+
+.run-subject > a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.run-subject > a:hover {
+  color: var(--accent);
+}
+
+.run-subject > span {
+  color: var(--muted);
+}
+
+.rows.run-queue > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 1rem;
+  padding-block: 0.4rem;
+}
+
+.run-meta {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.run-meta .badge {
+  margin-left: 0;
+}
+
+.run-when {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ended-runs {
+  container-type: inline-size;
+}
+
+.rows.ended-runs > li {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) 6.5rem minmax(0, 2fr) 8.5rem 3.5rem 4.2rem 6.5rem;
+  align-items: baseline;
+  gap: 0 0.9rem;
+  padding-block: 0.4rem;
+}
+
+.rows.ended-runs.of-one-step > li {
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 2fr) 8.5rem 3.5rem 4.2rem 6.5rem;
+}
+
+/* A long reason shows two lines, and the whole of it on hover */
+.run-result {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.run-model {
+  font-size: 0.8rem;
+}
+
+.run-number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.run-ended {
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.run-ended .badge {
+  margin: 0;
+}
+
+.activity-definitions {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+}
+
+.activity-definitions .facts > div {
+  display: contents;
+}
+
+.activity-definitions dd {
+  max-width: 70ch;
+}
+
+/* Two lines a run where the list is narrower, and three on a phone */
+@container (max-width: 56rem) {
+  .rows.ended-runs > li,
+  .rows.ended-runs.of-one-step > li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.05rem 0.75rem;
+  }
+
+  .ended-runs .run-subject {
+    flex: 0 0 100%;
+    order: 1;
+  }
+
+  .ended-runs .run-result {
+    flex: 0 0 100%;
+    order: 2;
+  }
+
+  .ended-runs :is(.run-step, .run-model, .run-number, .run-ended) {
+    order: 3;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+}
+
+@container (min-width: 34rem) and (max-width: 56rem) {
+  .rows.ended-runs > li,
+  .rows.ended-runs.of-one-step > li {
+    display: grid;
+    grid-template-columns: auto auto auto auto minmax(0, 1fr) minmax(0, 45%);
+  }
+
+  .ended-runs .run-subject {
+    grid-area: 1 / 1 / 2 / 6;
+  }
+
+  .ended-runs .run-result {
+    grid-area: 1 / 6;
+  }
+
+  .ended-runs .run-ended {
+    grid-column: 6;
+    text-align: left;
+  }
+}
+
+@media (max-width: 64rem) {
+  .stage-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stage-cards > li + li::before {
+    content: none;
+  }
+
+  .stage-card {
+    min-height: 0;
+  }
+
+  .activity-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 48rem) {
+  .run-when {
+    max-width: 7rem;
+  }
+
+  .activity-definitions .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity-definitions .facts dd {
+    margin-bottom: 0.5rem;
   }
 }
