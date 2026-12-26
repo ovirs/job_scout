@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from job_scout.routing import Owner, Session
 from job_scout.watchlist.routes import entry_or_404
@@ -56,7 +56,11 @@ async def get_watchlist_company(
     entry_id: int, session: Session, owner: Owner
 ) -> WatchlistCompanyRead:
     """One company of the Watchlist, with the counts of its postings."""
-    return await watchlist_view.company(session, await entry_or_404(session, owner, entry_id))
+    entry = await entry_or_404(session, owner, entry_id)
+    company = await watchlist_view.company(session, entry)
+    if company is None:  # removed since it was read
+        raise HTTPException(status_code=404, detail="No such Watchlist entry")
+    return company
 
 
 @router.get("/watchlist/{entry_id}/job-postings")

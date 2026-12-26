@@ -31,3 +31,4 @@ from job_scout.triage import models as triage  # noqa: F401
 from job_scout.user_inputs import models as user_inputs  # noqa: F401
 from job_scout.waits import models as waits  # noqa: F401
 from job_scout.watchlist import models as watchlist  # noqa: F401
+from job_scout.watchlist_view import models as watchlist_view  # noqa: F401

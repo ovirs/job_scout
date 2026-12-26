@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getWatchlistCompanyOptions, getWatchlistCompanyQueryKey } from '../api/@tanstack/react-query.gen'
 import type { WatchlistCompanyRead } from '../api/types.gen'
+import { refusal } from '../refusal'
 import { FRESH_COMPANY, refreshAfter, type View } from './view'
 
-/** The one company open beside the list, of `listed`, the companies on the page; `current` says
- * that they are those the view asks for, rather than the last ones while those load.
+/** The one company open beside the list, of `listed`, the companies on the page. `asked` says
+ * that they are those the view asks for, rather than the last ones while those load; `fresh`,
+ * that they were also just read, rather than kept from an earlier visit while read again. Only
+ * then is it decided which company to open.
  *
  * It stays open until the user picks another, or pages, sorts, searches or filters the list to
  * a page without it, which opens the first one there. The list changing by itself never closes
@@ -13,7 +16,8 @@ import { FRESH_COMPANY, refreshAfter, type View } from './view'
  * shows in the company. Once it leaves the list, removed say, the one after it opens. */
 export function useOpenCompany(
   listed: WatchlistCompanyRead[],
-  current: boolean,
+  asked: boolean,
+  fresh: boolean,
   view: View,
   change: (changes: Partial<View>) => void,
 ) {
@@ -22,8 +26,8 @@ export function useOpenCompany(
   const [unsettled, setUnsettled] = useState(view.company === null)
   const [left, setLeft] = useState<{ id: number; index: number } | null>(null)
 
-  const loaded = current && !listed.some((each) => each.id === left?.id)
-  const settling = loaded && (unsettled || openId === null)
+  const settling =
+    fresh && !listed.some((each) => each.id === left?.id) && (unsettled || openId === null)
   let id = openId
   if (settling) {
     const next = left
@@ -51,14 +55,21 @@ export function useOpenCompany(
   }, [queryClient, row])
   const alone = useQuery({
     ...getWatchlistCompanyOptions({ path }),
-    enabled: loaded && id !== null && !row,
+    enabled: asked && id !== null && !row,
     retry: 1,
     refetchInterval: (query) => refreshAfter(query.state.data ? [query.state.data] : []),
   })
-  const missing = loaded && id !== null && !row && alone.isError
+  // The app says there is no such company; it may also just not have answered
+  const missing = asked && id !== null && !row && refusal(alone.error) !== null
   useEffect(() => {
     if (missing) setUnsettled(true)
   }, [missing])
+
+  // What is open by the time a request for a company ends, which may be another one
+  const openNow = useRef({ id, index })
+  useLayoutEffect(() => {
+    openNow.current = { id, index }
+  })
 
   return {
     company: row ?? (id === null ? undefined : alone.data),
@@ -74,12 +85,13 @@ export function useOpenCompany(
     /** Ask for another page of the list, or for another list. */
     move(changes: Partial<View>) {
       setUnsettled(true)
+      setLeft(null)
       change(changes)
     },
-    /** The open company is leaving the list. */
-    leave() {
-      if (id === null) return
-      setLeft({ id, index })
+    /** This company is leaving the list: the next one opens, if it is still the open one. */
+    leave(leaving: number) {
+      if (openNow.current.id !== leaving) return
+      setLeft({ id: leaving, index: openNow.current.index })
       setUnsettled(true)
     },
   }

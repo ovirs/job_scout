@@ -29,11 +29,15 @@ export function CompanyView({
   find: string
   returnTo: RefObject<Scroll | null>
   onChange: (changes: Partial<View>, leftAt?: Scroll) => void
-  onLeave: () => void
+  onLeave: (companyId: number) => void
   leavesOnceAdded: boolean // the list holds only rejected companies
 }) {
   const rejected = company.status === 'rejected_by_discovery'
   const { active, closed } = company.stats
+  // As it was, back from a posting
+  const [explained, setExplained] = useState(
+    () => returnTo.current?.company === company.id && returnTo.current.explained,
+  )
   return (
     <article>
       <header className="company-header">
@@ -49,12 +53,12 @@ export function CompanyView({
       </header>
       <About company={company} />
       {rejected ? (
-        <AddAnyway company={company} onAdded={leavesOnceAdded ? onLeave : undefined} />
+        <AddAnyway company={company} onAdded={leavesOnceAdded ? () => onLeave(company.id) : undefined} />
       ) : (
         <>
-          <RenameOrRemove company={company} onRemoved={onLeave} />
+          <RenameOrRemove company={company} onRemoved={() => onLeave(company.id)} />
           <Numbers stats={company.stats} />
-          <Definitions />
+          <Definitions open={explained} onToggle={setExplained} />
         </>
       )}
       {active + closed > 0 && (
@@ -62,6 +66,7 @@ export function CompanyView({
           company={company}
           tab={tab}
           find={find}
+          explained={explained}
           returnTo={returnTo}
           onChange={onChange}
         />
@@ -288,9 +293,9 @@ const DEFINITIONS: { term: string; meaning: string }[] = [
   { term: 'Closed', meaning: 'Postings no longer on the board.' },
 ]
 
-function Definitions() {
+function Definitions({ open, onToggle }: { open: boolean; onToggle: (open: boolean) => void }) {
   return (
-    <details>
+    <details open={open} onToggle={(event) => onToggle(event.currentTarget.open)}>
       <summary>What the numbers mean</summary>
       <dl className="facts">
         {DEFINITIONS.map(({ term, meaning }) => (

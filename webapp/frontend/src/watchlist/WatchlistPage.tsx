@@ -24,7 +24,8 @@ function Watchlist() {
     refetchInterval: (query) => refreshAfter(query.state.data?.items ?? []),
   })
   const items = list.data?.items ?? []
-  const opened = useOpenCompany(items, list.isSuccess && !list.isPlaceholderData, view, change)
+  const asked = list.isSuccess && !list.isPlaceholderData
+  const opened = useOpenCompany(items, asked, asked && !list.isFetching, view, change)
   const { company, index } = opened
   // Taken up by the company's postings, once those there were are loaded again
   const returnTo = useRef(useState(leftAt)[0])
@@ -117,7 +118,7 @@ function Watchlist() {
               <button
                 type="button"
                 aria-label="Next company"
-                disabled={index >= items.length - 1}
+                disabled={index < 0 || index >= items.length - 1}
                 onClick={() => opened.open(items[index + 1]!.id)}
               >
                 ↓ Next
@@ -161,7 +162,7 @@ function usePhoneScroll(picked: number | null) {
     if (before === picked || !table.current) return
     const shows = table.current.offsetParent !== null
     if (picked === null) {
-      if (listAt.current > 0) window.scrollTo(0, listAt.current)
+      window.scrollTo(0, listAt.current)
     } else if (!shows) {
       const top = table.current.parentElement!.getBoundingClientRect().top
       if (top < 0) window.scrollBy(0, top)

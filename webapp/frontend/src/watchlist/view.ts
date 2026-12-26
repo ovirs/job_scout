@@ -97,8 +97,18 @@ function addressOf(view: View): string {
   return params.size > 0 ? `${ADDRESS}?${params}` : ADDRESS
 }
 
-/** Where the page was scrolled to as the user left it for a posting. */
-export type Scroll = { pane: number; page: number }
+/** Where the page was scrolled to as the user left it for one of the company's postings. */
+export type Scroll = {
+  company: number
+  posting: number
+  /** How far down the posting was from the top of what the company scrolls in: what is above
+   * it may be of another height on the way back. */
+  offset: number
+  pane: number
+  page: number
+  /** Whether "What the numbers mean" was open. */
+  explained: boolean
+}
 
 /** The view, and how to change it. A change never adds a step to go back over. */
 export function useView(): [View, (changes: Partial<View>, leftAt?: Scroll) => void] {

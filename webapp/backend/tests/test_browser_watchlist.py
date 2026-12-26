@@ -3,6 +3,7 @@ the company open beside it with its postings, and what can be done with each; pa
 renaming and removing, and adding a company Discovery rejected anyway. What the numbers count is
 tested through the API."""
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 
@@ -10,7 +11,7 @@ import httpx
 import pytest
 from board_helpers import fail, ingested, pulled, report, snapshot, submit
 from conftest import set_up_defaults, set_up_provider
-from playwright.async_api import Dialog, Locator, Page, expect
+from playwright.async_api import Dialog, Locator, Page, Route, expect
 from test_discovery import a_search, filed, result
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
@@ -161,6 +162,61 @@ async def test_picking_a_company_opens_it_and_moves_nothing_else(
     await expect(opened(page, "Hooli")).to_be_visible()
     await expect(page.get_by_role("button", name="Next company")).to_be_disabled()
     await page.reload()
+    await expect(opened(page, "Hooli")).to_be_visible()
+
+
+async def test_which_company_opens_waits_for_the_page_as_it_is_now(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    """A page kept from an earlier visit shows at once, but may lack the open company."""
+    await also_watched(api, "globex", "hooli")
+    await stored(api, "Data Engineer")
+    await stored(api, "Analyst", ats_board="globex")
+    sql(
+        settings,
+        "UPDATE job_postings SET screened_in = (title = 'Data Engineer'),"
+        " screened_content_hash = content_hash",
+    )
+    await page.goto("/#/watchlist")
+    await filters(page, "With matches").click()
+    await expect(names(page)).to_have_count(1)
+    await filters(page, "All").click()
+    await row(page, "Globex").click()
+    await expect(opened(page, "Globex")).to_be_visible()
+    screened(settings, "Analyst")
+
+    async def slowly(route: Route) -> None:
+        await asyncio.sleep(0.5)
+        await route.continue_()
+
+    await page.route("**/api/watchlist?*filter=with_matches*", slowly)
+    await filters(page, "With matches").click()
+
+    await expect(names(page)).to_have_count(2)
+    await expect(opened(page, "Globex")).to_be_visible()
+
+
+async def test_a_company_picked_while_another_is_being_removed_stays_open(
+    page: Page, api: httpx.AsyncClient
+) -> None:
+    await also_watched(api, "globex", "hooli")
+    page.on("dialog", lambda dialog: dialog.accept())
+    let_go = asyncio.Event()
+
+    async def held(route: Route) -> None:
+        if route.request.method == "DELETE":
+            await let_go.wait()
+        await route.continue_()
+
+    await page.route("**/api/watchlist/*", held)
+    await page.goto("/#/watchlist")
+    await opened(page, "Acme").get_by_role("button", name="Remove").click()
+    await row(page, "Hooli").click()
+    await expect(opened(page, "Hooli")).to_be_visible()
+
+    let_go.set()
+
+    await expect(row(page, "Acme")).to_have_count(0)
     await expect(opened(page, "Hooli")).to_be_visible()
 
 
@@ -339,6 +395,34 @@ async def test_going_back_from_a_posting_returns_to_where_the_list_was(
     await expect(page.get_by_label("Search this company’s postings")).to_have_value("engineer")
     await expect(page.get_by_role("link", name=chosen)).to_be_in_viewport()
     assert await scrolled(page) == before
+
+
+async def test_going_back_finds_the_posting_where_it_was_under_the_open_explainer(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await stored(api, *(f"Data Engineer {n:03}" for n in range(120)))
+    sql(settings, "UPDATE job_postings SET screened_in = true, screened_content_hash=content_hash")
+    await page.goto("/#/watchlist")
+    await page.get_by_text("What the numbers mean").click()
+    # What stands above the postings is of another height on the way back
+    await page.locator(".company-steps").evaluate("steps => { steps.style.marginTop = '90px' }")
+    await expect(postings(page)).to_have_count(50)
+    await postings(page).last.scroll_into_view_if_needed()
+    await expect(postings(page)).to_have_count(100)
+    link = postings(page).nth(80).get_by_role("link")
+    await link.scroll_into_view_if_needed()
+    chosen = await link.inner_text()
+    before = await link.evaluate("link => link.getBoundingClientRect().top")
+
+    await link.click()
+    await expect(page.get_by_role("heading", name=chosen)).to_be_visible()
+    await page.go_back()
+
+    back = page.get_by_role("link", name=chosen)
+    await expect(back).to_be_in_viewport()
+    after = await back.evaluate("link => link.getBoundingClientRect().top")
+    assert after == pytest.approx(before, abs=2)
+    await expect(page.locator("details[open]")).to_have_count(1)
 
 
 async def test_on_a_phone_a_picked_company_takes_the_place_of_the_list(

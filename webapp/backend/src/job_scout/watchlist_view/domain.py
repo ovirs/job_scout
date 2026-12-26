@@ -82,16 +82,18 @@ def _standing(latest: type[Evaluation], current: type[Evaluation]) -> ColumnElem
     )
     is_under_way = latest.status.in_(llm_runs.UNDER_WAY)
     # One already running, or that the user asked for, goes on though the user acted on the
-    # posting; an automatic one is skipped as its turn comes, as is one for an earlier text
-    # (see `pipeline_extraction.still_wanted`)
-    goes_on = or_(latest.status == "running", latest.automatic.is_(False))
+    # posting; an automatic one is skipped as its turn comes. So is one for an earlier text,
+    # unless the user asked for it by itself (see `pipeline_extraction.still_wanted`)
+    for_its_text = pipeline_extraction.for_its_text(latest)
+    asked_for = latest.automatic.is_(False) & or_(latest.for_screened_text.is_(False), for_its_text)
+    goes_on = or_(latest.status == "running", asked_for)
     screened_in = case(
         (current.id.is_not(None), at("evaluated")),
         (latest.status == "failed", at("evaluation_failed")),
         (is_under_way & goes_on, under_way),
         (applications.has_live_application(), at("application_first")),
         (~applications.unacted(), at("triaged_first")),
-        (is_under_way & pipeline_extraction.for_its_text(latest), under_way),
+        (is_under_way & for_its_text, under_way),
         else_=at("evaluation_due"),
     )
     return case(
@@ -259,10 +261,10 @@ async def page_of_companies(
     )
 
 
-async def company(session: AsyncSession, entry: WatchlistEntry) -> WatchlistCompanyRead:
-    """The Watchlist entry with what its company brings in."""
+async def company(session: AsyncSession, entry: WatchlistEntry) -> WatchlistCompanyRead | None:
+    """The Watchlist entry with what its company brings in; None once it is removed."""
     rows = (await session.execute(_companies(entry.owner_id, entry))).all()
-    return (await _reads(session, rows))[0]
+    return next(iter(await _reads(session, rows)), None)
 
 
 async def _reads(session: AsyncSession, rows: Any) -> list[WatchlistCompanyRead]:

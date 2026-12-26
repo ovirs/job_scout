@@ -26,6 +26,8 @@ from job_scout.evaluations.prompt import Recommendation
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm
 from job_scout.llm.interface import Failure
 from job_scout.runtime import Runtime
+from job_scout.watchlist.models import WatchlistEntry
+from job_scout.watchlist.routes import entry_or_404
 
 RunTasks = Callable[[], Awaitable[None]]
 
@@ -288,6 +290,27 @@ async def test_the_latest_finished_evaluation_counts_whatever_came_after_it(
     assert (found["evaluated"], found["recommended"], found["evaluation_failed"]) == (1, 0, 0)
     [only] = (await tab(api, "screened_in"))["items"]
     assert (only["standing"], only["recommendation"]) == ("evaluated", "skip")
+
+
+async def test_an_evaluation_asked_for_with_the_rest_goes_on_only_for_the_text_it_was_asked_for(
+    api: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Asked for with "evaluate every posting again", it is skipped once the text changed, and
+    a posting acted on gets no other."""
+    await stored(api, DATA)
+    screened(settings, DATA)
+    evaluated_as(settings, DATA, "queued", automatic=False)
+    sql(settings, "UPDATE evaluations SET for_screened_text = true")
+    await triage(api, (await posting(api, DATA))["id"], "interested")
+    assert await standings(api) == {DATA: "evaluation_queued"}
+
+    await ingested(api, pulled(DATA, title=DATA, description="Changed."))
+    screened(settings, DATA)
+    assert await standings(api) == {DATA: "triaged_first"}
+
+    # Asked for by itself, it reads the text there is as it starts
+    sql(settings, "UPDATE evaluations SET for_screened_text = false")
+    assert await standings(api) == {DATA: "evaluation_queued"}
 
 
 @pytest.mark.parametrize("act", ["triage", "application"])
@@ -767,3 +790,18 @@ async def test_the_postings_come_50_at_a_time_and_the_title_search_covers_them_a
     exact = await tab(api, "waiting_for_screening", q="100%")
     assert [each["title"] for each in exact["items"]] == ["Chef, 100% remote"]
     assert (await tab(api, "screened_in", q="6%"))["total"] == 0
+
+
+async def test_a_company_removed_as_it_is_read_is_not_found(
+    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id = (await acme(api))["id"]
+    found = entry_or_404
+
+    async def then_removed(*asked: Any) -> WatchlistEntry:
+        entry = await found(*asked)
+        sql(settings, "UPDATE watchlist_entries SET deleted_at = now()")
+        return entry
+
+    monkeypatch.setattr("job_scout.watchlist_view.routes.entry_or_404", then_removed)
+    assert (await api.get(f"/api/watchlist/{entry_id}")).status_code == 404

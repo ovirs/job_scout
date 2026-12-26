@@ -22,12 +22,14 @@ export function CompanyPostings({
   company,
   tab: asked,
   find,
+  explained,
   returnTo,
   onChange,
 }: {
   company: WatchlistCompanyRead
   tab: PostingTab
   find: string
+  explained: boolean // "What the numbers mean" is open
   returnTo: RefObject<Scroll | null>
   onChange: (changes: Partial<View>, leftAt?: Scroll) => void
 }) {
@@ -63,7 +65,9 @@ export function CompanyPostings({
 
   const top = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const { fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } = postings
+  const { fetchNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData } = postings
+  // After a page that failed to load, only the user asks for it again
+  const hasNextPage = postings.hasNextPage && !isFetchNextPageError
   useEffect(() => {
     if (!end.current || !hasNextPage || isFetchingNextPage) return
     const seen = new IntersectionObserver(
@@ -80,31 +84,49 @@ export function CompanyPostings({
   const loaded = postings.isSuccess && !isPlaceholderData
   useLayoutEffect(() => {
     const target = returnTo.current
-    if (!target || !loaded || !top.current) return
+    if (target?.company !== company.id || !loaded || !top.current) return
     const pane = paneOf(top.current)
     const scrolls = pane ?? document.documentElement
-    const reach = scrolls.scrollHeight - scrolls.clientHeight
-    if (hasNextPage && reach < (pane ? target.pane : target.page)) {
+    const posting = top.current.querySelector(`[data-posting="${target.posting}"]`)
+    // By the posting itself, or as far down as it was when the posting is no longer there
+    const to = posting
+      ? scrolls.scrollTop + below(pane, posting) - target.offset
+      : pane
+        ? target.pane
+        : target.page
+    if (hasNextPage && scrolls.scrollHeight - scrolls.clientHeight < to) {
       if (!isFetchingNextPage) void fetchNextPage()
       return
     }
     returnTo.current = null
-    pane?.scrollTo(0, target.pane)
-    window.scrollTo(0, target.page)
-  }, [returnTo, loaded, fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
+    if (pane) window.scrollTo(0, target.page)
+    scrolls.scrollTo(0, to)
+  }, [returnTo, company.id, loaded, fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
 
   /** From far down one list, start at the top of the next. */
   function toTop() {
     if (!top.current) return
     const pane = paneOf(top.current)
-    const past = (pane?.getBoundingClientRect().top ?? 0) - top.current.getBoundingClientRect().top
-    if (past > 0) (pane ?? window).scrollBy(0, -past)
+    const past = below(pane, top.current)
+    if (past < 0) (pane ?? window).scrollBy(0, past)
   }
 
   /** Keep where the list is as the user leaves it for a posting, to come back to. */
   function leaving(event: MouseEvent) {
-    if (!top.current || !(event.target as Element).closest('a')) return
-    onChange({ tab, find }, { pane: paneOf(top.current)?.scrollTop ?? 0, page: window.scrollY })
+    const posting = (event.target as Element).closest('a')?.closest('li')
+    if (!posting) return
+    const pane = paneOf(posting)
+    onChange(
+      { tab, find },
+      {
+        company: company.id,
+        posting: Number(posting.dataset.posting),
+        offset: below(pane, posting),
+        pane: pane?.scrollTop ?? 0,
+        page: window.scrollY,
+        explained,
+      },
+    )
   }
 
   return (
@@ -144,7 +166,9 @@ export function CompanyPostings({
         </div>
       </div>
       {postings.isPending && <Loading />}
-      {postings.isError && <p role="alert">Could not load the postings.</p>}
+      {postings.isError && !isFetchNextPageError && (
+        <p role="alert">Could not load the postings.</p>
+      )}
       {loaded && total === 0 && <p>{find ? `No title here contains “${find}”.` : empty}</p>}
       {items.length > 0 && (
         <ul
@@ -163,6 +187,14 @@ export function CompanyPostings({
           <Loading label="Loading more" />
         </div>
       )}
+      {isFetchNextPageError && (
+        <div className="actions">
+          <p role="alert">Could not load more postings.</p>
+          <button type="button" onClick={() => void fetchNextPage()}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -171,6 +203,11 @@ export function CompanyPostings({
 function paneOf(element: Element): Element | null {
   const pane = element.closest('.watchlist-company')
   return pane && getComputedStyle(pane).overflowY === 'auto' ? pane : null
+}
+
+/** How far down the element is from the top of the pane, or of the window. */
+function below(pane: Element | null, element: Element): number {
+  return element.getBoundingClientRect().top - (pane?.getBoundingClientRect().top ?? 0)
 }
 
 /** Where the Evaluation of a posting without one stands; the other standings say nothing more
@@ -190,7 +227,7 @@ const STANDINGS: Partial<
 function PostingRow({ posting, onSent }: { posting: CompanyPostingRead; onSent: () => void }) {
   const standing = STANDINGS[posting.standing]
   return (
-    <li>
+    <li data-posting={posting.id}>
       <a href={`#/job-postings/${posting.id}`}>{posting.title}</a>
       <span className="hint">{posting.location_text}</span>
       <span className="posting-badges">
