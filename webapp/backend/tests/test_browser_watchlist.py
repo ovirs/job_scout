@@ -359,6 +359,70 @@ async def test_evaluate_anyway_moves_the_posting_and_shows_its_outcome_without_a
     )
 
 
+async def shown_ids(page: Page) -> list[int]:
+    ids: list[int] = await postings(page).evaluate_all(
+        "rows => rows.map((row) => Number(row.dataset.posting))"
+    )
+    return ids
+
+
+async def listed_ids(client: httpx.AsyncClient, tab: str) -> list[int]:
+    """The company's postings on the tab, as the API has them now."""
+    [company] = (await client.get("/api/watchlist")).json()["items"]
+    path = f"/api/watchlist/{company['id']}/job-postings"
+    response = await client.get(path, params={"tab": tab, "page_size": 100})
+    return [each["id"] for each in response.json()["items"]]
+
+
+async def screened_out(client: httpx.AsyncClient, settings: Settings, count: int) -> None:
+    await stored(client, *(f"Data Engineer {n:03}" for n in range(count)))
+    sql(settings, "UPDATE job_postings SET screened_in = false, screened_content_hash=content_hash")
+
+
+async def test_scrolling_on_during_a_refresh_shows_every_posting_once(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Evaluate anyway moves the later postings up, one of them from the next page to the page
+    already shown."""
+    await screened_out(api, settings, 75)
+    slow = False
+
+    async def slowly(route: Route) -> None:
+        if slow:
+            await asyncio.sleep(0.7)
+        await route.continue_()
+
+    await page.route("**/job-postings?*", slowly)
+    await page.goto("/#/watchlist")
+    await tabs(page, "Screened out").click()
+    await expect(postings(page)).to_have_count(50)
+    slow = True
+
+    await postings(page).nth(3).get_by_role("button", name="Evaluate anyway").click()
+    await expect(tabs(page, "Screened out")).to_have_text("Screened out 74")
+    await postings(page).last.scroll_into_view_if_needed()
+
+    await expect(postings(page)).to_have_count(74)
+    assert await shown_ids(page) == await listed_ids(api, "screened_out")
+
+
+async def test_a_list_that_changed_between_two_pages_is_read_again(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await screened_out(api, settings, 75)
+    await page.goto("/#/watchlist")
+    await tabs(page, "Screened out").click()
+    await expect(postings(page)).to_have_count(50)
+    # The worker screens one again meanwhile
+    first = (await shown_ids(page))[0]
+    sql(settings, "UPDATE job_postings SET screened_in = true WHERE id = %s", first)
+
+    await postings(page).last.scroll_into_view_if_needed()
+
+    await expect(postings(page)).to_have_count(74)
+    assert await shown_ids(page) == await listed_ids(api, "screened_out")
+
+
 async def test_going_back_from_a_posting_returns_to_where_the_list_was(
     page: Page, api: httpx.AsyncClient, settings: Settings
 ) -> None:

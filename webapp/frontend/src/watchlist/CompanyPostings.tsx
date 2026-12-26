@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { type MouseEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type MouseEvent, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import {
   evaluateAnywayMutation,
   listCompanyPostingsInfiniteQueryKey,
@@ -54,6 +54,7 @@ export function CompanyPostings({
       before?.queryKey[0].query?.tab === tab ? last : undefined,
     refetchInterval: (query) => refreshAfter(query.state.data?.pages.slice(0, 1) ?? []),
   })
+  const loaded = postings.isSuccess && !postings.isPlaceholderData
   const pages = postings.data?.pages ?? []
   const total = pages[0]?.total ?? 0
   // A posting may move to a later page between the two being read
@@ -65,23 +66,29 @@ export function CompanyPostings({
 
   const top = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const { fetchNextPage, isFetchingNextPage, isFetchNextPageError, isPlaceholderData } = postings
+  const { refetch, isFetching, isFetchNextPageError, isPlaceholderData } = postings
   // After a page that failed to load, only the user asks for it again
   const hasNextPage = postings.hasNextPage && !isFetchNextPageError
+  // Never in place of a refresh under way, whose earlier pages the next one is to follow
+  const fetchNextPage = useEffectEvent(() => void postings.fetchNextPage({ cancelRefetch: false }))
+  // Postings moved between two pages being read, so one may be missing from both: read them again
+  const moved = loaded && pages.some((page) => page.total !== total)
   useEffect(() => {
-    if (!end.current || !hasNextPage || isFetchingNextPage) return
+    if (moved && !isFetching) void refetch()
+  }, [moved, isFetching, refetch])
+  useEffect(() => {
+    if (!end.current || !hasNextPage || isFetching) return
     const seen = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage()
+        if (entries.some((entry) => entry.isIntersecting)) fetchNextPage()
       },
       { root: paneOf(end.current), rootMargin: '600px' },
     )
     seen.observe(end.current)
     return () => seen.disconnect()
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
+  }, [hasNextPage, isFetching, items.length])
 
   // Back from a posting, to where the list was left, loading as much of it as there was
-  const loaded = postings.isSuccess && !isPlaceholderData
   useLayoutEffect(() => {
     const target = returnTo.current
     if (target?.company !== company.id || !loaded || !top.current) return
@@ -95,13 +102,13 @@ export function CompanyPostings({
         ? target.pane
         : target.page
     if (hasNextPage && scrolls.scrollHeight - scrolls.clientHeight < to) {
-      if (!isFetchingNextPage) void fetchNextPage()
+      if (!isFetching) fetchNextPage()
       return
     }
     returnTo.current = null
     if (pane) window.scrollTo(0, target.page)
     scrolls.scrollTo(0, to)
-  }, [returnTo, company.id, loaded, fetchNextPage, hasNextPage, isFetchingNextPage, items.length])
+  }, [returnTo, company.id, loaded, hasNextPage, isFetching, items.length])
 
   /** From far down one list, start at the top of the next. */
   function toTop() {
@@ -190,7 +197,7 @@ export function CompanyPostings({
       {isFetchNextPageError && (
         <div className="actions">
           <p role="alert">Could not load more postings.</p>
-          <button type="button" onClick={() => void fetchNextPage()}>
+          <button type="button" onClick={() => void postings.fetchNextPage({ cancelRefetch: false })}>
             Try again
           </button>
         </div>
