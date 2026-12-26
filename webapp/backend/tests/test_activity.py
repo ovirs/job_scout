@@ -198,20 +198,27 @@ async def test_a_look_that_never_ran_or_is_late_means_new_work_is_not_looked_for
 async def test_a_look_last_ran_when_the_last_one_to_end_did_whatever_their_order(
     client: httpx.AsyncClient, settings: Settings, runtime: Runtime, run_queued_tasks: RunTasks
 ) -> None:
-    await the_looks_run(runtime, run_queued_tasks)
-    # Another, queued later, ended first
-    await queue.look_soon(runtime.task_queue, queue.SCREENING_TASK)
-    await run_queued_tasks()
+    # One begins and goes on for long, while many queued after it begin and end
     sql(
         settings,
-        "UPDATE procrastinate_events SET at = now() - interval '130 s' WHERE job_id ="
-        " (SELECT max(id) FROM procrastinate_jobs WHERE task_name = %s)",
-        queue.SCREENING_TASK,
+        "INSERT INTO procrastinate_jobs (queue_name, task_name, status)"
+        " VALUES ('default', %s, 'doing')",
+        queue.PIPELINE_WORK_TASK,
     )
+    for _ in range(12):
+        await the_looks_run(runtime, run_queued_tasks)
     a_worker(settings)
+    looks_ran(settings, queue.PIPELINE_WORK_TASK, seconds_ago=130)
+    assert (await shown(client))["state"] == "not_looking_for_work"
+
+    sql(
+        settings,
+        "UPDATE procrastinate_jobs SET status = 'succeeded'"
+        " WHERE id = (SELECT min(id) FROM procrastinate_jobs WHERE task_name = %s)",
+        queue.PIPELINE_WORK_TASK,
+    )
 
     read = await shown(client)
-
     assert ([look["late"] for look in read["looks"]], read["state"]) == ([False, False], "idle")
 
 

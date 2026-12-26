@@ -35,6 +35,7 @@ JOBS = table(
 )
 EVENTS = table(
     "procrastinate_events",
+    column("id", BigInteger),
     column("job_id", BigInteger),
     column("type", String),
     column("at", _TIME),

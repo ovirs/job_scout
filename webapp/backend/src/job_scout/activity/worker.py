@@ -14,10 +14,6 @@ from job_scout.activity.schemas import Look, LookRead, WorkerRead
 # A look runs every minute: one that last ran longer ago than this missed its turn
 LOOK_LATE_AFTER = timedelta(minutes=2)
 
-# Two looks may overlap, and end in another order than they were queued in: the last of these many
-# to end is the last one. Far more than can overlap within the time a look is late after
-LATEST_JOBS = 10
-
 LOOKS: tuple[Look, ...] = get_args(Look.__value__)
 
 
@@ -38,21 +34,18 @@ async def worker(session: AsyncSession, *, slots: int, now: datetime) -> WorkerR
 
 
 async def looks(session: AsyncSession, *, now: datetime) -> list[LookRead]:
-    """When each look last ran, whether at its minute or asked for in between. Found among
-    the newest jobs, since Procrastinate keeps only the last job it queued for the minute, which
-    may still wait its turn."""
+    """When each look last ran, whether at its minute or asked for in between: its newest success,
+    in the order Procrastinate recorded them, one as each job ended. Two looks may overlap and end
+    in another order than they were queued in; and of the jobs it queued for the minute
+    Procrastinate keeps only the last, which may still wait its turn."""
     found = []
     for look in LOOKS:
-        latest = (
-            select(JOBS.c.id)
-            .where(JOBS.c.task_name == look, JOBS.c.status == SUCCEEDED)
-            .order_by(JOBS.c.id.desc())
-            .limit(LATEST_JOBS)
-        )
         ran_at = await session.scalar(
-            select(func.max(EVENTS.c.at)).where(
-                EVENTS.c.job_id.in_(latest), EVENTS.c.type == SUCCEEDED
-            )
+            select(EVENTS.c.at)
+            .select_from(EVENTS.join(JOBS, JOBS.c.id == EVENTS.c.job_id))
+            .where(EVENTS.c.type == SUCCEEDED, JOBS.c.task_name == look)
+            .order_by(EVENTS.c.id.desc())
+            .limit(1)
         )
         late = ran_at is None or ran_at < now - LOOK_LATE_AFTER
         found.append(LookRead(look=look, last_ran_at=ran_at, late=late))
