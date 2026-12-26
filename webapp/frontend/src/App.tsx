@@ -19,6 +19,11 @@ import { SetupScreen } from './settings/SetupScreen'
 import { WaitBanner } from './WaitBanner'
 import { Loading } from './Waiting'
 import { WatchlistPage } from './WatchlistPage'
+import './prototype/prototype.css'
+import { PrototypeSwitcher, useVariant } from './prototype/Switcher'
+import { VariantA, VariantD } from './prototype/VariantA'
+import { VariantB } from './prototype/VariantB'
+import { VariantC } from './prototype/VariantC'
 
 type NavPage = { hash: string; label: string; glyph: string; page: ReactNode }
 
@@ -40,7 +45,7 @@ const WATCHLIST: NavPage = {
   hash: '#/watchlist',
   label: 'Watchlist',
   glyph: '◉',
-  page: <WatchlistPage />,
+  page: <PrototypeWatchlist />,
 }
 
 const SEARCHES: NavPage = {
@@ -55,6 +60,22 @@ const SETTINGS: NavPage = {
   label: 'Settings',
   glyph: '⚙',
   page: <SettingsPage section="discover" />,
+}
+
+/** PROTOTYPE (#256): four variants of the Watchlist page, switchable via `?variant=`, on the
+ * existing `#/watchlist` route. */
+function PrototypeWatchlist() {
+  const variant = useVariant()
+  return (
+    <>
+      {variant === 'now' && <WatchlistPage />}
+      {variant === 'A' && <VariantA />}
+      {variant === 'D' && <VariantD />}
+      {variant === 'B' && <VariantB />}
+      {variant === 'C' && <VariantC />}
+      <PrototypeSwitcher />
+    </>
+  )
 }
 
 /** The main navigation, grouped by what the pages are about. */

@@ -30,6 +30,7 @@ from job_scout.screening_rules.routes import router as screening_rules
 from job_scout.search_providers.routes import router as search_providers
 from job_scout.settings.routes import router as settings_routes
 from job_scout.user_inputs.routes import router as user_inputs
+from job_scout.watchlist.prototype import router as watchlist_prototype  # PROTOTYPE (#256)
 from job_scout.watchlist.routes import router as watchlist
 
 # Each package's routes, in the order the OpenAPI schema lists them
@@ -51,6 +52,7 @@ ROUTERS = [
     waits,  # why automatic work waits, shown in a banner
     search_providers,
     watchlist,
+    watchlist_prototype,  # PROTOTYPE (#256)
     discovery,  # the Searches screen, and Discovery's Setting
     leads,
     etl_api,  # what the ETL calls, with its service credential
