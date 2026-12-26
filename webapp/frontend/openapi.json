@@ -3494,7 +3494,7 @@
     "/api/watchlist/{entry_id}/job-postings": {
       "get": {
         "summary": "List Company Postings",
-        "description": "A page of the postings pulled for the company that are on one tab, whose title contains\n`q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with\nEvaluate anyway), best evaluated first; screened out, near misses first, with the questions\neach failed; waiting for Screening, the newest first; or closed, best evaluated first, then\nthe latest closed. `counts` says how many of those searched for each tab holds.",
+        "description": "A page of the postings pulled for the company that are on one tab, whose title contains\n`q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with\nEvaluate anyway), best evaluated first; screened out, near misses first, with the questions\neach failed; waiting for Screening, the newest first; or closed, best evaluated first, then\nthe latest closed. `counts` says how many of those searched for each tab holds, and `stats`\nhow many postings the company has, whatever the search.",
         "operationId": "list_company_postings",
         "parameters": [
           {
@@ -3551,7 +3551,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 100,
+              "maximum": 10000,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"
@@ -5439,6 +5439,9 @@
           },
           "counts": {
             "$ref": "#/components/schemas/PostingTabCounts"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CompanyStats"
           }
         },
         "type": "object",
@@ -5449,7 +5452,8 @@
           "total",
           "page",
           "page_size",
-          "counts"
+          "counts",
+          "stats"
         ],
         "title": "CompanyPostingsPageRead"
       },

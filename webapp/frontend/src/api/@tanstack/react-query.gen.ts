@@ -1866,7 +1866,8 @@ export const listCompanyPostingsQueryKey = (options: Options<ListCompanyPostings
  * `q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with
  * Evaluate anyway), best evaluated first; screened out, near misses first, with the questions
  * each failed; waiting for Screening, the newest first; or closed, best evaluated first, then
- * the latest closed. `counts` says how many of those searched for each tab holds.
+ * the latest closed. `counts` says how many of those searched for each tab holds, and `stats`
+ * how many postings the company has, whatever the search.
  */
 export const listCompanyPostingsOptions = (options: Options<ListCompanyPostingsData>) => queryOptions<ListCompanyPostingsResponse, ListCompanyPostingsError, ListCompanyPostingsResponse, ReturnType<typeof listCompanyPostingsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1890,7 +1891,8 @@ export const listCompanyPostingsInfiniteQueryKey = (options: Options<ListCompany
  * `q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with
  * Evaluate anyway), best evaluated first; screened out, near misses first, with the questions
  * each failed; waiting for Screening, the newest first; or closed, best evaluated first, then
- * the latest closed. `counts` says how many of those searched for each tab holds.
+ * the latest closed. `counts` says how many of those searched for each tab holds, and `stats`
+ * how many postings the company has, whatever the search.
  */
 export const listCompanyPostingsInfiniteOptions = (options: Options<ListCompanyPostingsData>) => {
     const opts = infiniteQueryOptions<ListCompanyPostingsResponse, ListCompanyPostingsError, InfiniteData<ListCompanyPostingsResponse>, QueryKey<Options<ListCompanyPostingsData>>, number | Pick<QueryKey<Options<ListCompanyPostingsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(

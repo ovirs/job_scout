@@ -470,6 +470,7 @@ export type CompanyPostingsPageRead = {
      */
     page_size: number;
     counts: PostingTabCounts;
+    stats: CompanyStats;
 };
 
 /**

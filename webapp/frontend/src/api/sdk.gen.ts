@@ -967,7 +967,8 @@ export const renameWatchlistEntry = <ThrowOnError extends boolean = false>(optio
  * `q`, in any case. Every pulled posting is on exactly one: screened in (or sent on with
  * Evaluate anyway), best evaluated first; screened out, near misses first, with the questions
  * each failed; waiting for Screening, the newest first; or closed, best evaluated first, then
- * the latest closed. `counts` says how many of those searched for each tab holds.
+ * the latest closed. `counts` says how many of those searched for each tab holds, and `stats`
+ * how many postings the company has, whatever the search.
  */
 export const listCompanyPostings = <ThrowOnError extends boolean = false>(options: Options<ListCompanyPostingsData, ThrowOnError>): RequestResult<ListCompanyPostingsResponses, ListCompanyPostingsErrors, ThrowOnError> => (options.client ?? client).get<ListCompanyPostingsResponses, ListCompanyPostingsErrors, ThrowOnError>({ url: '/api/watchlist/{entry_id}/job-postings', ...options });
 

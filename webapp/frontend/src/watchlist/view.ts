@@ -106,6 +106,8 @@ export type Scroll = {
   offset: number
   pane: number
   page: number
+  /** How many of the postings the list asked for. */
+  wanted: number
   /** Whether "What the numbers mean" was open. */
   explained: boolean
 }

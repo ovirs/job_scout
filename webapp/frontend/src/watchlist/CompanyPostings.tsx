@@ -1,11 +1,8 @@
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { type MouseEvent, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import {
-  evaluateAnywayMutation,
-  listCompanyPostingsInfiniteQueryKey,
-} from '../api/@tanstack/react-query.gen'
+import { evaluateAnywayMutation, listCompanyPostingsQueryKey } from '../api/@tanstack/react-query.gen'
 import { listCompanyPostings } from '../api/sdk.gen'
-import type { CompanyPostingRead, WatchlistCompanyRead } from '../api/types.gen'
+import type { CompanyPostingRead, CompanyStats, WatchlistCompanyRead } from '../api/types.gen'
 import { Badge, type Tone } from '../Badge'
 import { RecommendationBadge, UNDER_WAY_LABELS } from '../EvaluationPanel'
 import { refusal } from '../refusal'
@@ -13,14 +10,14 @@ import { ScreeningScoreBadge } from '../ScreeningScoreBadge'
 import { Loading } from '../Waiting'
 import { SearchInput } from './SearchInput'
 import { useRefresh } from './useRefresh'
-import { count, type PostingTab, refreshAfter, type Scroll, TABS, type View } from './view'
+import { count, FRESH_COMPANY, type PostingTab, refreshAfter, type Scroll, TABS, type View } from './view'
 
 const PAGE_SIZE = 50
 
 /** Every posting pulled for the company, a tab at a time, loading more as the list scrolls. */
 export function CompanyPostings({
   company,
-  tab: asked,
+  tab,
   find,
   explained,
   returnTo,
@@ -33,82 +30,96 @@ export function CompanyPostings({
   returnTo: RefObject<Scroll | null>
   onChange: (changes: Partial<View>, leftAt?: Scroll) => void
 }) {
-  const { stats } = company
-  // The last two tabs only show while they hold any
-  const tabs = TABS.filter((each) => each.tab.startsWith('screened') || stats[each.tab] > 0)
-  const { tab, empty } = tabs.find((each) => each.tab === asked) ?? TABS[0]!
+  const { label, empty } = TABS.find((each) => each.tab === tab)!
   const [sent, setSent] = useState<string | null>(null)
+  // How many to show, by PAGE_SIZE: as many as there were, back from a posting
+  const [wanted, setWanted] = useState(() =>
+    returnTo.current?.company === company.id ? returnTo.current.wanted : PAGE_SIZE,
+  )
 
+  // All that is shown is read at once, and more by reading it all again with more, rather than
+  // page after page: postings move at any time, and one could be on two pages, or on none.
+  // The key leaves out how many, so that the list stays while more of it loads.
   const path = { entry_id: company.id }
-  const query = { tab, q: find, page_size: PAGE_SIZE }
-  const postings = useInfiniteQuery({
-    queryKey: listCompanyPostingsInfiniteQueryKey({ path, query }),
-    queryFn: async ({ pageParam: page, signal }) => {
-      const options = { path, query: { ...query, page }, signal, throwOnError: true } as const
-      return (await listCompanyPostings(options)).data
+  const postings = useQuery({
+    queryKey: listCompanyPostingsQueryKey({ path, query: { tab, q: find } }),
+    queryFn: async ({ signal }) => {
+      const query = { tab, q: find, page_size: wanted }
+      return (await listCompanyPostings({ path, query, signal, throwOnError: true })).data
     },
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.page * last.page_size < last.total ? last.page + 1 : null),
     // The list stays while the next search loads, but not while another tab does
     placeholderData: (last, before) =>
       before?.queryKey[0].query?.tab === tab ? last : undefined,
-    refetchInterval: (query) => refreshAfter(query.state.data?.pages.slice(0, 1) ?? []),
+    refetchInterval: (query) => refreshAfter(query.state.data ? [query.state.data] : []),
   })
-  const loaded = postings.isSuccess && !postings.isPlaceholderData
-  const pages = postings.data?.pages ?? []
-  const total = pages[0]?.total ?? 0
-  // A posting may move to a later page between the two being read
-  const items = [
-    ...new Map(pages.flatMap((page) => page.items).map((each) => [each.id, each])).values(),
-  ]
-  // While searching, each tab says how many match there
-  const counts = find ? pages[0]?.counts : stats
+  const { data, isError, isFetching, isPlaceholderData, refetch } = postings
+  const loaded = data !== undefined && !isPlaceholderData
+  const items = data?.items ?? []
+  const total = data?.total ?? 0
+  const complete = loaded && data.page_size >= wanted // but for what there is beyond `wanted`
+
+  const short = loaded && !complete && !isFetching && !isError
+  useEffect(() => {
+    if (short) void refetch()
+  }, [short, refetch])
+
+  // The company's numbers come with the postings too, and the last two tabs only show while they
+  // hold any. When the company's own say otherwise, one of them was read before a change.
+  const stats = loaded ? data.stats : company.stats
+  const tabs = TABS.filter(
+    (each) => each.tab.startsWith('screened') || stats[each.tab] > 0 || each.tab === tab,
+  )
+  const counts = find ? data?.counts : stats
+  const emptied = !tab.startsWith('screened') && loaded && !isFetching && stats[tab] === 0
+  const leaveEmptied = useEffectEvent(() => show({ tab: FRESH_COMPANY.tab }))
+  useEffect(() => {
+    if (emptied) leaveEmptied()
+  }, [emptied])
+  const apart = !same(stats, company.stats)
+  const refresh = useRefresh()
+  const catchUp = useEffectEvent(() => void refresh({ cancelRefetch: false }))
+  useEffect(() => {
+    if (!apart) return
+    const timer = setInterval(() => catchUp(), 1000)
+    return () => clearInterval(timer)
+  }, [apart])
 
   const top = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const { refetch, isFetching, isFetchNextPageError, isPlaceholderData } = postings
-  // After a page that failed to load, only the user asks for it again
-  const hasNextPage = postings.hasNextPage && !isFetchNextPageError
-  // Never in place of a refresh under way, whose earlier pages the next one is to follow
-  const fetchNextPage = useEffectEvent(() => void postings.fetchNextPage({ cancelRefetch: false }))
-  // Postings moved between two pages being read, so one may be missing from both: read them again
-  const moved = loaded && pages.some((page) => page.total !== total)
+  const hasMore = loaded && total > data.page_size
   useEffect(() => {
-    if (moved && !isFetching) void refetch()
-  }, [moved, isFetching, refetch])
-  useEffect(() => {
-    if (!end.current || !hasNextPage || isFetching) return
+    // After a failure, only the user asks for more
+    if (!end.current || !hasMore || !complete || isError) return
     const seen = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) fetchNextPage()
+        if (entries.some((entry) => entry.isIntersecting)) setWanted(wanted + PAGE_SIZE)
       },
       { root: paneOf(end.current), rootMargin: '600px' },
     )
     seen.observe(end.current)
     return () => seen.disconnect()
-  }, [hasNextPage, isFetching, items.length])
+  }, [hasMore, complete, isError, wanted])
 
-  // Back from a posting, to where the list was left, loading as much of it as there was
+  // Back from a posting, to where the list was left
   useLayoutEffect(() => {
     const target = returnTo.current
-    if (target?.company !== company.id || !loaded || !top.current) return
-    const pane = paneOf(top.current)
-    const scrolls = pane ?? document.documentElement
-    const posting = top.current.querySelector(`[data-posting="${target.posting}"]`)
-    // By the posting itself, or as far down as it was when the posting is no longer there
-    const to = posting
-      ? scrolls.scrollTop + below(pane, posting) - target.offset
-      : pane
-        ? target.pane
-        : target.page
-    if (hasNextPage && scrolls.scrollHeight - scrolls.clientHeight < to) {
-      if (!isFetching) fetchNextPage()
-      return
-    }
+    if (target?.company !== company.id || !complete || !top.current) return
     returnTo.current = null
+    const pane = paneOf(top.current)
+    const posting = top.current.querySelector(`[data-posting="${target.posting}"]`)
     if (pane) window.scrollTo(0, target.page)
-    scrolls.scrollTo(0, to)
-  }, [returnTo, company.id, loaded, hasNextPage, isFetching, items.length])
+    const scrolls = pane ?? document.documentElement
+    // By the posting itself, or as far down as it was when the posting is no longer there
+    if (posting) scrolls.scrollBy(0, below(pane, posting) - target.offset)
+    else scrolls.scrollTo(0, pane ? target.pane : target.page)
+  }, [returnTo, company.id, complete])
+
+  /** Show another list, from its top. */
+  function show(changes: Partial<View>) {
+    setWanted(PAGE_SIZE)
+    onChange(changes)
+    toTop()
+  }
 
   /** From far down one list, start at the top of the next. */
   function toTop() {
@@ -131,6 +142,7 @@ export function CompanyPostings({
         offset: below(pane, posting),
         pane: pane?.scrollTop ?? 0,
         page: window.scrollY,
+        wanted,
         explained,
       },
     )
@@ -146,9 +158,8 @@ export function CompanyPostings({
               type="button"
               aria-pressed={each.tab === tab}
               onClick={() => {
-                onChange({ tab: each.tab })
+                show({ tab: each.tab })
                 setSent(null)
-                toTop()
               }}
             >
               {each.label} {counts ? count(counts[each.tab]) : '…'}
@@ -160,10 +171,7 @@ export function CompanyPostings({
             label="Search this company’s postings"
             placeholder="Search posting titles"
             q={find}
-            onSearch={(next) => {
-              onChange({ find: next })
-              toTop()
-            }}
+            onSearch={(next) => show({ find: next })}
           />
           <span className="hint" role="status">
             {sent
@@ -173,14 +181,12 @@ export function CompanyPostings({
         </div>
       </div>
       {postings.isPending && <Loading />}
-      {postings.isError && !isFetchNextPageError && (
-        <p role="alert">Could not load the postings.</p>
-      )}
+      {isError && !data && <p role="alert">Could not load the postings.</p>}
       {loaded && total === 0 && <p>{find ? `No title here contains “${find}”.` : empty}</p>}
       {items.length > 0 && (
         <ul
           className="rows company-postings"
-          aria-label={TABS.find((each) => each.tab === tab)!.label}
+          aria-label={label}
           aria-busy={isPlaceholderData}
           onClick={leaving}
         >
@@ -189,15 +195,17 @@ export function CompanyPostings({
           ))}
         </ul>
       )}
-      {hasNextPage && (
+      {hasMore && !isError && (
         <div ref={end}>
           <Loading label="Loading more" />
         </div>
       )}
-      {isFetchNextPageError && (
+      {isError && data && (
         <div className="actions">
-          <p role="alert">Could not load more postings.</p>
-          <button type="button" onClick={() => void postings.fetchNextPage({ cancelRefetch: false })}>
+          <p role="alert">
+            Could not load {complete ? 'the latest postings' : 'more postings'}.
+          </p>
+          <button type="button" onClick={() => void refetch()}>
             Try again
           </button>
         </div>
@@ -210,6 +218,10 @@ export function CompanyPostings({
 function paneOf(element: Element): Element | null {
   const pane = element.closest('.watchlist-company')
   return pane && getComputedStyle(pane).overflowY === 'auto' ? pane : null
+}
+
+function same(one: CompanyStats, other: CompanyStats): boolean {
+  return (Object.keys(one) as (keyof CompanyStats)[]).every((name) => one[name] === other[name])
 }
 
 /** How far down the element is from the top of the pane, or of the window. */

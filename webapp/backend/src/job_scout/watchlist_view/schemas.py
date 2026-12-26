@@ -108,3 +108,4 @@ class CompanyPostingsPageRead(EvaluationsUnderWay):
     page: int
     page_size: int
     counts: PostingTabCounts  # of the postings searched for
+    stats: CompanyStats  # of all the company's postings, as read with these

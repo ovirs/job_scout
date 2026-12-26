@@ -14,7 +14,18 @@ company.
 import uuid
 from typing import Any, get_args
 
-from sqlalchemy import ColumnElement, Row, Select, String, case, func, literal, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    String,
+    Subquery,
+    case,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -67,6 +78,13 @@ TABS: dict[PostingTab, tuple[Standing, ...]] = {
 EVALUATED_TABS: tuple[PostingTab, ...] = ("screened_in", "closed")
 
 FILTERS: tuple[CompanyFilter, ...] = get_args(CompanyFilter)
+
+
+async def as_of_now(session: AsyncSession) -> None:
+    """Read everything that follows from the database as it is now, so that the counts, the
+    postings and the companies agree though the worker changes them meanwhile. The session must
+    not have read anything yet."""
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
 
 
 def _standing(latest: type[Evaluation], current: type[Evaluation]) -> ColumnElement[str]:
@@ -148,32 +166,39 @@ def _under_way(evaluation_status: ColumnElement[Any]) -> list[ColumnElement[bool
     ]
 
 
+def _stats(posting: Subquery) -> list[ColumnElement[int]]:
+    """The `CompanyStats` of these rows of `_pulled`, each under its name."""
+
+    def count(standings: tuple[Standing, ...], *also: ColumnElement[bool]) -> ColumnElement[int]:
+        return func.count().filter(posting.c.standing.in_(standings), *also)
+
+    return [
+        func.count().filter(posting.c.standing != "closed").label("active"),
+        count(TABS["waiting_for_screening"]).label("waiting_for_screening"),
+        count(TABS["screened_out"]).label("screened_out"),
+        count(TABS["screened_in"]).label("screened_in"),
+        count(("evaluated",)).label("evaluated"),
+        count(("evaluation_failed",)).label("evaluation_failed"),
+        count(ACTED_ON_FIRST).label("acted_on_first"),
+        count(WAITING_FOR_EVALUATION).label("waiting_for_evaluation"),
+        count(("evaluated",), posting.c.recommendation.in_(("apply", "maybe"))).label(
+            "recommended"
+        ),
+        count(TABS["closed"]).label("closed"),
+    ]
+
+
 def _companies(
     owner_id: uuid.UUID, company: WatchlistEntry | None = None
 ) -> Select[*tuple[Any, ...]]:
     """The owner's Watchlist entries, removed ones left out, or the one given alone, each with
     its stats and the filter it is in."""
     posting = _pulled(owner_id, company).subquery()
-
-    def count(standings: tuple[Standing, ...], *also: ColumnElement[bool]) -> ColumnElement[int]:
-        return func.count().filter(posting.c.standing.in_(standings), *also)
-
     counted = (
         select(
             posting.c.ats,
             posting.c.ats_board,
-            func.count().filter(posting.c.standing != "closed").label("active"),
-            count(TABS["waiting_for_screening"]).label("waiting_for_screening"),
-            count(TABS["screened_out"]).label("screened_out"),
-            count(TABS["screened_in"]).label("screened_in"),
-            count(("evaluated",)).label("evaluated"),
-            count(("evaluation_failed",)).label("evaluation_failed"),
-            count(ACTED_ON_FIRST).label("acted_on_first"),
-            count(WAITING_FOR_EVALUATION).label("waiting_for_evaluation"),
-            count(("evaluated",), posting.c.recommendation.in_(("apply", "maybe"))).label(
-                "recommended"
-            ),
-            count(TABS["closed"]).label("closed"),
+            *_stats(posting),
             *_under_way(posting.c.evaluation_status),
         )
         .group_by(posting.c.ats, posting.c.ats_board)
@@ -261,10 +286,10 @@ async def page_of_companies(
     )
 
 
-async def company(session: AsyncSession, entry: WatchlistEntry) -> WatchlistCompanyRead | None:
-    """The Watchlist entry with what its company brings in; None once it is removed."""
+async def company(session: AsyncSession, entry: WatchlistEntry) -> WatchlistCompanyRead:
+    """The Watchlist entry with what its company brings in."""
     rows = (await session.execute(_companies(entry.owner_id, entry))).all()
-    return next(iter(await _reads(session, rows)), None)
+    return (await _reads(session, rows))[0]
 
 
 async def _reads(session: AsyncSession, rows: Any) -> list[WatchlistCompanyRead]:
@@ -297,17 +322,21 @@ async def page_of_postings(
     page: int,
     page_size: int,
 ) -> CompanyPostingsPageRead:
-    """A page of the company's pulled postings on the tab whose title contains `q`, in any case:
+    """A page of the company's pulled postings on the tab whose title contains `q`, in any case,
+    with its stats:
     the screened in and the closed ones best evaluated first, the screened out near misses
     first, as the Screened out list has them, and otherwise the newest first. The counts say
     how many of those searched for each tab holds."""
     posting = _pulled(entry.owner_id, entry).subquery()
     matches = posting.c.title.icontains(q.strip(), autoescape=True)
-    counts = (
+    counted = (
         await session.execute(
             select(
+                *_stats(posting),
                 *(
-                    func.count().filter(posting.c.standing.in_(standings), matches).label(name)
+                    func.count()
+                    .filter(posting.c.standing.in_(standings), matches)
+                    .label(f"matching_{name}")
                     for name, standings in TABS.items()
                 ),
                 *_under_way(posting.c.evaluation_status),
@@ -333,6 +362,7 @@ async def page_of_postings(
             )
         listed = listed.order_by(*newest_first).limit(page_size).offset(skipped)
         rows = [*(await session.execute(listed))]
+    counts = PostingTabCounts(**{name: getattr(counted, f"matching_{name}") for name in TABS})
     return CompanyPostingsPageRead(
         items=[
             CompanyPostingRead(
@@ -351,9 +381,10 @@ async def page_of_postings(
         total=getattr(counts, tab),
         page=page,
         page_size=page_size,
-        counts=PostingTabCounts.model_validate(counts, from_attributes=True),
-        evaluating=counts.evaluating,
-        evaluation_waiting=counts.evaluation_waiting,
+        counts=counts,
+        stats=CompanyStats.model_validate(counted, from_attributes=True),
+        evaluating=counted.evaluating,
+        evaluation_waiting=counted.evaluation_waiting,
     )
 
 

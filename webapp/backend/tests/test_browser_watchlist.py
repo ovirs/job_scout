@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
-from board_helpers import fail, ingested, pulled, report, snapshot, submit
+from board_helpers import board_postings, fail, ingested, pulled, report, snapshot, submit
 from conftest import set_up_defaults, set_up_provider
 from playwright.async_api import Dialog, Locator, Page, Route, expect
 from test_discovery import a_search, filed, result
@@ -406,21 +406,104 @@ async def test_scrolling_on_during_a_refresh_shows_every_posting_once(
     assert await shown_ids(page) == await listed_ids(api, "screened_out")
 
 
-async def test_a_list_that_changed_between_two_pages_is_read_again(
+async def test_a_posting_that_moves_up_before_more_load_is_shown_where_it_is_now(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    """The last posting is evaluated once the first 50 were read: as many as before, in another
+    order."""
+    await stored(api, *(f"Data Engineer {n:03}" for n in range(75)))
+    sql(settings, "UPDATE job_postings SET screened_in = true, screened_content_hash=content_hash")
+    await page.goto("/#/watchlist")
+    await expect(postings(page)).to_have_count(50)
+    last = (await listed_ids(api, "screened_in"))[-1]
+    [title] = [name for name, each in (await board_postings(api)).items() if each["id"] == last]
+    evaluated_as(settings, title, "done", "apply")
+
+    await postings(page).last.scroll_into_view_if_needed()
+
+    await expect(postings(page)).to_have_count(75)
+    assert await shown_ids(page) == await listed_ids(api, "screened_in")
+    assert (await shown_ids(page))[0] == last
+
+
+async def test_a_posting_that_leaves_for_a_new_tab_is_found_there(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    """One closes once the first 50 were read, the first the company has."""
+    await screened_out(api, settings, 75)
+    await page.goto("/#/watchlist")
+    await tabs(page, "Screened out").click()
+    await expect(postings(page)).to_have_count(50)
+    await expect(tabs(page, "Closed")).to_have_count(0)
+    [first, *_] = await shown_ids(page)
+    sql(settings, "UPDATE job_postings SET closed_at = now() WHERE id = %s", first)
+
+    await postings(page).last.scroll_into_view_if_needed()
+
+    await expect(postings(page)).to_have_count(74)
+    assert await shown_ids(page) == await listed_ids(api, "screened_out")
+    await expect(tabs(page, "Screened out")).to_have_text("Screened out 74")
+    # The company's own numbers catch up
+    steps = opened(page, "Acme").get_by_role("list", name="Its postings in numbers")
+    await expect(steps).to_contain_text("74 active")
+    await tabs(page, "Closed").click()
+    await expect(postings(page)).to_have_count(1)
+    assert await shown_ids(page) == [first]
+
+    # The tab goes with its last posting, and the page to where there are some
+    sql(settings, "UPDATE job_postings SET closed_at = NULL")
+    await page.reload()
+    await expect(tabs(page, "Screened in")).to_have_attribute("aria-pressed", "true")
+    await expect(tabs(page, "Closed")).to_have_count(0)
+
+
+async def test_more_postings_load_while_they_keep_moving(
+    page: Page, api: httpx.AsyncClient, settings: Settings
+) -> None:
+    await screened_out(api, settings, 220)
+    await page.goto("/#/watchlist")
+    await tabs(page, "Screened out").click()
+    await expect(postings(page)).to_have_count(50)
+
+    async def keep_moving() -> None:
+        while True:
+            sql(
+                settings,
+                "UPDATE job_postings SET screened_in = true WHERE id ="
+                " (SELECT max(id) FROM job_postings WHERE NOT screened_in)",
+            )
+            await asyncio.sleep(0.1)
+
+    moving = asyncio.create_task(keep_moving())
+    try:
+        for shown in (100, 150):
+            await postings(page).last.scroll_into_view_if_needed()
+            await expect(postings(page)).to_have_count(shown)
+    finally:
+        moving.cancel()
+
+
+async def test_postings_that_did_not_load_can_be_tried_again(
     page: Page, api: httpx.AsyncClient, settings: Settings
 ) -> None:
     await screened_out(api, settings, 75)
     await page.goto("/#/watchlist")
     await tabs(page, "Screened out").click()
     await expect(postings(page)).to_have_count(50)
-    # The worker screens one again meanwhile
-    first = (await shown_ids(page))[0]
-    sql(settings, "UPDATE job_postings SET screened_in = true WHERE id = %s", first)
 
+    async def refused(route: Route) -> None:
+        await route.fulfill(status=500, body="")
+
+    await page.route("**/job-postings?*", refused)
     await postings(page).last.scroll_into_view_if_needed()
+    failed = page.get_by_role("alert")
+    await expect(failed).to_have_text("Could not load more postings.", timeout=15_000)
+    await expect(postings(page)).to_have_count(50)
 
-    await expect(postings(page)).to_have_count(74)
-    assert await shown_ids(page) == await listed_ids(api, "screened_out")
+    await page.unroute("**/job-postings?*")
+    await page.get_by_role("button", name="Try again").click()
+    await expect(postings(page)).to_have_count(75)
+    await expect(failed).to_have_count(0)
 
 
 async def test_going_back_from_a_posting_returns_to_where_the_list_was(

@@ -775,12 +775,18 @@ async def test_the_postings_come_50_at_a_time_and_the_title_search_covers_them_a
         "closed": 0,
     }
 
+    # The page asks for all it shows at once
+    both = await tab(api, "screened_in", page_size=100)
+    assert both["items"] == [*first["items"], *second["items"]]
+
     last = second["items"][-1]["title"]  # not on the first page
     found = await tab(api, "screened_in", q=f" {last.upper()} ")
     assert [each["title"] for each in found["items"]] == [last]
     # Each tab says how many match there, whichever is open
     elsewhere = await tab(api, "screened_in", q="chef")
     assert (elsewhere["items"], elsewhere["total"]) == ([], 0)
+    # and the stats are the company's, whatever the search
+    assert elsewhere["stats"] == (await stats(api))
     assert elsewhere["counts"] == {
         "screened_in": 0,
         "screened_out": 1,
@@ -792,16 +798,30 @@ async def test_the_postings_come_50_at_a_time_and_the_title_search_covers_them_a
     assert (await tab(api, "screened_in", q="6%"))["total"] == 0
 
 
-async def test_a_company_removed_as_it_is_read_is_not_found(
-    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("path", ["", "/job-postings"])
+async def test_a_company_is_read_as_of_one_moment(
+    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
+    """What changes while it is read, its removal included, only shows the next time."""
+    await stored(api, DATA)
+    screened(settings, DATA)
     entry_id = (await acme(api))["id"]
-    found = entry_or_404
 
-    async def then_removed(*asked: Any) -> WatchlistEntry:
-        entry = await found(*asked)
+    async def then_changed(*asked: Any) -> WatchlistEntry:
+        entry = await entry_or_404(*asked)
+        sql(settings, "UPDATE job_postings SET closed_at = now()")
         sql(settings, "UPDATE watchlist_entries SET deleted_at = now()")
         return entry
 
-    monkeypatch.setattr("job_scout.watchlist_view.routes.entry_or_404", then_removed)
-    assert (await api.get(f"/api/watchlist/{entry_id}")).status_code == 404
+    monkeypatch.setattr("job_scout.watchlist_view.routes.entry_or_404", then_changed)
+    response = await api.get(f"/api/watchlist/{entry_id}{path}")
+    assert response.status_code == 200, response.text
+    assert response.json()["stats"] == {
+        **NONE,
+        "active": 1,
+        "screened_in": 1,
+        "waiting_for_evaluation": 1,
+    }
+    if path:
+        assert [each["title"] for each in response.json()["items"]] == [DATA]
+    assert (await api.get(f"/api/watchlist/{entry_id}{path}")).status_code == 404
