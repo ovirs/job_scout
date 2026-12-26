@@ -5,9 +5,12 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
+from board_helpers import report
 from playwright.async_api import Page, expect
 from test_activity import a_worker, extracted, put_off, the_looks_run
+from test_discovery import a_search
 from test_run_order import NEWEST, OLD, api, board, evaluate, queue_automatic  # noqa: F401
+from test_searches import report_failure
 from test_waits import NO_CREDIT, refused
 from test_watchlist_view import evaluated_as, sql
 
@@ -162,6 +165,8 @@ async def test_nothing_scrolls_sideways_on_a_phone(
     run_queued_tasks: RunTasks,
     scheme: str,
 ) -> None:
+    # Whatever comes from outside may have no space to break a line at
+    unbroken = "0123456789abcdef" * 10
     ids = await refused(api, runtime, fake_llm, run_queued_tasks, ended=OLD, queued=OLD)
     evaluated_as(settings, "ended", "failed")
     sql(
@@ -169,16 +174,22 @@ async def test_nothing_scrolls_sideways_on_a_phone(
         "UPDATE evaluations SET finished_at = now(), failure_reason = %s,"
         " requested_model = 'a-model-with-a-long-name-20261101', requested_effort = 'medium'"
         " WHERE status = 'failed'",
-        "https://api.example.com/" + "a-long-path-without-a-space/" * 10,
+        unbroken,
     )
     await evaluate(api, ids["queued"])
+    assert (await report_failure(api, await a_search(api), unbroken)).is_success
+    assert (await report(api, error=unbroken)).is_success
+    sql(settings, "UPDATE waits SET detail = %s", unbroken)
+    sql(settings, "UPDATE job_postings SET title = %s, company = %s", unbroken, unbroken)
+    sql(settings, "UPDATE watchlist_entries SET company_name = %s", unbroken)
 
     await page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
     await page.set_viewport_size({"width": 360, "height": 740})
     await page.goto("/#/activity")
     await expect(page.get_by_role("list", name="Recently ended")).to_be_visible()
-    for name in ("Evaluation", "Board pulls", "Discovery"):
-        width = await page.evaluate("document.documentElement.scrollWidth")
-        assert width <= 360
+    assert await page.evaluate("document.documentElement.scrollWidth") <= 360
+    for name, shows_it in (("Evaluation", 3), ("Board pulls", 2), ("Discovery", 1)):
         await page.get_by_role("button", name=name).click()
         await expect(page.get_by_role("heading", name=name)).to_be_visible()
+        assert await page.get_by_text(unbroken).count() >= shows_it
+        assert await page.evaluate("document.documentElement.scrollWidth") <= 360

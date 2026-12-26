@@ -1728,12 +1728,16 @@ ul.scores {
    Activity: the stages a posting passes through, and what runs, is next and ended under them
    ============================================================================================ */
 
+/* Names, reasons and errors come from outside, and may have no space to break a line at */
+.activity {
+  overflow-wrap: anywhere;
+}
+
 .activity small {
   display: block;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 400;
-  overflow-wrap: anywhere;
 }
 
 .activity .is-good {
