@@ -111,8 +111,9 @@ class Preview:
     # Newly pass, but have no description to check a Focus against until it is fetched
     need_description: int
     to_screen: int  # to be screened anyway, by the thresholds saved then: counted in no other
-    # About what the Focus checks would cost, in dollars: nothing on Google's free tier; else
-    # None while the model has no price
+    # Whether the Google key is on Google's paid tier, and about what the Focus checks would
+    # cost there, in dollars: nothing on the free one; else None while the model has no price
+    google_paid_tier: bool
     focus_checks_cost: Decimal | None
 
 
@@ -126,6 +127,7 @@ async def preview(
         select(func.count()).select_from(JobPosting).where(screenable(owner_id))
     )
     checks = [each for each in judged if each.newly_due]
+    paid_tier = await provider_settings.on_paid_tier(session, owner_id=owner_id)
     return Preview(
         model=settings.model,
         newly_pass=sum(each.newly_passes for each in judged),
@@ -139,7 +141,10 @@ async def preview(
             each.verdict == "needs_description" and each.newly_passes for each in judged
         ),
         to_screen=(every or 0) - len(judged),
-        focus_checks_cost=await _cost(session, owner_id, settings.model, checks),
+        google_paid_tier=paid_tier,
+        focus_checks_cost=(
+            await _cost(session, owner_id, settings.model, checks) if paid_tier else Decimal(0)
+        ),
     )
 
 
@@ -209,11 +214,9 @@ def _focus_check_size(rules: Rules, scores: ScreeningScores, title: str) -> int:
 async def _cost(
     session: AsyncSession, owner_id: uuid.UUID, model: str, checks: list[Judged]
 ) -> Decimal | None:
-    """About what the checks would cost: the tokens of what each sends, about four characters
-    each, at the model's price now; nothing while the Google key is on the free tier. A
-    Decisions model's answers are free; a retry, which would cost again, is not foreseen."""
-    if not await provider_settings.on_paid_tier(session, owner_id=owner_id):
-        return Decimal(0)
+    """About what the checks would cost on Google's paid tier: the tokens of what each sends,
+    about four characters each, at the model's price now. A Decisions model's answers are free;
+    a retry, which would cost again, is not foreseen."""
     prices = await model_prices.read(session, owner_id=owner_id)
     price = prices.at(SCREENING_PROVIDER, model, datetime.now(UTC))
     if price is None:

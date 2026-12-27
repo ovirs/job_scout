@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from board_helpers import ingested, pulled
-from playwright.async_api import Page, Route, expect
+from playwright.async_api import APIResponse, Page, Route, expect
 from settings_helpers import section_entry
 from test_etl_api import report_adapters
 from test_evaluations import write_career_profile
@@ -352,6 +352,43 @@ async def test_a_tier_changed_in_another_tab_takes_the_question_and_its_cost_bac
     await ask.get_by_role("button", name="Save and screen 1 posting").click()
     await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
     assert await saved_thresholds(client) == {**before, "title": 0.4}
+
+
+async def test_a_look_from_before_the_tier_changed_is_not_what_a_save_asks_with(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
+    form = page.get_by_role("form", name="Posting Screening")
+    save = form.get_by_role("button", name="Save", exact=True)
+    ask = form.get_by_role("group", name="Confirm the Focus checks")
+    waiting = page.get_by_role("group", name="Waiting to be screened")
+    await form.get_by_label("Title").fill("0.4")
+    await save.click()
+    await expect(ask).to_contain_text("That costs nothing.")
+
+    # The next look is worked out on the free tier, and its answer is slow to arrive
+    looked: asyncio.Queue[tuple[Route, APIResponse]] = asyncio.Queue()
+
+    async def hold(route: Route) -> None:
+        await looked.put((route, await route.fetch()))
+
+    await page.route("**/api/screening/thresholds-preview", hold, times=1)
+    await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+    route, on_free = await looked.get()
+    await set_paid_tier(client)
+    await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+    await expect(waiting).to_contain_text("Paced for Google's paid tier.")
+    await expect(ask).to_be_hidden()
+    await save.click()
+    await route.fulfill(response=on_free)
+
+    await expect(ask).to_contain_text("That costs less than $0.0001.")
+    await expect(ask.get_by_role("button", name="Save and screen 1 posting")).to_be_enabled()
 
 
 async def test_a_save_that_would_check_more_than_was_shown_asks_again(

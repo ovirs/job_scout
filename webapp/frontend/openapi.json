@@ -11317,6 +11317,10 @@
             "type": "integer",
             "title": "To Screen"
           },
+          "google_paid_tier": {
+            "type": "boolean",
+            "title": "Google Paid Tier"
+          },
           "focus_checks_cost": {
             "anyOf": [
               {
@@ -11339,6 +11343,7 @@
           "focus_checks_waiting",
           "need_description",
           "to_screen",
+          "google_paid_tier",
           "focus_checks_cost"
         ],
         "title": "ThresholdsPreviewRead",

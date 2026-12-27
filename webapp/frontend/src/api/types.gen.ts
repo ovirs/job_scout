@@ -3449,6 +3449,10 @@ export type ThresholdsPreviewRead = {
      */
     to_screen: number;
     /**
+     * Google Paid Tier
+     */
+    google_paid_tier: boolean;
+    /**
      * Focus Checks Cost
      */
     focus_checks_cost: number | null;

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
+  getScreeningQueryKey,
   saveDiscoveryThresholdsMutation,
   savePostingThresholdsMutation,
   switchScreeningModelMutation,
@@ -78,11 +79,10 @@ function useSettled(value: string | null): string | null {
   return settled
 }
 
-/** What the user is asked to confirm: thresholds, over those saved and on the Google tier set
- * then, and what saving them would do. */
+/** What the user is asked to confirm: thresholds, over those saved then, and what saving them
+ * would do. */
 type Asked = {
   saved: PostingThresholdsBody
-  paidTier: boolean
   thresholds: PostingThresholdsBody
   preview: ThresholdsPreviewRead
 }
@@ -122,21 +122,30 @@ export function PostingThresholdsForm({ screening }: { screening: ScreeningRead 
   // The Focus checks the user is asked about, until confirmed or cancelled
   const [asked, setAsking] = useState<Asked | null>(null)
   // The question stands only while it is about what the form shows: thresholds saved elsewhere
-  // meanwhile, in another tab, change the fields not typed in, and what a save would do; the
-  // tier of the Google key changes what the checks cost
+  // meanwhile, in another tab, change the fields not typed in, and what a save would do; and
+  // what it costs is worked out for one tier of the Google key
   const asking =
     asked !== null &&
     same(asked.thresholds, form.values) &&
     same(asked.saved, screening.posting_thresholds) &&
-    asked.paidTier === screening.google_paid_tier
+    asked.preview.google_paid_tier === screening.google_paid_tier
       ? asked
       : null
   // Whether a save was refused because it would do more than was shown
   const [outdated, setOutdated] = useState(false)
   const save = useMutation(savePostingThresholdsMutation())
   const check = useMutation({
-    mutationFn: (thresholds: PostingThresholdsBody) =>
-      queryClient.fetchQuery({ ...previewOptions(thresholds), staleTime: 0 }),
+    mutationFn: async (thresholds: PostingThresholdsBody) => {
+      const options = previewOptions(thresholds)
+      // A look still under way may be from before a change, so its answer is not waited for
+      await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true })
+      const now = await queryClient.fetchQuery({ ...options, staleTime: 0 })
+      if (now.google_paid_tier !== screening.google_paid_tier) {
+        // Set meanwhile, in another tab: the question stands once the page knows of it
+        await queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() })
+      }
+      return now
+    },
   })
   const shipped = screening.models.find((each) => each.model === screening.model)?.posting
   const busy = check.isPending || save.isPending
@@ -171,12 +180,7 @@ export function PostingThresholdsForm({ screening }: { screening: ScreeningRead 
     }
     setAsking(
       now.focus_checks.length > 0
-        ? {
-            saved: screening.posting_thresholds,
-            paidTier: screening.google_paid_tier,
-            thresholds,
-            preview: now,
-          }
+        ? { saved: screening.posting_thresholds, thresholds, preview: now }
         : null,
     )
     return now.focus_checks.length > 0

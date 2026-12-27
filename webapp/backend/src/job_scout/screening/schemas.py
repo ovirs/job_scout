@@ -122,6 +122,8 @@ class ThresholdsPreviewRead(BaseModel, from_attributes=True):
     need_description: int
     # To be screened anyway, by the thresholds saved then: counted in none of the others
     to_screen: int
+    # Whether the Google key is on Google's paid tier, which the cost goes by
+    google_paid_tier: bool
     # About what the new Focus checks would cost, in dollars, their Evaluations apart: 0 on
     # Google's free tier; else null while the model has no price
     focus_checks_cost: float | None
