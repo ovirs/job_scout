@@ -286,6 +286,7 @@ export function PostingThresholdsForm({ screening }: { screening: ScreeningRead 
 /** About what the Focus checks cost, in a sentence. */
 function checksCost(cost: number | null): string {
   if (cost === null) return 'What that costs is unknown, as the screening model has no price.'
+  if (cost === 0) return 'That costs nothing.'
   const text = costText({ cost, unknown_cost_calls: 0 })
   return text.startsWith('<')
     ? `That costs less than ${text.slice(1)}.`

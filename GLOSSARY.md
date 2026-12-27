@@ -61,7 +61,7 @@ What the user writes and maintains for the LLM to work from: the Career Profile,
 _Avoid_: Settings, Config, Profile data
 
 **Settings**:
-How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, the Monthly Caps, the First Run Budget, and whether each of Screening, extraction and Evaluation is on or **switched off**. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
+How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, the Monthly Caps, the First Run Budget, whether the Google key is on Google's paid tier, and whether each of Screening, extraction and Evaluation is on or **switched off**. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
 _Avoid_: User Input (which the LLM reads, and is versioned), Preferences (which is a User Input), Config
 
 **Provider**:

@@ -141,7 +141,7 @@ async def _begin(
     if not board.postings:
         return await _undecided(session, entry, pull_id, NO_POSTINGS)
     google = provider_settings.SCREENING_PROVIDER
-    if await provider_settings.api_key(session, owner_id=owner_id, provider=google) is None:
+    if await provider_settings.key(session, owner_id=owner_id, provider=google) is None:
         return await _undecided(session, entry, pull_id, NO_KEY)
     return await _queue(session, task_queue, task, entry, pull_id, board)
 

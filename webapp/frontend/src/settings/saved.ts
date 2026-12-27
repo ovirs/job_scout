@@ -14,7 +14,7 @@ import {
   listSearchRequestsQueryKey,
   listWaitsQueryKey,
 } from '../api/@tanstack/react-query.gen'
-import type { StageSwitchesRead } from '../api/types.gen'
+import type { ProviderRead, StageSwitchesRead } from '../api/types.gen'
 
 // What each saved change is asked for again after: everything on screen it can change
 
@@ -33,6 +33,23 @@ export function useKeyChanged() {
       queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() }),
       modelsChanged(),
     ])
+}
+
+/** Saying which tier the Google key is on shows with the key, and in the pace of Screening.
+ * Asked for again even when saving failed: only then is it known what is saved. */
+export function usePaidTierSaved() {
+  const queryClient = useQueryClient()
+  return {
+    onSuccess: (saved: ProviderRead) => {
+      queryClient.setQueryData<ProviderRead[]>(listProvidersQueryKey(), (before) =>
+        before?.map((each) => (each.provider === saved.provider ? saved : each)),
+      )
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: listProvidersQueryKey() })
+      void queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() })
+    },
+  }
 }
 
 /** Every change to the models offered shows in Settings and in every picker, and can make a

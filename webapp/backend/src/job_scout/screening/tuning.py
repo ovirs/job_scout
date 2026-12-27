@@ -52,6 +52,7 @@ from job_scout.screening.questions import (
     judge,
 )
 from job_scout.screening_rules import domain as screening_rules
+from job_scout.settings import domain as provider_settings
 from job_scout.settings import screening as screening_settings
 from job_scout.settings.domain import SCREENING_PROVIDER
 from job_scout.settings.screening import (
@@ -110,7 +111,8 @@ class Preview:
     # Newly pass, but have no description to check a Focus against until it is fetched
     need_description: int
     to_screen: int  # to be screened anyway, by the thresholds saved then: counted in no other
-    # About what the Focus checks would cost, in dollars; None while the model has no price
+    # About what the Focus checks would cost, in dollars: nothing on Google's free tier; else
+    # None while the model has no price
     focus_checks_cost: Decimal | None
 
 
@@ -208,8 +210,10 @@ async def _cost(
     session: AsyncSession, owner_id: uuid.UUID, model: str, checks: list[Judged]
 ) -> Decimal | None:
     """About what the checks would cost: the tokens of what each sends, about four characters
-    each, at the model's price now. A Decisions model's answers are free; a retry, which would
-    cost again, is not foreseen."""
+    each, at the model's price now; nothing while the Google key is on the free tier. A
+    Decisions model's answers are free; a retry, which would cost again, is not foreseen."""
+    if not await provider_settings.on_paid_tier(session, owner_id=owner_id):
+        return Decimal(0)
     prices = await model_prices.read(session, owner_id=owner_id)
     price = prices.at(SCREENING_PROVIDER, model, datetime.now(UTC))
     if price is None:

@@ -80,7 +80,8 @@ from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
 
 # The most Screening runs one owner has under way at once, for First Runs' postings and for the
-# others each: well above what the pacing calls in the minute until the next look
+# others each. On Google's free tier, well above what the pacing calls in the minute until the
+# next look; on the paid tier the pacing allows more, so this is what limits Screening
 QUEUED_AT_MOST = 200
 
 # A run whose call failed for no reason of its own (Google's servers, a timeout, its rate
@@ -327,6 +328,7 @@ class Backlog:
 
     settings: ScreeningSettings
     has_google_key: bool
+    google_paid_tier: bool  # whether that key is on Google's paid tier; not without one
     has_rules: bool  # a Target Title and an Acceptable Location to screen against
     waiting: int  # with no Screening yet, or one out of date, or due a Focus check
     unscreened: int  # with no Screening yet
@@ -361,9 +363,11 @@ async def backlog(session: AsyncSession, *, owner_id: uuid.UUID) -> Backlog:
     )
     waiting = await _count(session, owner_id, needs)
     unscreened = await _count(session, owner_id, _never_screened())
+    google_key = await _google_key(session, owner_id)
     return Backlog(
         settings=settings,
-        has_google_key=await _google_key(session, owner_id) is not None,
+        has_google_key=google_key is not None,
+        google_paid_tier=google_key is not None and google_key.paid_tier,
         has_rules=usable,
         waiting=waiting,
         unscreened=unscreened,

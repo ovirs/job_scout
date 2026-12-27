@@ -17,6 +17,7 @@ from job_scout.settings.schemas import (
     ModelPricesRead,
     ModelsRead,
     OfferedModelRead,
+    PaidTierSave,
     ProviderCapSave,
     ProviderKeySave,
     ProviderRead,
@@ -44,7 +45,8 @@ async def get_setup(session: Session, owner: Owner) -> SetupRead:
 async def list_providers(session: Session, lister: Lister, owner: Owner) -> list[ProviderRead]:
     """Every Provider, whether it can be set up yet, the owner's key for it, masked, its Monthly
     Cap in dollars (25 unless the owner set another or turned it off), and what this month's
-    calls that count toward it cost: all but a First Run's."""
+    calls that count toward it cost: all but a First Run's; and, for a Google key, whether it is on
+    Google's paid tier."""
     return await _providers(session, lister, owner)
 
 
@@ -84,6 +86,22 @@ async def save_provider_key(
     with _refusals():
         await settings.save_key(
             session, lister, task_queue, owner_id=owner, provider=provider, api_key=body.api_key
+        )
+    return await _provider(session, lister, owner, provider)
+
+
+@router.put("/settings/providers/{provider}/paid-tier")
+async def save_provider_paid_tier(
+    provider: Provider, body: PaidTierSave, session: Session, lister: Lister, owner: Owner
+) -> ProviderRead:
+    """Say whether the Google key is on Google's paid tier; a new key is on the free one. From the
+    next call, the worker keeps Decisions calls, Screening's and the board checks', to that tier's
+    limits, and counts their cost at the model's price on the paid tier and as $0 on the free one;
+    costs saved before stay as they are. The key is not checked again, and keeps when it was
+    saved. Refused without a Google key, and for any other Provider."""
+    with _refusals():
+        await settings.save_paid_tier(
+            session, owner_id=owner, provider=provider, paid_tier=body.paid_tier
         )
     return await _provider(session, lister, owner, provider)
 
@@ -302,7 +320,7 @@ def _refusals() -> Iterator[None]:
         raise HTTPException(
             status_code=409, detail="This model has no shipped price to go back to"
         ) from None
-    except (settings.Refused, settings.NotUsable) as refusal:
+    except (settings.Refused, settings.NotUsable, settings.NoTiers) as refusal:
         raise HTTPException(status_code=422, detail=str(refusal)) from None
     except (settings.NotAvailable, settings.NoProvider, settings.NoDefaults) as refusal:
         raise HTTPException(status_code=409, detail=str(refusal)) from None

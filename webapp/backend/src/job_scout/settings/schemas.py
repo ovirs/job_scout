@@ -19,6 +19,10 @@ class ProviderKeySave(BaseModel):
     api_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class PaidTierSave(BaseModel):
+    paid_tier: bool
+
+
 class ProviderKeyRead(BaseModel):
     """A stored key, never in full."""
 
@@ -38,6 +42,9 @@ class ProviderRead(BaseModel):
     name: str
     available: bool
     key: ProviderKeyRead | None
+    # Whether the Google key is on Google's paid tier, as the owner says; null without a key, and
+    # for every other Provider
+    paid_tier: bool | None
     # The most it may cost in a calendar month (UTC) before automatic work on it waits, in
     # dollars; null when off
     monthly_cap: float | None
@@ -55,6 +62,9 @@ class ProviderRead(BaseModel):
             name=settings.PROVIDER_NAMES[provider],
             available=available,
             key=None if key is None else ProviderKeyRead.of(key),
+            paid_tier=key.paid_tier
+            if key is not None and provider == settings.TIERED_PROVIDER
+            else None,
             monthly_cap=use.monthly_cap,
             toward_cap=SpentRead.of(use.spent),
             cap_resumes_on=use.resumes_on,

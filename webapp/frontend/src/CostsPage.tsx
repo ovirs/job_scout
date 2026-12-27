@@ -28,8 +28,8 @@ export function CostsPage() {
       <p>
         What your LLM calls cost in a calendar month (UTC), and the requests your Search Providers
         used. Every call a Provider answered counts, refused and retried ones included, at its
-        model's price when it was made. The cost of a call is unknown, not $0, while its model has
-        no price. <a href={sectionHref('models')}>Prices</a>,{' '}
+        model's price when it was made; Decisions calls on Google's free tier count as $0. The
+        cost of a call is unknown, not $0, while its model has no price. <a href={sectionHref('models')}>Prices</a>,{' '}
         <a href={sectionHref('accounts')}>Monthly Caps</a> and the{' '}
         <a href={sectionHref('discover')}>First Run Budget</a> are set in Settings.
       </p>

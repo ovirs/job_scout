@@ -111,8 +111,10 @@ class FakeDecisions:
     question `CLEAR_YES`, every choice its first option. An exception given as a response is
     raised, as an unexpected error would be. It records every request in `calls`, and
     reports `usage` as the tokens used, except for a failure of a request that got no
-    answer (`UNANSWERED`). A hook given to `while_answering` runs during each request,
-    before it answers, as the user acting meanwhile would.
+    answer (`UNANSWERED`), and the call as made on the free tier unless the key it was
+    connected with is on the paid one, as the real adapter would. A hook given to
+    `while_answering` runs during each request, before it answers, as the user acting
+    meanwhile would.
     """
 
     def __init__(self) -> None:
@@ -132,7 +134,9 @@ class FakeDecisions:
     def decide_with(self, decide: Callable[[DecisionRequest], DecisionsResponse]) -> None:
         self._decide = decide
 
-    async def __call__(self, choice: ModelChoice, request: DecisionRequest) -> Outcome[Answers]:
+    async def __call__(
+        self, choice: ModelChoice, request: DecisionRequest, *, paid_tier: bool
+    ) -> Outcome[Answers]:
         self.calls.append(request)
         if self._while_answering is not None:
             await self._while_answering(request)
@@ -154,6 +158,7 @@ class FakeDecisions:
             model=choice.model,
             prompt_version=DECISIONS_VERSION,
             usage=None if unanswered else self.usage,
+            free_tier=not paid_tier,
         )
 
 
@@ -241,17 +246,20 @@ class FakeLlm:
         )
         self.decisions = FakeDecisions()
 
-    def connect(self, choice: ModelChoice, api_key: str, owner_id: uuid.UUID) -> "FakeConnection":
+    def connect(
+        self, choice: ModelChoice, api_key: str, owner_id: uuid.UUID, paid_tier: bool
+    ) -> "FakeConnection":
         self.connections.append((choice, api_key))
-        return FakeConnection(self, choice)
+        return FakeConnection(self, choice, paid_tier)
 
 
 class FakeConnection:
-    """The fake LLM, connected to one model choice."""
+    """The fake LLM, connected to one model choice, with a key on one tier."""
 
-    def __init__(self, llm: FakeLlm, choice: ModelChoice) -> None:
+    def __init__(self, llm: FakeLlm, choice: ModelChoice, paid_tier: bool) -> None:
         self._llm = llm
         self._choice = choice
+        self._paid_tier = paid_tier
 
     async def extract_manual_entry(self, pasted_text: str) -> Outcome[ManualEntryExtraction]:
         return await self._llm.manual_entry_extraction(self._choice, pasted_text)
@@ -269,7 +277,7 @@ class FakeConnection:
         return await self._llm.location_search_words(self._choice, location)
 
     async def decide(self, request: DecisionRequest) -> Outcome[Answers]:
-        return await self._llm.decisions(self._choice, request)
+        return await self._llm.decisions(self._choice, request, paid_tier=self._paid_tier)
 
 
 OPUS = ListedModel(

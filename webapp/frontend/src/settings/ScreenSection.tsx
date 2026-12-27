@@ -46,6 +46,12 @@ function ScreeningFields({ screening }: { screening: ScreeningRead }) {
             <a href={sectionHref('accounts')}>Add a Google key</a> to screen them.
           </span>
         )}
+        {screening.has_google_key && (
+          <p className="hint">
+            Paced for Google's {screening.google_paid_tier ? 'paid' : 'free'} tier.{' '}
+            <a href={sectionHref('accounts')}>Change it in Accounts</a>
+          </p>
+        )}
         {screening.has_google_key && !screening.has_rules && (
           <span className="missing">
             {' '}

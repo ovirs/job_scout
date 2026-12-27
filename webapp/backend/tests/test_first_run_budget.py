@@ -44,7 +44,15 @@ from test_run_order import (
     queue_automatic,
     statuses,
 )
-from test_screening import BACKEND, STAFF, add_google_key, noul, rules, screen_now
+from test_screening import (
+    BACKEND,
+    STAFF,
+    add_google_key,
+    noul,
+    rules,
+    screen_now,
+    set_paid_tier,
+)
 from test_screening_rules import title
 from test_waits import NO_CREDIT, fifteen_minutes_pass, waiting
 
@@ -486,6 +494,7 @@ async def test_the_first_request_that_spends_it_leaves_the_focus_check_to_wait(
     run_queued_tasks: RunTasks,
 ) -> None:
     await add_google_key(api)
+    await set_paid_tier(api)
     await rules(api, [title(STAFF, focuses=[BACKEND])])
     fake_llm.decisions.respond_with({}, {"focus_1": noul(0.9)})
     first_runs_spend(settings, 74.99996, provider="google")  # the first request costs $0.00004

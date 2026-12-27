@@ -22,7 +22,7 @@ from test_discovery import a_search, filed, result
 from test_etl_api import etl_watchlist, report_adapters
 from test_evaluations import write_career_profile
 from test_llm_usage import queue_automatic
-from test_screening import GOOGLE_KEY, add_google_key, noul
+from test_screening import GOOGLE_KEY, add_google_key, noul, set_paid_tier
 from test_screening_rules import location, saved, title
 from test_search_runs import LEVER
 from test_waits import (
@@ -1425,6 +1425,7 @@ async def test_a_board_a_pull_waits_for_is_checked_before_the_automatic_work_que
 async def test_the_call_is_recorded_as_a_board_checks_on_the_entry_and_its_first_run(
     api: httpx.AsyncClient, settings: Settings, pull: Pull
 ) -> None:
+    await set_paid_tier(api)
     await found(api)
     entry_id = (await entry(api))["id"]
     await pull()
@@ -1454,6 +1455,7 @@ async def test_the_call_is_recorded_as_a_board_checks_on_the_entry_and_its_first
 async def test_a_check_outside_a_first_run_is_not_recorded_as_one(
     api: httpx.AsyncClient, settings: Settings, pull: Pull, fake_decisions: FakeDecisions
 ) -> None:
+    await set_paid_tier(api)
     await found(api, "first")  # Lever's First Run
     with psycopg.connect(settings.database_url) as conn:
         conn.execute("UPDATE watchlist_entries SET in_first_run = false")

@@ -29,6 +29,7 @@ from test_screening import (
     rules,
     screen_now,
     screening,
+    set_paid_tier,
 )
 from test_screening_rules import title
 from test_watchlist import WAVE_1, watched, watchlist
@@ -217,6 +218,11 @@ async def test_the_preview_estimates_what_the_focus_checks_would_cost(
     api: httpx.AsyncClient, run_queued_tasks: RunTasks, fake_decisions: FakeDecisions
 ) -> None:
     await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    # Nothing on Google's free tier, though there is a check to make
+    free = await preview(api, title=0.4)
+    assert (len(free["focus_checks"]), free["focus_checks_cost"]) == (1, 0)
+
+    await set_paid_tier(api)
     assert (await preview(api, title=0.45, focus=0.3))["focus_checks_cost"] > 0
     assert (await preview(api, title=0.6))["focus_checks_cost"] == 0
 

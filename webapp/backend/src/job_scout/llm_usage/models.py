@@ -69,6 +69,7 @@ class LlmCall(Base):
     cache_write_tokens: Mapped[int | None]  # null when the Provider does not count them
     output_tokens: Mapped[int]
 
-    # What it cost in dollars, at its model's price when it was made; null while unknown, its
-    # model having had no price yet, which is not the same as 0
+    # What it cost in dollars, at its model's price when it was made; 0 for a Decisions call made
+    # on Google's free tier; null while unknown, its model having had no price yet, which is not
+    # the same as 0
     cost: Mapped[Decimal | None]

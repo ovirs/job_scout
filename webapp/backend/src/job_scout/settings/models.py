@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import String, UniqueConstraint
+from sqlalchemy import String, UniqueConstraint, false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +23,10 @@ class ProviderKey(Base):
     provider: Mapped[Provider] = mapped_column(String)
     api_key: Mapped[str]
     saved_at: Mapped[datetime]
+    # Whether the project behind the key is on Google's paid tier, as the owner says: it sets the
+    # pace of Decisions calls, and whether they cost anything. Kept when the key is replaced;
+    # means nothing for another Provider
+    paid_tier: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 # The most each Provider may cost in a calendar month (UTC), in dollars, unless the owner says
