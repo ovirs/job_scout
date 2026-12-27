@@ -24,6 +24,7 @@ from job_scout.llm_runs.routes import router as waits
 from job_scout.llm_usage.routes import router as llm_usage
 from job_scout.notes.routes import router as notes
 from job_scout.pipeline_extraction.routes import router as pipeline_extraction
+from job_scout.posting_view.prototype import router as prototype
 from job_scout.posting_view.routes import router as posting_view
 from job_scout.runtime import LLM_TASKS, open_runtime
 from job_scout.screening.routes import router as screening
@@ -37,6 +38,7 @@ from job_scout.watchlist_view.routes import router as watchlist_view
 # Each package's routes, in the order the OpenAPI schema lists them
 ROUTERS = [
     posting_view,
+    prototype,
     applications,  # the Triage route included, first
     notes,
     job_postings,

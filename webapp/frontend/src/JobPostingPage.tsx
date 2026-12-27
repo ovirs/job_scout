@@ -16,6 +16,7 @@ import { currentOf, EvaluationPanel, highlightsOf, latestOf } from './Evaluation
 import { ExtractedFacts, WORKPLACE_TYPES } from './ExtractedFacts'
 import { Highlighted, scrollToQuote } from './Highlighted'
 import { PostingNotes } from './Notes'
+import { PostingPrototype } from './PostingPrototype'
 import { TriageButtons } from './TriageButtons'
 import { Loading } from './Waiting'
 import { WAITING_REFRESH_MS } from './WaitBanner'
@@ -50,6 +51,12 @@ export function JobPostingPage({ id }: { id: number }) {
 
   if (posting.isPending || runs.isPending) return <Loading />
   if (posting.isError) return <p role="alert">Could not load the job posting.</p>
+  if (
+    import.meta.env.DEV &&
+    (import.meta.env.VITE_POSTING_PROTOTYPE || new URLSearchParams(location.search).has('variant'))
+  ) {
+    return <PostingPrototype posting={posting.data} runs={runs.data ?? null} />
+  }
   // The posting stays readable when only its Evaluations could not be loaded
   return <JobPostingView posting={posting.data} runs={runs.isError ? null : runs.data} />
 }

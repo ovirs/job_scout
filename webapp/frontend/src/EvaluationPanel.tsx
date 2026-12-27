@@ -411,7 +411,7 @@ function Quotes({
 
 /** The Provider, model and effort a run was made with: the model the Provider reported once
  * it answered, else the one it was queued with. */
-function madeWith(run: EvaluationRead) {
+export function madeWith(run: EvaluationRead) {
   const choice = run.model_choice
   const provider = run.provider ?? choice?.provider
   const model = run.model ?? choice?.model
