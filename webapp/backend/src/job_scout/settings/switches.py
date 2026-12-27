@@ -5,12 +5,9 @@ Off pauses the stage, and lets nothing past it. Its looks queue no run, and an a
 has not started is skipped as its turn comes, whether it waits in the queue, is held by a wait or
 is to be tried again, without a call (see `screening` and `pipeline_extraction`). A skipped run
 never counts as having read its posting, so the posting stays due, and is queued again, the
-newest published first, once the stage is back on. A run under way finishes, and what the user
-starts always runs.
-
-Back on, all its work due is queued together, so that it starts in order: a run in line from
-before the switch was last turned never starts (see `last_turned`), but is skipped and its posting
-queued afresh, with those that came meanwhile.
+newest published first, once the stage is back on. A run still in line by then just goes ahead,
+perhaps before newer postings: that order is not worth keeping. A run under way finishes, and
+what the user starts always runs.
 
 What holds a later stage's work too is for `pipeline_extraction` to say.
 
@@ -21,8 +18,6 @@ none that had not started does.
 
 import asyncio
 import uuid
-from collections.abc import Iterable
-from datetime import UTC, datetime
 from typing import Literal, get_args
 
 import procrastinate
@@ -64,19 +59,6 @@ async def switched_off(
     return frozenset(found)
 
 
-async def last_turned(
-    session: AsyncSession, *, owner_id: uuid.UUID, stages: Iterable[SwitchedStage]
-) -> datetime:
-    """When the owner last switched any of the stages on or off; long ago if never. An automatic
-    run they hold that was queued before then, and has not started, never does."""
-    found: datetime | None = await session.scalar(
-        select(func.max(StageSwitch.switched_at)).where(
-            StageSwitch.owner_id == owner_id, StageSwitch.stage.in_(tuple(stages))
-        )
-    )
-    return found or datetime.min.replace(tzinfo=UTC)
-
-
 async def save(
     session: AsyncSession,
     task_queue: procrastinate.App,
@@ -85,8 +67,7 @@ async def save(
     stage: SwitchedStage,
     on: bool,
 ) -> None:
-    """Switch the stage on or off, committed, unless it is already. Switched on, its due work is
-    queued at once.
+    """Switch the stage on or off, committed. Switched on, its due work is queued at once.
 
     Tries for the lock rather than wait in line for it: whoever reads the switches locked would
     wait behind it there, while holding a run that another reader waits for, say, and so none
@@ -94,16 +75,13 @@ async def save(
     nothing."""
     while not await session.scalar(select(func.pg_try_advisory_xact_lock(_lock_key(owner_id)))):
         await asyncio.sleep(SAVE_TRIED_EVERY)
-    is_on = stage not in await switched_off(session, owner_id=owner_id)
-    if on != is_on:
-        turned = {"switched_on": on, "switched_at": func.clock_timestamp()}
-        await session.execute(
-            insert(StageSwitch)
-            .values(owner_id=owner_id, stage=stage, **turned)
-            .on_conflict_do_update(
-                index_elements=[StageSwitch.owner_id, StageSwitch.stage], set_=turned
-            )
+    await session.execute(
+        insert(StageSwitch)
+        .values(owner_id=owner_id, stage=stage, switched_on=on)
+        .on_conflict_do_update(
+            index_elements=[StageSwitch.owner_id, StageSwitch.stage], set_={"switched_on": on}
         )
+    )
     await session.commit()
     if on:
         for look in LOOKS[stage]:

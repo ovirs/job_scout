@@ -68,7 +68,6 @@ class StageSwitch(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     stage: Mapped[Literal["screening", "extraction", "evaluation"]] = mapped_column(String)
     switched_on: Mapped[bool]
-    switched_at: Mapped[datetime]  # when it was last turned, by the database's clock
 
 
 class ModelListing(Base):

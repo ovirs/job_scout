@@ -14,7 +14,6 @@ import psycopg
 import pytest
 from board_helpers import ingested, pulled
 from clipping_helpers import save_manual_entry
-from sqlalchemy import text
 from test_applications import start
 from test_cover_letters import a_letter, cover_letter, generate
 from test_pipeline_extraction import (
@@ -176,147 +175,6 @@ async def test_with_screening_off_new_postings_wait_unscreened_until_it_is_on_ag
 
     newest_first = ["New", "Old"]
     assert called(fake_llm) == dict.fromkeys(STAGES, newest_first)
-
-
-async def test_postings_pulled_while_screening_was_off_go_ahead_of_older_ones_still_in_line(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    run_queued_tasks: RunTasks,
-    fake_llm: FakeLlm,
-    settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Though the older ones fill all the room there is under way."""
-    monkeypatch.setattr(screening, "QUEUED_AT_MOST", 2)
-    await ingested(api, *two())
-    await look(runtime)
-    assert statuses(settings, "screening") == ["queued"] * 2
-    await switch(api, False, "screening")
-    newest = pulled("newest", title="Newest", ats_published_at="2027-01-01T00:00:00Z")
-    await ingested(api, newest, ats_board="globex")
-
-    await switch(api, True, "screening")
-    await run_queued_tasks()
-
-    assert screened(fake_llm)[:2] == ["Newest", "New"]
-    await a_minute_passes(runtime, run_queued_tasks)
-    assert screened(fake_llm) == ["Newest", "New", "Old"]
-
-
-async def one_in_line_and_a_newer_one_due(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    run_queued_tasks: RunTasks,
-    settings: Settings,
-    stage: SwitchedStage,
-    *,
-    newer: Sequence[dict[str, Any]] = (),
-) -> None:
-    """The stage switched off with a run of the older posting in line, and none of the newer."""
-    await switch(api, False, stage)
-    old, new = two()
-    newer = newer or [new]
-    await ingested(api, old, *newer)
-    await run_queued_tasks()
-    sql(settings, "UPDATE job_postings SET closed_at = now() WHERE title <> 'Old'")
-    sql(settings, "UPDATE stage_switches SET switched_on = true")
-    await look(runtime)
-    await switch(api, False, stage)
-    sql(settings, "UPDATE job_postings SET closed_at = NULL")
-    assert statuses(settings, stage) == ["queued"]
-    assert await due(api, stage) == len(newer)
-
-
-@pytest.mark.parametrize("stage", STAGES)
-async def test_a_run_in_line_since_before_the_pause_never_starts_ahead_of_the_look(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    run_queued_tasks: RunTasks,
-    fake_llm: FakeLlm,
-    settings: Settings,
-    stage: SwitchedStage,
-) -> None:
-    """Another slot of the worker may get to it first."""
-    await one_in_line_and_a_newer_one_due(api, runtime, run_queued_tasks, settings, stage)
-    await switch(api, True, stage)
-    looks = ("queue_screening", "queue_pipeline_work")
-    sql(settings, "DELETE FROM procrastinate_jobs WHERE task_name = ANY(%s)", list(looks))
-    await run_queued_tasks()
-    # A posting's extraction skipped asks for a look itself; the others wait for the next one
-    assert statuses(settings, stage)[0] == "skipped"
-
-    await a_minute_passes(runtime, run_queued_tasks)
-    assert called(fake_llm)[stage] == ["New", "Old"]
-
-
-@pytest.mark.parametrize("stage", STAGES)
-async def test_with_every_slot_at_work_the_newest_still_go_first_once_the_stage_is_back_on(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    run_queued_tasks: RunTasks,
-    fake_llm: FakeLlm,
-    settings: Settings,
-    stage: SwitchedStage,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    newer = [
-        pulled(f"p{day}", title=f"Day {day}", ats_published_at=f"2026-12-{day:02}T09:30:00Z")
-        for day in range(1, 13)
-    ]
-    await one_in_line_and_a_newer_one_due(
-        api, runtime, run_queued_tasks, settings, stage, newer=newer
-    )
-
-    async def a_while(_: Any) -> None:
-        await asyncio.sleep(0.05)
-
-    on_call(fake_llm, stage, a_while)
-    monkeypatch.setattr(settings, "worker_concurrency", 4)
-    await switch(api, True, stage)
-    await run_queued_tasks()
-    await a_minute_passes(runtime, run_queued_tasks)
-
-    order = called(fake_llm)[stage]
-    assert sorted(order) == sorted(["Old", *(each["title"] for each in newer)])
-    assert "Old" in order[-4:]  # the last ones overlap
-
-
-@pytest.mark.parametrize("stage", STAGES)
-async def test_the_look_waits_for_a_run_from_before_the_pause_that_is_being_started(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    run_queued_tasks: RunTasks,
-    fake_llm: FakeLlm,
-    settings: Settings,
-    stage: SwitchedStage,
-) -> None:
-    """So that its posting is queued afresh by that look, and not a minute later."""
-    await one_in_line_and_a_newer_one_due(api, runtime, run_queued_tasks, settings, stage)
-    await switch(api, True, stage)
-    async with runtime.sessions() as starting:
-        table = RUN_TABLES[stage]
-        await starting.execute(text(f"SELECT 1 FROM {table} FOR UPDATE"))
-        looking = asyncio.create_task(look(runtime))
-        await asyncio.sleep(0.3)
-        assert not looking.done()
-        await starting.rollback()
-    await asyncio.wait_for(looking, timeout=10)
-
-    assert statuses(settings, stage) == ["skipped", "queued", "queued"]
-    await run_queued_tasks()
-    assert called(fake_llm)[stage] == ["New", "Old"]
-
-
-async def test_switching_on_a_stage_that_is_on_leaves_its_runs_in_line(
-    api: httpx.AsyncClient,  # noqa: F811
-    runtime: Runtime,
-    settings: Settings,
-) -> None:
-    await ingested(api, *two())
-    await look(runtime)
-    await switch(api, True, "screening")
-    await look(runtime)
-    assert statuses(settings, "screening") == ["queued"] * 2
 
 
 async def test_with_screening_off_only_postings_screened_in_on_their_current_text_go_on(
@@ -771,8 +629,7 @@ async def test_a_wait_does_not_claim_the_screenings_its_switch_holds(
     await run_queued_tasks()
 
     [wait] = (await api.get("/api/waits")).json()
-    assert (wait["provider"], wait["waiting_postings"]) == ("google", 0)
-    assert await due(api, "screening") == 2
+    assert (wait["provider"], wait["waiting_postings"]) == ("google", 1)
 
 
 # What the user starts

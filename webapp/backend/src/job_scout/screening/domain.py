@@ -225,31 +225,20 @@ async def to_screen(
     postings and as many for the others, so that a limit that holds one kind never keeps the
     other off the queue, and return them for the caller to commit and enqueue. Gives up first
     on runs that are stuck, and on those still waiting to call a model switched away from, held
-    for its price say, or in line since before Screening was last switched on or off, so that
-    their postings are screened again, in order. None while the owner has Screening switched off.
-    Locked for the owner until the transaction ends, so that two looks never queue the same
-    posting twice."""
+    for its price say, so that their postings are screened again. None while the owner has
+    Screening switched off. Locked for the owner until the transaction ends, so that two looks
+    never queue the same posting twice."""
     await _lock(session, owner_id)
     found = await basis(session, owner_id=owner_id)
     if found is None:
         return []
-    off = await switches.switched_off(session, owner_id=owner_id, lock=True)
-    await llm_runs.skip_not_started(
-        session,
-        ScreeningRun,
-        and_(
-            ScreeningRun.owner_id == owner_id,
-            ScreeningRun.queued_at < await _last_turned(session, owner_id),
-        ),
-        wait=True,
-    )
     await llm_runs.give_up_on_stuck(session, ScreeningRun, owner_id=owner_id)
     await llm_runs.skip_not_started(
         session,
         ScreeningRun,
         and_(ScreeningRun.owner_id == owner_id, ScreeningRun.requested_model != found.model),
     )
-    if "screening" in off:
+    if "screening" in await switches.switched_off(session, owner_id=owner_id, lock=True):
         return []
     under_way = await session.execute(
         select(JobPosting.in_first_run, func.count())
@@ -292,10 +281,6 @@ async def to_screen(
     ]
     session.add_all(runs)
     return runs
-
-
-async def _last_turned(session: AsyncSession, owner_id: uuid.UUID) -> datetime:
-    return await switches.last_turned(session, owner_id=owner_id, stages=("screening",))
 
 
 def _to_queue(owner_id: uuid.UUID, found: Basis, now: datetime) -> ColumnElement[bool]:
@@ -431,12 +416,9 @@ async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
     """Whether the posting still needs the run as its turn comes, on each attempt: not once
     the model was switched, nor once the posting closed, or has every score it needs,
     thresholds tightened since having taken its Focus check away, say; nor while the owner has
-    Screening switched off, or once they switched it on again since, which leaves the posting
-    due. Without Screening Rules to screen
+    Screening switched off, which leaves the posting due. Without Screening Rules to screen
     against it is wanted, for `gather` to say why it cannot run."""
     if "screening" in await switches.switched_off(session, owner_id=run.owner_id, lock=True):
-        return False
-    if run.queued_at < await _last_turned(session, run.owner_id):
         return False
     settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
     # Read again, for `gather` too: it may have closed or changed while a save held the lock
