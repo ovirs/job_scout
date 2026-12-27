@@ -122,8 +122,9 @@ def _standing(latest: type[Evaluation], current: type[Evaluation]) -> ColumnElem
     )
 
 
-def _pulled(owner_id: uuid.UUID, company: WatchlistEntry | None = None) -> Select[*tuple[Any, ...]]:
-    """The owner's pulled postings, the company's alone if given, each with where it stands."""
+def _pulled(owner_id: uuid.UUID, company: WatchlistEntry | None = None) -> Subquery:
+    """The owner's pulled postings, the company's alone if given, each with where it stands,
+    which is worked out once for each posting however often a query reads it."""
     latest = aliased(Evaluation, evaluations.latest_runs(owner_id).subquery())
     current = aliased(Evaluation, evaluations.current_runs(owner_id).subquery())
     query: Select[*tuple[Any, ...]] = (
@@ -150,7 +151,9 @@ def _pulled(owner_id: uuid.UUID, company: WatchlistEntry | None = None) -> Selec
         query = query.where(
             JobPosting.ats == company.ats, JobPosting.ats_board == company.ats_board
         )
-    return query
+    # OFFSET 0 keeps Postgres from merging this into the query around it, which would copy the
+    # whole of `_standing`, with its lookups, into every count that reads it
+    return query.offset(0).subquery()
 
 
 def _under_way(evaluation_status: ColumnElement[Any]) -> list[ColumnElement[bool]]:
@@ -193,7 +196,7 @@ def _companies(
 ) -> Select[*tuple[Any, ...]]:
     """The owner's Watchlist entries, removed ones left out, or the one given alone, each with
     its stats and the filter it is in."""
-    posting = _pulled(owner_id, company).subquery()
+    posting = _pulled(owner_id, company)
     counted = (
         select(
             posting.c.ats,
@@ -327,7 +330,7 @@ async def page_of_postings(
     the screened in and the closed ones best evaluated first, the screened out near misses
     first, as the Screened out list has them, and otherwise the newest first. The counts say
     how many of those searched for each tab holds."""
-    posting = _pulled(entry.owner_id, entry).subquery()
+    posting = _pulled(entry.owner_id, entry)
     matches = posting.c.title.icontains(q.strip(), autoescape=True)
     counted = (
         await session.execute(
