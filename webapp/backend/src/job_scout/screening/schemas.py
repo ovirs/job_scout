@@ -61,6 +61,8 @@ class ScreeningRead(BaseModel):
     # Every model it may call, each with the thresholds the app ships for it
     models: list[ScreeningModelRead]
     has_google_key: bool  # without one, nothing is screened: Screening runs on Google
+    # Whether that key is on Google's paid tier, whose pace Screening then keeps; false without one
+    google_paid_tier: bool
     has_rules: bool  # a Target Title and an Acceptable Location to screen against
     # Open Pipeline postings with no Screening yet, one out of date, or a Focus check due, and
     # of them those with none yet
@@ -76,6 +78,7 @@ class ScreeningRead(BaseModel):
             discovery_thresholds=saved.discovery,
             models=[ScreeningModelRead.of(each) for each in MODELS.values()],
             has_google_key=backlog.has_google_key,
+            google_paid_tier=backlog.google_paid_tier,
             has_rules=backlog.has_rules,
             waiting=backlog.waiting,
             unscreened=backlog.unscreened,
@@ -119,8 +122,10 @@ class ThresholdsPreviewRead(BaseModel, from_attributes=True):
     need_description: int
     # To be screened anyway, by the thresholds saved then: counted in none of the others
     to_screen: int
-    # About what the new Focus checks would cost, in dollars, their Evaluations apart; null
-    # while the model has no price
+    # Whether the Google key is on Google's paid tier, which the cost goes by
+    google_paid_tier: bool
+    # About what the new Focus checks would cost, in dollars, their Evaluations apart: 0 on
+    # Google's free tier; else null while the model has no price
     focus_checks_cost: float | None
 
     @classmethod

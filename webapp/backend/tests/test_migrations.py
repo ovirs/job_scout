@@ -461,6 +461,24 @@ async def test_an_ashby_lead_stored_with_capitals_is_found_again_in_either_case(
     assert await leads(client) == before
 
 
+async def test_a_google_key_saved_before_there_were_tiers_is_on_the_free_one(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    saved_key = await client.put("/api/settings/providers/google/key", json={"api_key": "AIza-0"})
+    assert saved_key.status_code == 200
+    before = (await client.get("/api/settings/providers")).json()
+    migrations.downgrade(settings.database_url, "0042")
+
+    migrations.upgrade(settings.database_url)
+
+    assert (await client.get("/api/settings/providers")).json() == before
+    assert [(each["provider"], each["paid_tier"]) for each in before] == [
+        ("anthropic", None),
+        ("openai", None),
+        ("google", False),
+    ]
+
+
 async def test_lowercasing_ashby_boards_is_refused_while_two_watchlist_entries_are_one_board(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:

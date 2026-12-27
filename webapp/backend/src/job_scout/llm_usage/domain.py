@@ -4,7 +4,8 @@
 same way by whatever makes it. Each is saved with its cost at its model's price when it was
 made (see `model_prices`), which no later change of the price touches. The cost of a call of a
 model with no price is unknown, until the model first gets one: it is then worked out from the
-tokens recorded, once.
+tokens recorded, once. A Decisions call made on Google's free tier costs nothing, whatever its
+model's price, and stays at $0 if the owner moves to the paid tier.
 """
 
 import uuid
@@ -52,13 +53,19 @@ async def record(
     called_at: datetime,
     outcome: CallOutcome,
     usage: Usage,
+    free_tier: bool,
 ) -> None:
     """Record one answered call of the model choice, with the model the Provider reported,
-    the tokens it used and what they cost at the chosen model's price when it was sent. The
-    prices are read here, locked, rather than before the call: so a first price saved while the
-    call was under way, which could not fill in its cost, still counts. The caller commits."""
-    prices = await model_prices.read(session, owner_id=context.owner_id, lock=True)
-    price = prices.at(choice.provider, choice.model, called_at)
+    the tokens it used and what they cost at the chosen model's price when it was sent, or $0
+    for one made on a free tier, whatever the price. The prices are read here, locked, rather
+    than before the call: so a first price saved while the call was under way, which could not
+    fill in its cost, still counts. The caller commits."""
+    if free_tier:
+        cost: Decimal | None = Decimal(0)
+    else:
+        prices = await model_prices.read(session, owner_id=context.owner_id, lock=True)
+        price = prices.at(choice.provider, choice.model, called_at)
+        cost = None if price is None else price.cost(usage)
     session.add(
         LlmCall(
             owner_id=context.owner_id,
@@ -77,7 +84,7 @@ async def record(
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
             output_tokens=usage.output_tokens,
-            cost=None if price is None else price.cost(usage),
+            cost=cost,
         )
     )
 

@@ -5,6 +5,10 @@ A key is checked before it is saved: the Provider must list its models with it. 
 is set up once the owner has a key for at least one Provider and a default for every
 step; until then nothing that calls an LLM may start.
 
+Google's key is on Google's free tier until the owner says that it is on the paid one. That
+sets how fast the worker makes Decisions calls, Screening's and the board checks', and whether
+they cost anything (see `llm.gemini_decisions`); it changes nothing else.
+
 The models listed with a key are cached for a day, then fetched again; the owner can
 also refresh them at once. Every picker offers the cached models less the ones the owner
 hid, and less dated snapshots unless the owner shows them. A run may use only a model
@@ -31,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import procrastinate
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +86,9 @@ RECOMMENDED: dict[Step, ModelChoice] = {
 # The Provider Screening calls: the Decisions API is Google's
 SCREENING_PROVIDER: Provider = "google"
 
+# The only Provider whose key has a tier to set
+TIERED_PROVIDER: Provider = "google"
+
 # How long a Provider's listing of models is cached before it is fetched again
 LISTING_KEPT_FOR = timedelta(days=1)
 
@@ -96,6 +103,10 @@ class Refused(Exception):
 
 class NoSuchKey(Exception):
     """The owner has no key for the Provider."""
+
+
+class NoTiers(Exception):
+    """The Provider's key has no tier to set: only Google's has; the message says so."""
 
 
 class NoProvider(Exception):
@@ -122,13 +133,24 @@ async def keys(session: AsyncSession, *, owner_id: uuid.UUID) -> dict[Provider, 
     return {key.provider: key for key in found}
 
 
-async def api_key(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> str | None:
-    """The owner's key for the Provider, in full, for calling it; None without one."""
-    return await session.scalar(
-        select(ProviderKey.api_key).where(
+async def key(
+    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider
+) -> ProviderKey | None:
+    """The owner's key for the Provider, in full, for calling it, with its tier; None without
+    one."""
+    found: ProviderKey | None = await session.scalar(
+        select(ProviderKey).where(
             ProviderKey.owner_id == owner_id, ProviderKey.provider == provider
         )
     )
+    return found
+
+
+async def on_paid_tier(session: AsyncSession, *, owner_id: uuid.UUID) -> bool:
+    """Whether the owner's Google key is on Google's paid tier. Without a key it is not: one
+    added later starts on the free tier."""
+    google = await key(session, owner_id=owner_id, provider=TIERED_PROVIDER)
+    return google is not None and google.paid_tier
 
 
 async def has_provider(session: AsyncSession, *, owner_id: uuid.UUID) -> bool:
@@ -163,8 +185,8 @@ async def save_key(
     provider: Provider,
     api_key: str,
 ) -> None:
-    """Save the owner's key for the Provider, replacing any earlier one, committed, once
-    the Provider lists its models with it. A step with no default yet takes its
+    """Save the owner's key for the Provider, replacing any earlier one, whose tier it keeps,
+    committed, once the Provider lists its models with it. A step with no default yet takes its
     recommended choice when that is now offered. While the Provider refuses calls because
     of the account, one call is tried at once, with the new key. Google's key lets
     Screening run, so the postings waiting for it are looked for at once. Raises
@@ -213,9 +235,29 @@ async def _seed_recommended(
             )
 
 
+async def save_paid_tier(
+    session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider, paid_tier: bool
+) -> None:
+    """Say whether the owner's Google key is on Google's paid tier, committed; the next attempt
+    of a run goes by it. It is no save of the key, which is neither checked nor made newer, so
+    no failed run is due again. Raises `NoTiers` for another Provider, and `NoSuchKey`."""
+    if provider != TIERED_PROVIDER:
+        raise NoTiers(f"{PROVIDER_NAMES[provider]}'s key has no tier to set: only Google's has")
+    # The tier alone, in one statement, so that a key replaced meanwhile stays as replaced
+    saved = await session.scalar(
+        update(ProviderKey)
+        .where(ProviderKey.owner_id == owner_id, ProviderKey.provider == provider)
+        .values(paid_tier=paid_tier)
+        .returning(ProviderKey.id)
+    )
+    if saved is None:
+        raise NoSuchKey
+    await session.commit()
+
+
 async def remove_key(session: AsyncSession, *, owner_id: uuid.UUID, provider: Provider) -> None:
-    """Delete the owner's key for the Provider, and its cached listing, committed. Raises
-    `NoSuchKey`."""
+    """Delete the owner's key for the Provider, its tier with it, and its cached listing,
+    committed. Raises `NoSuchKey`."""
     key = (await keys(session, owner_id=owner_id)).get(provider)
     if key is None:
         raise NoSuchKey

@@ -9,6 +9,7 @@ import {
   removeSearchProviderKeyMutation,
   saveProviderKeyMutation,
   saveProviderMonthlyCapMutation,
+  saveProviderPaidTierMutation,
   saveSearchProviderKeyMutation,
   saveSearchProviderMonthlyCapMutation,
 } from '../api/@tanstack/react-query.gen'
@@ -28,7 +29,7 @@ import { KeyForm } from './KeyForm'
 import { DollarLimitForm } from './limits'
 import { Help, Meter } from './pieces'
 import { type Problem, ProblemNotice } from './problems'
-import { useDiscoverySaved, useKeyChanged } from './saved'
+import { useDiscoverySaved, useKeyChanged, usePaidTierSaved } from './saved'
 
 /** What each company is for. */
 const USES: Record<Provider | SearchProvider, string> = {
@@ -151,7 +152,14 @@ function ProviderItem({ provider, problems }: { provider: ProviderRead; problems
       removing="If it is your only Provider, the app returns to the setup screen."
       cap={<ProviderCapForm provider={provider} />}
       problems={problems}
-      note={provider.provider === 'google' && <GoogleScreeningNote />}
+      note={
+        provider.provider === 'google' && (
+          <>
+            {provider.paid_tier !== null && <PaidTier saved={provider.paid_tier} />}
+            <GoogleScreeningNote />
+          </>
+        )
+      }
     />
   )
 }
@@ -262,6 +270,41 @@ function AccountItem({
         </div>
       )}
     </li>
+  )
+}
+
+/** Whether the Google key is on Google's paid tier, `saved` as it is ticked. */
+function PaidTier({ saved }: { saved: boolean }) {
+  const { onSuccess, onSettled } = usePaidTierSaved()
+  const save = useMutation({ ...saveProviderPaidTierMutation(), onSuccess, onSettled })
+  return (
+    <div role="group" aria-label="Google's paid tier">
+      <label className="check">
+        <input
+          type="checkbox"
+          aria-describedby="paid-tier-help"
+          // While it is being saved, as it was ticked; if that fails, as it is saved
+          checked={save.isPending ? save.variables.body.paid_tier : saved}
+          disabled={save.isPending}
+          onChange={(event) =>
+            save.mutate({
+              path: { provider: 'google' },
+              body: { paid_tier: event.target.checked },
+            })
+          }
+        />
+        This key is on Google's paid tier
+      </label>
+      <p className="hint" id="paid-tier-help">
+        Ticked, Screening and Discovery's board checks run faster, and their cost counts at the
+        model's price. Unticked, they keep to the free tier's limits and count as $0. This does not
+        change your plan with Google: ticked on a free key, Google refuses calls over its limits
+        and work is delayed.
+      </p>
+      {save.isError && (
+        <p role="alert">{refusal(save.error) ?? 'Could not save the tier. Try again.'}</p>
+      )}
+    </div>
   )
 }
 

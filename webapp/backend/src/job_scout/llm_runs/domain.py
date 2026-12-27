@@ -46,15 +46,16 @@ the result. This module owns the rest:
 - refusals: the task may refuse a run before the call (an input is missing) or after it
   (its target no longer takes the result), failing it without a retry;
 - the Provider: every attempt calls the run's model choice with the run owner's key for
-  its Provider, read afresh, so a replaced key takes effect on the next attempt; a run
-  whose owner has no key is failed without a retry;
+  its Provider, and that key's tier, read afresh, so a replaced key or a changed tier takes
+  effect on the next attempt; a run whose owner has no key is failed without a retry;
 - what follows: once a run ends, done or failed, or is held or put off, the looks its task
   names for the work that follows it are queued at once, rather than at their next minute;
 - usage: every call a Provider answered is recorded with the tokens it used and their cost at
-  the model's price when it was sent, unknown without one (see `llm_usage`), whatever
-  became of it: retried, refused, malformed, or answered after its run stopped being under
-  way; an attempt that makes several calls, such as Screening's two Decisions requests,
-  records each before it makes the next, which may not be made if its limit is reached;
+  the model's price when it was sent, unknown without one, or nothing on Google's free tier (see
+  `llm_usage`), whatever became of it: retried, refused, malformed, or answered after its run
+  stopped being under way; an attempt that makes several calls, such as Screening's two
+  Decisions requests, records each before it makes the next, which may not be made if its limit
+  is reached;
 - one policy for runs under way: a feature never starts a second run of the same thing
   while one is under way, unless that one is an automatic run still waiting, in the queue or
   held by a wait, which the user's replaces, or is stuck: its worker died, say. A run
@@ -101,6 +102,7 @@ from job_scout.model_prices import domain as model_prices
 from job_scout.model_prices.domain import Prices
 from job_scout.settings import caps
 from job_scout.settings import domain as provider_settings
+from job_scout.settings.models import ProviderKey
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
 
@@ -492,6 +494,7 @@ class _Attempt[I]:
     inputs: I
     choice: ModelChoice
     api_key: str
+    paid_tier: bool
     call: CallContext
     # The wait it is the call tried for, if it is
     tried_for: int | None
@@ -580,12 +583,12 @@ async def _start_within_limits[R: LlmRun, I, T](
             return None
         # From here on a try counts as made: with no key, no other run could make it either
         run.status = "running"
-        api_key = await _api_key(session, run.owner_id, choice.provider)
-        if isinstance(api_key, Refusal):
-            _refuse(run, api_key)
+        key = await _key(session, run.owner_id, choice.provider)
+        if isinstance(key, Refusal):
+            _refuse(run, key)
             return None
         call = call_context(task.step, run, posting)
-        return _Attempt(gathered, choice, api_key, call, tried_for=run.wait_id)
+        return _Attempt(gathered, choice, key.api_key, key.paid_tier, call, tried_for=run.wait_id)
 
 
 def call_context(step: CallStep, run: LlmRun, posting: JobPosting | None) -> CallContext:
@@ -706,7 +709,7 @@ async def _finish[R: LlmRun, I, T](
     `LlmCallFailed` for a failure to retry. A refusal because of the account places the
     wait on the Provider, which holds the run if it is automatic; a call that went through
     lifts it."""
-    llm = connect(attempt.choice, attempt.api_key, attempt.call.owner_id)
+    llm = connect(attempt.choice, attempt.api_key, attempt.call.owner_id, attempt.paid_tier)
     called_at = _now()
     outcome = await task.call(llm, attempt.inputs)
     # Before anything else, in a transaction of its own, so that nothing undoes it
@@ -841,17 +844,20 @@ async def record_call(
             called_at=outcome.called_at or called_at,
             outcome=result.kind if isinstance(result, Failure) else "ok",
             usage=outcome.usage,
+            free_tier=outcome.free_tier,
         )
 
 
-async def _api_key(session: AsyncSession, owner_id: uuid.UUID, provider: Provider) -> str | Refusal:
-    """The owner's key for the Provider, read afresh for each attempt; or a refusal
-    pointing to Settings when they have none."""
-    api_key = await provider_settings.api_key(session, owner_id=owner_id, provider=provider)
-    if api_key is None:
+async def _key(
+    session: AsyncSession, owner_id: uuid.UUID, provider: Provider
+) -> ProviderKey | Refusal:
+    """The owner's key for the Provider, with its tier, read afresh for each attempt; or a
+    refusal pointing to Settings when they have none."""
+    key = await provider_settings.key(session, owner_id=owner_id, provider=provider)
+    if key is None:
         name = provider_settings.PROVIDER_NAMES[provider]
         return Refusal("missing_input", f"There is no API key for {name}: add one in Settings")
-    return api_key
+    return key
 
 
 async def _locked_if_under_way[R: LlmRun](

@@ -2219,7 +2219,7 @@
     "/api/settings/providers": {
       "get": {
         "summary": "List Providers",
-        "description": "Every Provider, whether it can be set up yet, the owner's key for it, masked, its Monthly\nCap in dollars (25 unless the owner set another or turned it off), and what this month's\ncalls that count toward it cost: all but a First Run's.",
+        "description": "Every Provider, whether it can be set up yet, the owner's key for it, masked, its Monthly\nCap in dollars (25 unless the owner set another or turned it off), and what this month's\ncalls that count toward it cost: all but a First Run's; and, for a Google key, whether it is on\nGoogle's paid tier.",
         "operationId": "list_providers",
         "responses": {
           "200": {
@@ -2316,6 +2316,61 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/providers/{provider}/paid-tier": {
+      "put": {
+        "summary": "Save Provider Paid Tier",
+        "description": "Say whether the Google key is on Google's paid tier; a new key is on the free one. From the\nnext call, the worker keeps Decisions calls, Screening's and the board checks', to that tier's\nlimits, and counts their cost at the model's price on the paid tier and as $0 on the free one;\ncosts saved before stay as they are. The key is not checked again, and keeps when it was\nsaved. Refused without a Google key, and for any other Provider.",
+        "operationId": "save_provider_paid_tier",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "google"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaidTierSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -9130,6 +9185,19 @@
         "title": "PagesSave",
         "description": "The most pages of results a run reads: 10 results a page on Serper, 20 on Brave."
       },
+      "PaidTierSave": {
+        "properties": {
+          "paid_tier": {
+            "type": "boolean",
+            "title": "Paid Tier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paid_tier"
+        ],
+        "title": "PaidTierSave"
+      },
       "PostingCopyRead": {
         "properties": {
           "title": {
@@ -9562,6 +9630,17 @@
               }
             ]
           },
+          "paid_tier": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Tier"
+          },
           "monthly_cap": {
             "anyOf": [
               {
@@ -9595,6 +9674,7 @@
           "name",
           "available",
           "key",
+          "paid_tier",
           "monthly_cap",
           "toward_cap",
           "cap_resumes_on"
@@ -10051,6 +10131,10 @@
             "type": "boolean",
             "title": "Has Google Key"
           },
+          "google_paid_tier": {
+            "type": "boolean",
+            "title": "Google Paid Tier"
+          },
           "has_rules": {
             "type": "boolean",
             "title": "Has Rules"
@@ -10071,6 +10155,7 @@
           "discovery_thresholds",
           "models",
           "has_google_key",
+          "google_paid_tier",
           "has_rules",
           "waiting",
           "unscreened"
@@ -11232,6 +11317,10 @@
             "type": "integer",
             "title": "To Screen"
           },
+          "google_paid_tier": {
+            "type": "boolean",
+            "title": "Google Paid Tier"
+          },
           "focus_checks_cost": {
             "anyOf": [
               {
@@ -11254,6 +11343,7 @@
           "focus_checks_waiting",
           "need_description",
           "to_screen",
+          "google_paid_tier",
           "focus_checks_cost"
         ],
         "title": "ThresholdsPreviewRead",

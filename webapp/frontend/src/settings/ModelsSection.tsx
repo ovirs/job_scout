@@ -34,6 +34,7 @@ import { Loading } from '../Waiting'
 import { Help } from './pieces'
 import { type Problem, ProblemNotice } from './problems'
 import { useModelsChanged } from './saved'
+import { sectionHref } from './sections'
 
 /** Which models the pickers offer, what each charges and which steps run on it, in one table. */
 export function ModelsSection({ problems }: { problems: Problem[] }) {
@@ -433,7 +434,10 @@ function AboutPrices({ prices }: { prices: ModelPricesRead }) {
             </a>
           </span>
         ))}
-        . If you pay another rate, or nothing on a free tier, set your own.
+        . If you pay another rate, or nothing on a free tier, set your own. The Decisions models
+        need none for Google's free tier: their calls count as $0 until{' '}
+        <a href={sectionHref('accounts')}>Accounts</a> says that your Google key is on the paid
+        one.
       </p>
       <Help label="Which models are listed, and what a price changes">
         <p>
@@ -443,10 +447,11 @@ function AboutPrices({ prices }: { prices: ModelPricesRead }) {
           a key cannot be chosen, but its price can be set.
         </p>
         <p>
-          Every call is saved with its cost at its model's price when it was made; changing a price
-          later leaves saved costs as they are. A model with no price has calls of unknown cost:
-          you can still run it yourself, but automatic work on it waits until you add its price,
-          which also works out what its calls cost so far.
+          Every call is saved with its cost at its model's price when it was made, or $0 for a
+          Decisions call on Google's free tier; changing a price later leaves saved costs as they
+          are. A model with no price has calls of unknown cost: you can still run it yourself, but
+          automatic work on it waits until you add its price, which also works out what its calls
+          cost so far.
         </p>
       </Help>
     </>

@@ -20,7 +20,7 @@ from job_scout.llm.decisions import (
     NoulQuestion,
 )
 from job_scout.llm.gemini_adapter import GeminiLlm
-from job_scout.llm.gemini_decisions import BACK_OFF_SECONDS, Pacer
+from job_scout.llm.gemini_decisions import BACK_OFF_SECONDS, FREE_TIER, PAID_TIER, Limits, Pacer
 from job_scout.llm.interface import Failure, ModelChoice, Usage
 
 CHOICE = ModelChoice(provider="google", model="gemini-decision-2", effort=None)
@@ -93,21 +93,26 @@ def a_pacer(clock: Clock | None = None) -> Pacer:
     return Pacer(clock=clock or Clock())
 
 
-def connect(google: Any, pacer: Pacer | None = None) -> GeminiLlm:
-    """One attempt's connection to Google."""
+def connect(google: Any, pacer: Pacer | None = None, paid_tier: bool = False) -> GeminiLlm:
+    """One attempt's connection to Google, with a key on the free tier unless told otherwise."""
     return GeminiLlm(
         CHOICE,
         "a-key",
         uuid.uuid4(),
+        paid_tier,
         http=httpx2.AsyncClient(transport=httpx2.MockTransport(google)),
         pacer=pacer or a_pacer(),
     )
 
 
 async def decide(
-    google: Any, pacer: Pacer | None = None, request: DecisionRequest = REQUEST
+    google: Any,
+    pacer: Pacer | None = None,
+    request: DecisionRequest = REQUEST,
+    *,
+    paid_tier: bool = False,
 ) -> Any:
-    return await connect(google, pacer).decide(request)
+    return await connect(google, pacer, paid_tier).decide(request)
 
 
 async def test_the_questions_go_to_the_v1beta_decisions_endpoint_with_the_model() -> None:
@@ -293,7 +298,7 @@ def counted(tokens: int) -> dict[str, Any]:
 async def test_calls_go_at_once_until_the_minute_has_no_room_left_for_another_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_decisions, "REQUESTS_PER_MINUTE", 2)
+    monkeypatch.setattr(gemini_decisions, "FREE_TIER", Limits(requests=2, tokens=45_000))
     clock = Clock()
     pacer = a_pacer(clock)
     google = Google((200, counted(10)))
@@ -315,7 +320,7 @@ async def test_calls_go_at_once_until_the_minute_has_no_room_left_for_another_re
 async def test_the_tokens_google_counted_are_kept_within_the_tokens_a_minute(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_decisions, "TOKENS_PER_MINUTE", 1000)
+    monkeypatch.setattr(gemini_decisions, "FREE_TIER", Limits(requests=180, tokens=1000))
     clock = Clock()
     pacer = a_pacer(clock)
     google = Google((200, counted(600)))
@@ -331,13 +336,95 @@ async def test_the_tokens_google_counted_are_kept_within_the_tokens_a_minute(
     assert len(google.requests) == 2
 
 
-async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waited_for() -> None:
+def test_each_tiers_limits_are_googles_with_a_margin_of_a_tenth() -> None:
+    assert FREE_TIER == Limits(requests=180, tokens=45_000)
+    assert PAID_TIER == Limits(requests=4_050, tokens=2_700_000)
+
+
+@pytest.mark.parametrize(("paid_tier", "limits"), [(False, FREE_TIER), (True, PAID_TIER)])
+async def test_a_minute_holds_as_many_requests_as_the_keys_tier_allows(
+    paid_tier: bool, limits: Limits
+) -> None:
+    pacer = a_pacer()
+    # Made straight on the pacer, but for the last two: thousands of HTTP calls prove no more
+    for _ in range(limits.requests - 1):
+        made = pacer.let_through(replace(REQUEST, input="", questions={}), None, limits)
+        assert not isinstance(made, float)
+    google = Google((200, counted(10)))
+
+    last = await decide(google, pacer, paid_tier=paid_tier)
+    put_off = await decide(google, pacer, paid_tier=paid_tier)
+
+    assert not isinstance(last.result, Failure)
+    assert put_off.result == Failure("rate_limited", PUT_OFF, put_off_for=60.0)
+
+
+@pytest.mark.parametrize(("paid_tier", "limits"), [(False, FREE_TIER), (True, PAID_TIER)])
+async def test_a_minute_holds_as_many_tokens_as_the_keys_tier_allows(
+    paid_tier: bool, limits: Limits
+) -> None:
+    pacer = a_pacer()
+    google = Google((200, counted(limits.tokens - 200)), (200, counted(200)))
+
+    await decide(google, pacer, paid_tier=paid_tier)
+    last = await decide(google, pacer, paid_tier=paid_tier)
+    put_off = await decide(google, pacer, paid_tier=paid_tier)
+
+    assert not isinstance(last.result, Failure)
+    assert put_off.result.put_off_for == 60.0
+
+
+async def test_moving_to_the_paid_tier_lets_the_next_call_through_and_counts_those_before() -> None:
+    clock = Clock()
+    pacer = a_pacer(clock)
+    google = Google(
+        (200, counted(45_000)), (200, counted(PAID_TIER.tokens - 45_000)), (200, counted(10))
+    )
+    await decide(google, pacer)
+    assert (await decide(google, pacer)).result.put_off_for == 60.0
+
+    clock.now += 10
+    assert not isinstance((await decide(google, pacer, paid_tier=True)).result, Failure)
+
+    # Full with the free tier's call among them, until that one leaves the minute
+    assert (await decide(google, pacer, paid_tier=True)).result.put_off_for == 50.0
+    clock.now += 50
+    assert not isinstance((await decide(google, pacer, paid_tier=True)).result, Failure)
+
+
+async def test_moving_to_the_free_tier_counts_the_paid_tiers_calls_for_their_minute() -> None:
+    clock = Clock()
+    pacer = a_pacer(clock)
+    google = Google((200, counted(100_000)), (200, counted(40_000)), (200, counted(10)))
+    await decide(google, pacer, paid_tier=True)
+    clock.now += 20
+    await decide(google, pacer, paid_tier=True)
+
+    # 140,000 tokens in the minute: room on the free tier once the first 100,000 leave it
+    assert (await decide(google, pacer)).result.put_off_for == 40.0
+    clock.now += 40
+    assert not isinstance((await decide(google, pacer)).result, Failure)
+
+
+async def test_a_call_says_whether_it_was_made_on_the_free_tier() -> None:
+    malformed = answer({})
+
+    assert (await decide(Google((200, answer())))).free_tier is True
+    assert (await decide(Google((200, malformed)))).free_tier is True
+    assert (await decide(Google((200, answer())), paid_tier=True)).free_tier is False
+
+
+@pytest.mark.parametrize("then_paid", [False, True])
+@pytest.mark.parametrize("paid_tier", [False, True])
+async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waited_for(
+    paid_tier: bool, then_paid: bool
+) -> None:
     clock = Clock()
     pacer = a_pacer(clock)
     google = Google((429, error(429, "RESOURCE_EXHAUSTED", "Quota exceeded.")), (200, answer()))
 
-    first = await decide(google, pacer)
-    held_back = await decide(google, pacer)
+    first = await decide(google, pacer, paid_tier=paid_tier)
+    held_back = await decide(google, pacer, paid_tier=then_paid)  # whatever the tier then
 
     # Google's own putting off is a failure for the queue to retry
     assert (first.result.kind, first.result.put_off_for) == ("rate_limited", None)
@@ -345,13 +432,15 @@ async def test_after_google_puts_a_call_off_none_is_made_for_a_minute_nor_waited
     assert len(google.requests) == 1
 
     clock.now += BACK_OFF_SECONDS
-    assert (await decide(google, pacer)).result["title"] == NoulAnswer(noul=0.93)
+    assert (await decide(google, pacer, paid_tier=then_paid)).result["title"] == NoulAnswer(
+        noul=0.93
+    )
 
 
 async def test_a_follow_up_goes_in_the_room_kept_for_it_when_the_call_before_went(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_decisions, "REQUESTS_PER_MINUTE", 3)
+    monkeypatch.setattr(gemini_decisions, "FREE_TIER", Limits(requests=3, tokens=45_000))
     pacer = a_pacer()
     google = Google((200, counted(10)))
     may_follow = replace(REQUEST, follow_up_size=2_000)
@@ -370,7 +459,7 @@ async def test_a_follow_up_goes_in_the_room_kept_for_it_when_the_call_before_wen
 async def test_a_call_that_may_be_followed_up_waits_for_room_for_both(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(gemini_decisions, "TOKENS_PER_MINUTE", 1000)
+    monkeypatch.setattr(gemini_decisions, "FREE_TIER", Limits(requests=180, tokens=1000))
     pacer = a_pacer()
     google = Google((200, counted(500)))
     await decide(google, pacer)

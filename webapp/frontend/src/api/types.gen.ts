@@ -2217,6 +2217,16 @@ export type PagesSave = {
 };
 
 /**
+ * PaidTierSave
+ */
+export type PaidTierSave = {
+    /**
+     * Paid Tier
+     */
+    paid_tier: boolean;
+};
+
+/**
  * PostingCopyRead
  *
  * The posting as it was when the Application first moved to Applied.
@@ -2484,6 +2494,10 @@ export type ProviderRead = {
     available: boolean;
     key: ProviderKeyRead | null;
     /**
+     * Paid Tier
+     */
+    paid_tier: boolean | null;
+    /**
      * Monthly Cap
      */
     monthly_cap: number | null;
@@ -2711,6 +2725,10 @@ export type ScreeningRead = {
      * Has Google Key
      */
     has_google_key: boolean;
+    /**
+     * Google Paid Tier
+     */
+    google_paid_tier: boolean;
     /**
      * Has Rules
      */
@@ -3430,6 +3448,10 @@ export type ThresholdsPreviewRead = {
      * To Screen
      */
     to_screen: number;
+    /**
+     * Google Paid Tier
+     */
+    google_paid_tier: boolean;
     /**
      * Focus Checks Cost
      */
@@ -5377,6 +5399,36 @@ export type SaveProviderKeyResponses = {
 };
 
 export type SaveProviderKeyResponse = SaveProviderKeyResponses[keyof SaveProviderKeyResponses];
+
+export type SaveProviderPaidTierData = {
+    body: PaidTierSave;
+    path: {
+        /**
+         * Provider
+         */
+        provider: 'anthropic' | 'openai' | 'google';
+    };
+    query?: never;
+    url: '/api/settings/providers/{provider}/paid-tier';
+};
+
+export type SaveProviderPaidTierErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveProviderPaidTierError = SaveProviderPaidTierErrors[keyof SaveProviderPaidTierErrors];
+
+export type SaveProviderPaidTierResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProviderRead;
+};
+
+export type SaveProviderPaidTierResponse = SaveProviderPaidTierResponses[keyof SaveProviderPaidTierResponses];
 
 export type SaveProviderMonthlyCapData = {
     body: ProviderCapSave;

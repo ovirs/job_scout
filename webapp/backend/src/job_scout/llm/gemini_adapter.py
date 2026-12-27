@@ -65,14 +65,17 @@ class GeminiLlm:
         choice: ModelChoice,
         api_key: str,
         owner_id: uuid.UUID,
+        paid_tier: bool = False,
         *,
         http: httpx2.AsyncClient | None = None,
         pacer: gemini_decisions.Pacer = gemini_decisions.PACER,
     ) -> None:
-        """`owner_id` is unused: Gemini's caching is implicit. `http` replaces the SDK's own
-        HTTP client, as in tests, and `pacer` the worker's pacing of Decisions calls."""
+        """`owner_id` is unused: Gemini's caching is implicit. `paid_tier` is the key's tier, which
+        only Decisions calls go by. `http` replaces the SDK's own HTTP client, as in tests, and
+        `pacer` the worker's pacing of Decisions calls."""
         self._choice = choice
         self._api_key = api_key
+        self._paid_tier = paid_tier
         self._http = http
         self._pacer = pacer
         self._last_decision: gemini_decisions.Made | None = None
@@ -112,6 +115,7 @@ class GeminiLlm:
             self._choice,
             self._api_key,
             request,
+            paid_tier=self._paid_tier,
             http=self._http,
             pacer=self._pacer,
             following=self._last_decision,

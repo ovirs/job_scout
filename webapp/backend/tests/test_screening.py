@@ -53,6 +53,14 @@ async def add_google_key(client: httpx.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
+async def set_paid_tier(client: httpx.AsyncClient, paid_tier: bool = True) -> None:
+    """Say whether the Google key is on Google's paid tier, on which Decisions calls cost."""
+    response = await client.put(
+        "/api/settings/providers/google/paid-tier", json={"paid_tier": paid_tier}
+    )
+    assert response.status_code == 200, response.text
+
+
 async def rules(
     client: httpx.AsyncClient,
     titles: list[dict[str, Any]] | None = None,
@@ -501,6 +509,7 @@ async def test_each_decisions_request_is_recorded_with_its_tokens_as_automatic_w
     fake_decisions: FakeDecisions,
     settings: Settings,
 ) -> None:
+    await set_paid_tier(api)
     await rules(api, [title(STAFF, focuses=[BACKEND])])
 
     await ingested(api, pulled("p1", title=STAFF))
@@ -551,6 +560,7 @@ async def test_each_of_the_two_requests_costs_its_models_price_when_it_was_sent(
             assert saved.status_code == 204
 
     fake_decisions.while_answering(the_price_changes)
+    await set_paid_tier(api)
     await rules(api, [title(STAFF, focuses=[BACKEND])])
     await ingested(api, pulled("p1", title=STAFF))
     await run_queued_tasks()

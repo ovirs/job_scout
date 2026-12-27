@@ -3,19 +3,20 @@ through the `google-genai` SDK's `client.aio.decisions.create`, with a run's mod
 owner's key.
 
 The worker paces its calls itself (see `Pacer`), so that a first run of tens of thousands
-of postings stays within the free tier's limits a minute, and makes none for a while once
-Google puts one off for its rate limit. A call the pacing holds back is never made, nor
-waited for: it is put off (see `Failure.put_off_for`), and its run queued again for later.
-One Google puts off is reported as `rate_limited`, which the run's queue retries. Whatever
-Google answers is read without raising, so that the tokens of every call it answered are
-reported. Tested against canned HTTP answers.
+of postings stays within the limits a minute of the key's tier, as its owner set it (see
+`FREE_TIER` and `PAID_TIER`), and makes none for a while once Google puts one off for its rate
+limit. A call the pacing holds back is never made, nor waited for: it is put off (see
+`Failure.put_off_for`), and its run queued again for later. One Google puts off is reported as
+`rate_limited`, which the run's queue retries. A call on the free tier costs nothing, which its
+outcome says (see `Outcome.free_tier`). Whatever Google answers is read without raising, so that
+the tokens of every call it answered are reported. Tested against canned HTTP answers.
 """
 
 import math
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
@@ -38,11 +39,20 @@ from job_scout.llm.interface import Failure, ModelChoice, Outcome, Usage
 
 API_VERSION = "v1beta"
 
-# The free tier's limits for the Decisions models, with a margin: 200 requests and 50,000
-# tokens a minute. The paid tiers allow far more, but the app has no tier Setting, so it
-# keeps to the free one's.
-REQUESTS_PER_MINUTE = 180
-TOKENS_PER_MINUTE = 45_000
+
+@dataclass(frozen=True)
+class Limits:
+    """The most Decisions calls let through in a minute: their requests, and their tokens."""
+
+    requests: int
+    tokens: int
+
+
+# Google's limits a minute for the Decisions models, with a margin of 10%: 200 requests and 50,000
+# tokens on the free tier, 4,500 requests and 3 million tokens on Tier 1. The higher paid tiers
+# allow more, but keep to Tier 1's
+FREE_TIER = Limits(requests=180, tokens=45_000)
+PAID_TIER = Limits(requests=4_050, tokens=2_700_000)
 
 # How long no call is let through once Google put one off for its rate limit: its limits
 # count by the minute
@@ -80,8 +90,9 @@ class Made:
 
 
 class Pacer:
-    """Keeps one worker's Decisions calls within the free tier's limits, counting the
-    requests and tokens of the calls let through in the last minute. A call is let through
+    """Keeps one worker's Decisions calls within the limits given with each, its tier's,
+    counting the requests and tokens of the calls let through in the last minute, whatever the
+    tier they were made on: so a tier changed applies from the next call. A call is let through
     at once if the minute has room for it, and for its follow-up if it may have one;
     otherwise it is put off, unmade, for when the minute will have room (see
     `Failure.put_off_for`). None is let through for `BACK_OFF_SECONDS` after Google puts one
@@ -97,9 +108,11 @@ class Pacer:
         self._made: deque[Made] = deque()
         self._backing_off_until = -math.inf
 
-    def let_through(self, request: DecisionRequest, following: Made | None) -> Made | float:
-        """The call, let through and counted; or how many seconds it is put off for.
-        `following` is the call the request follows up, if it was let through."""
+    def let_through(
+        self, request: DecisionRequest, following: Made | None, limits: Limits
+    ) -> Made | float:
+        """The call, let through within the limits and counted; or how many seconds it is put
+        off for. `following` is the call the request follows up, if it was let through."""
         now = self._clock()
         while self._made and self._made[0].at <= now - WINDOW_SECONDS:
             self._made.popleft()
@@ -112,7 +125,7 @@ class Pacer:
             return self._count(Made(now, tokens))
         kept = 0 if request.follow_up else about_tokens(request.follow_up_size)
         made = Made(now, tokens, kept_tokens=kept, kept_requests=1 if kept else 0)
-        wait = self._until_room_for(now, made)
+        wait = self._until_room_for(now, made, limits)
         if wait > 0:
             return max(wait, SHORTEST_PUT_OFF_SECONDS)
         return self._count(made)
@@ -129,14 +142,14 @@ class Pacer:
         self._made.append(made)
         return made
 
-    def _until_room_for(self, now: float, made: Made) -> float:
+    def _until_room_for(self, now: float, made: Made, limits: Limits) -> float:
         """How long until the calls of the last minute leave room for this one; none, if
         they do now. One too big for any minute is let through once the minute is empty."""
         requests = sum(each.requests for each in self._made) + made.requests
         tokens = sum(each.all_tokens for each in self._made) + made.all_tokens
         room_at = now
         for each in self._made:
-            if requests <= REQUESTS_PER_MINUTE and tokens <= TOKENS_PER_MINUTE:
+            if requests <= limits.requests and tokens <= limits.tokens:
                 break
             requests -= each.requests
             tokens -= each.all_tokens
@@ -153,15 +166,17 @@ async def decide(
     api_key: str,
     request: DecisionRequest,
     *,
+    paid_tier: bool,
     http: httpx2.AsyncClient | None = None,
     pacer: Pacer = PACER,
     following: Made | None = None,
 ) -> tuple[Outcome[Answers], Made | None]:
     """Ask the request's questions with the choice's model, if the pacer lets the call
-    through: the outcome, and the call as the pacer counted it. `following` is the call the
-    request follows up; `http` replaces the SDK's own HTTP client, as in tests. The SDK
-    never retries: the run's queue does."""
-    made = pacer.let_through(request, following)
+    through: the outcome, and the call as the pacer counted it. `paid_tier` says whether the key
+    is on Google's paid tier, by which the call is paced, and costs its model's price or
+    nothing. `following` is the call the request follows up; `http` replaces the SDK's own HTTP
+    client, as in tests. The SDK never retries: the run's queue does."""
+    made = pacer.let_through(request, following, PAID_TIER if paid_tier else FREE_TIER)
     if not isinstance(made, Made):
         reason = "The worker put the call off to keep within Google's rate limit"
         return _outcome(choice, Failure("rate_limited", reason, put_off_for=made)), None
@@ -191,7 +206,8 @@ async def decide(
         return _outcome(choice, failure), made
     usage = _usage(getattr(response, "usage", None))
     pacer.counted(made, usage.input_tokens + usage.cache_read_tokens)
-    return _outcome(choice, _answers(response, request), usage), made
+    outcome = _outcome(choice, _answers(response, request), usage)
+    return replace(outcome, free_tier=not paid_tier), made
 
 
 def _questions(questions: Mapping[str, Question]) -> dict[str, Any]:

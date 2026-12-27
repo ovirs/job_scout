@@ -57,11 +57,12 @@ class OpenAiLlm:
         choice: ModelChoice,
         api_key: str,
         owner_id: uuid.UUID,
+        paid_tier: bool = False,
         *,
         http: httpx2.AsyncClient | None = None,
     ) -> None:
-        """`owner_id` names the cache the calls share; `http` replaces the SDK's own HTTP
-        client, as in tests."""
+        """`owner_id` names the cache the calls share; `paid_tier` is unused, being Google's;
+        `http` replaces the SDK's own HTTP client, as in tests."""
         self._choice = choice
         self._api_key = api_key
         self._owner_id = owner_id

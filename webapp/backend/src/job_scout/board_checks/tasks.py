@@ -39,6 +39,7 @@ class BoardCheckTask:
             model=outcome.model,
             prompt_version=questions.WORDING_VERSION,
             usage=outcome.usage,
+            free_tier=outcome.free_tier,
         )
 
     async def record(

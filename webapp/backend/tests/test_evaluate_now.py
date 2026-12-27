@@ -24,7 +24,7 @@ from test_pipeline_extraction import (
 )
 from test_provider_caps import capped, set_cap, spend
 from test_run_choices import SONNET_HIGH
-from test_screening import BACKEND, DATA, STAFF, noul, rules, screen_now
+from test_screening import BACKEND, DATA, STAFF, noul, rules, screen_now, set_paid_tier
 from test_screening_rules import title
 
 from job_scout.config import Settings
@@ -283,6 +283,7 @@ async def test_the_first_request_that_reaches_the_cap_leaves_the_focus_check_to_
     fake_llm: FakeLlm,
     run_queued_tasks: RunTasks,
 ) -> None:
+    await set_paid_tier(api)
     await rules(api, [title(STAFF, focuses=[BACKEND])])
     fake_llm.decisions.respond_with({}, {"focus_1": noul(0.9)})
     spend(settings, 24.99996, provider="google")  # the first request costs $0.00004
@@ -308,6 +309,7 @@ async def test_a_first_request_counts_for_other_screenings_while_its_focus_check
     fake_llm: FakeLlm,
     run_queued_tasks: RunTasks,
 ) -> None:
+    await set_paid_tier(api)
     await rules(api, [title(STAFF, focuses=[BACKEND])])
     fake_llm.decisions.decide_with(lambda _: {})
     spend(settings, 24.99992, provider="google")  # each first request costs $0.00004

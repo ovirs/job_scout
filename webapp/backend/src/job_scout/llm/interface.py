@@ -91,6 +91,9 @@ class Outcome[T]:
     Provider answered: a refused or malformed answer has some; a call that failed before any
     answer, or was never sent, has none.
 
+    `free_tier` says that the call was made on its Provider's free tier, so that it cost nothing,
+    whatever its model's price: only a Decisions call, by the tier its owner set.
+
     `earlier_answered` says that the Provider answered a call made before this one for the same
     result, recorded already as a call of its own: a Screening's first Decisions request, when
     a second may follow. `called_at` is then when this one was sent, None for a call sent as
@@ -101,6 +104,7 @@ class Outcome[T]:
     model: str
     prompt_version: str
     usage: Usage | None = None
+    free_tier: bool = False
     earlier_answered: bool = False
     called_at: datetime | None = None
 
@@ -112,6 +116,7 @@ class Outcome[T]:
             model=self.model,
             prompt_version=self.prompt_version,
             usage=self.usage,
+            free_tier=self.free_tier,
             earlier_answered=self.earlier_answered,
             called_at=self.called_at,
         )
@@ -139,8 +144,9 @@ class Llm(Decisions, Protocol):
         ...
 
 
-# An `Llm` calling the model choice with the given API key, for the run's owner
-type Connect = Callable[[ModelChoice, str, uuid.UUID], Llm]
+# An `Llm` calling the model choice with the given API key, for the run's owner; last, whether the
+# key is on Google's paid tier, which means nothing for another Provider's
+type Connect = Callable[[ModelChoice, str, uuid.UUID, bool], Llm]
 
 
 @dataclass(frozen=True)

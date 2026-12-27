@@ -36,10 +36,10 @@ ADAPTERS: dict[Provider, Adapter] = {
 }
 
 
-def connect(choice: ModelChoice, api_key: str, owner_id: uuid.UUID) -> Llm:
-    """Connects to the adapter of the choice's Provider with a key, for one attempt of a
-    run of the owner's."""
-    return ADAPTERS[choice.provider].llm(choice, api_key, owner_id)
+def connect(choice: ModelChoice, api_key: str, owner_id: uuid.UUID, paid_tier: bool) -> Llm:
+    """Connects to the adapter of the choice's Provider with a key, and its tier, for one
+    attempt of a run of the owner's."""
+    return ADAPTERS[choice.provider].llm(choice, api_key, owner_id, paid_tier)
 
 
 class ProviderModelLister:
