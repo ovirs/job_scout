@@ -631,6 +631,43 @@ async def test_the_companies_take_as_many_queries_however_many_there_are(
         event.remove(engine, "before_cursor_execute", count)
 
 
+def scans_of(table: str, plan: dict[str, Any]) -> int:
+    """How many steps of the query plan read the table."""
+    return (plan.get("Relation Name") == table) + sum(
+        scans_of(table, step) for step in plan.get("Plans", [])
+    )
+
+
+async def test_where_a_posting_stands_is_worked_out_once_and_not_for_every_stat(
+    api: httpx.AsyncClient, shared_runtime: Runtime
+) -> None:
+    await stored(api, CHEF)
+    entry_id = (await acme(api))["id"]
+    asked: list[tuple[str, Any]] = []
+    engine = shared_runtime.sessions.kw["bind"]
+
+    def note(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
+        if "FROM triages" in statement:
+            asked.append((statement, parameters))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", note)
+    try:
+        await companies(api)
+        await companies(api, q="acme", sort="name")
+        assert (await api.get(f"/api/watchlist/{entry_id}")).status_code == 200
+        response = await api.get(f"/api/watchlist/{entry_id}/job-postings")
+        assert response.status_code == 200
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", note)
+
+    assert len(asked) == 5  # the page, the search, the company, and its postings' two
+    async with engine.connect() as conn:
+        for statement, parameters in asked:
+            explained = await conn.exec_driver_sql(f"EXPLAIN (FORMAT JSON) {statement}", parameters)
+            [found] = explained.scalar_one()
+            assert scans_of("triages", found["Plan"]) == 1
+
+
 async def test_a_removed_company_is_gone_and_one_added_anyway_changes_filter(
     api: httpx.AsyncClient, settings: Settings
 ) -> None:

@@ -17,8 +17,14 @@ class Base(DeclarativeBase):
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
-    # A statement's error, which is logged, never quotes its parameters: one may be a key
-    return create_async_engine(settings.sqlalchemy_url, hide_parameters=True)
+    return create_async_engine(
+        settings.sqlalchemy_url,
+        # A statement's error, which is logged, never quotes its parameters: one may be a key
+        hide_parameters=True,
+        # Compiling a query takes Postgres far longer than running any of the app's does, and
+        # it compiles by its estimate of the cost, which can be wildly high (#257)
+        connect_args={"options": "-c jit=off"},
+    )
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
