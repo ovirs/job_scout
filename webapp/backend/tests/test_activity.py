@@ -609,6 +609,42 @@ async def test_postings_waiting_for_screening_switched_off_hold_every_later_stag
     assert (await stage(client, "screening"))[1]["due"] == 1
 
 
+async def test_what_the_user_asked_to_evaluate_anyway_is_held_by_screening_until_it_screens_in(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+) -> None:
+    ids = await board(api, asked=OLD, screened_in=OLD)
+    screened(settings, "screened_in")
+    screened(settings, "asked", passed=False)
+    sql(settings, "UPDATE job_postings SET evaluate_anyway = true WHERE id = %s", ids["asked"])
+    await switch_off(api, "screening")
+
+    # Both are due their extraction, and only the one that screened in goes on to it
+    assert (await stage(api, "extraction"))[1]["due"] == 2
+    assert (await shown(api))["switched_off"] == [{"stage": "screening", "postings": 1}]
+    held = await switched_off(api)
+    assert (held["extraction"], held["evaluation"]) == (([], ["screening"]),) * 2
+
+    sql(settings, "UPDATE job_postings SET screened_in = true")
+    assert (await shown(api))["switched_off"] == [{"stage": "screening", "postings": 0}]
+    assert (await switched_off(api))["extraction"] == ([], [])
+
+
+async def test_a_posting_held_at_two_stages_counts_once(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+) -> None:
+    ids = await board(api, edited=OLD)
+    await queue_automatic(runtime, ids["edited"])  # an Evaluation of its earlier text
+    screened(settings, "edited")  # and due the extraction of the one it has now
+    await switch_off(api, "extraction")
+
+    assert (await stage(api, "extraction"))[1]["due"] == 1
+    assert (await stage(api, "evaluation"))[1]["queued"] == 1
+    assert (await shown(api))["switched_off"] == [{"stage": "extraction", "postings": 1}]
+
+
 # What runs and what is next
 
 

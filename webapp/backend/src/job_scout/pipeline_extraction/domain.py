@@ -37,8 +37,8 @@ Manual Entry is read with.
 While the owner has a step switched off (see `settings.switches`), no look queues its runs, and
 an automatic one that has not started is skipped as its turn comes, so its postings stay due.
 Extraction off holds every automatic Evaluation too, of the texts already extracted as well (see
-`HELD_BY`). Screening off holds the automatic work of a text it has not screened, though the user
-asked to evaluate the posting anyway: they asked for the text it had then.
+`HELD_BY`). Screening off holds the automatic work of every text that has not screened in, though
+the user asked to evaluate the posting anyway: the text it had then is done as work they started.
 """
 
 import uuid
@@ -144,17 +144,31 @@ async def due(
     *,
     owner_id: uuid.UUID,
     run_type: type[PipelineExtraction] | type[Evaluation],
-) -> dict[bool, int]:
-    """How many of the owner's postings are due a run of the table, as the looks find them,
-    before they are queued, or while a step switched off holds them: by whether a First Run
-    brought them in."""
+) -> dict[bool, set[int]]:
+    """The owner's postings that are due a run of the table, as the looks find them, before they
+    are queued, or while a step switched off holds them: by whether a First Run brought them
+    in."""
     needs = _needs_extraction() if run_type is PipelineExtraction else _needs_evaluation()
     found = await session.execute(
-        select(JobPosting.in_first_run, func.count())
-        .where(_due_work(owner_id), needs)
-        .group_by(JobPosting.in_first_run)
+        select(JobPosting.in_first_run, JobPosting.id).where(_due_work(owner_id), needs)
     )
-    return {in_first_run: count for in_first_run, count in found}
+    postings: dict[bool, set[int]] = {True: set(), False: set()}
+    for in_first_run, posting_id in found:
+        postings[in_first_run].add(posting_id)
+    return postings
+
+
+async def not_screened_in(session: AsyncSession, *, owner_id: uuid.UUID) -> set[int]:
+    """The owner's postings cleared only since the user asked to evaluate them anyway: those
+    whose automatic work Screening holds while it is switched off."""
+    found = await session.scalars(
+        select(JobPosting.id).where(
+            JobPosting.owner_id == owner_id,
+            JobPosting.evaluate_anyway.is_(True),
+            ~job_postings.screened_in_on_its_text(),
+        )
+    )
+    return set(found)
 
 
 async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[PipelineExtraction]:
@@ -225,7 +239,7 @@ async def _due(
         return []
     wanted = and_(_due_work(owner_id), needs)
     if "screening" in off:
-        wanted = and_(wanted, JobPosting.screened_content_hash == JobPosting.content_hash)
+        wanted = and_(wanted, job_postings.screened_in_on_its_text())
     newest_first = (
         func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),
         JobPosting.id.desc(),
@@ -427,8 +441,9 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
         return True  # a Manual Entry's, which the user started
     if run.automatic:
         off = await switches.switched_off(session, owner_id=run.owner_id, lock=True)
-        screened = posting.screened_content_hash == posting.content_hash
-        if off & HELD_BY[type(run)] or ("screening" in off and not screened):
+        if off & HELD_BY[type(run)]:
+            return False
+        if "screening" in off and not job_postings.is_screened_in_on_its_text(posting):
             return False
     if await _superseded(session, run, posting):
         return False

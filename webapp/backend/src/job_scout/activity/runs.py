@@ -156,11 +156,9 @@ def _runs(owner_id: uuid.UUID) -> Subquery:
 
 @dataclass(frozen=True)
 class Counted:
-    """How many of a stage's runs, automatic or not and of First Runs or not, have a status, by
-    what they call."""
+    """How many of a stage's runs, of First Runs or not, have a status, by what they call."""
 
     step: StageStep
-    automatic: bool
     first_run: bool
     status: RunStatus
     provider: Provider | None
@@ -173,14 +171,7 @@ async def counted(
 ) -> list[Counted]:
     """The stages' runs under way now, and those that ended since then."""
     runs = _runs(owner_id)
-    by = (
-        runs.c.step,
-        runs.c.automatic,
-        runs.c.first_run,
-        runs.c.status,
-        runs.c.provider,
-        runs.c.model,
-    )
+    by = (runs.c.step, runs.c.first_run, runs.c.status, runs.c.provider, runs.c.model)
     found = await session.execute(
         select(*by, func.count())
         .where(
@@ -193,6 +184,26 @@ async def counted(
         .group_by(*by)
     )
     return [Counted(*row) for row in found]
+
+
+async def not_started(
+    session: AsyncSession, *, owner_id: uuid.UUID, step: StageStep
+) -> dict[bool, set[int]]:
+    """The postings with an automatic run of the stage that has not started, in the queue or held
+    by a wait: by whether the run is a First Run's."""
+    runs = _runs(owner_id)
+    found = await session.execute(
+        select(runs.c.first_run, runs.c.posting_id).where(
+            runs.c.step == step,
+            runs.c.automatic,
+            runs.c.status.in_(("queued", "waiting")),
+            runs.c.posting_id.is_not(None),
+        )
+    )
+    postings: dict[bool, set[int]] = {True: set(), False: set()}
+    for first_run, posting_id in found:
+        postings[first_run].add(posting_id)
+    return postings
 
 
 def _tasks(status: ColumnElement[Any]) -> CTE:

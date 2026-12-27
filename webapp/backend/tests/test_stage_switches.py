@@ -316,6 +316,53 @@ async def test_with_screening_off_a_later_text_of_a_posting_evaluated_anyway_wai
     assert called(fake_llm) == dict.fromkeys(STAGES, ["First", "Second"])
 
 
+@pytest.mark.parametrize("queued", [True, False])
+@pytest.mark.parametrize("focus_check_due", [True, False])
+async def test_with_screening_off_a_later_text_that_did_not_screen_in_waits_though_asked_anyway(
+    api: httpx.AsyncClient,  # noqa: F811
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    focus_check_due: bool,
+    queued: bool,
+) -> None:
+    """Screened, but out, or due a Focus check still."""
+    await ingested(api, pulled("p1", title="First"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    await api.post(f"/api/job-postings/{posting_id}/evaluate-anyway")
+    await run_queued_tasks()
+    await switch(api, False, "extraction")
+    await ingested(api, pulled("p1", title="Second"))
+    await run_queued_tasks()
+    sql(
+        settings,
+        "UPDATE job_postings SET screened_in = false, focus_check_due = %s",
+        focus_check_due,
+    )
+    if queued:  # its extraction is in line as Screening is switched off
+        sql(settings, "UPDATE stage_switches SET switched_on = true")
+        await pipeline_extraction.queue_work(
+            runtime.sessions,
+            runtime.task_queue,
+            FakeModelLister(),
+            PIPELINE_EXTRACTION,
+            WORKER_EVALUATION,
+        )
+    await switch(api, False, "screening")
+    await switch(api, True, "extraction")
+    await run_queued_tasks()
+    await a_minute_passes(runtime, run_queued_tasks)
+    assert (extracted(fake_llm), evaluated(fake_llm)) == (["First"], ["First"])
+    assert statuses(settings, "extraction") == ["done", *(["skipped"] if queued else [])]
+
+    # Asked again, it is work the user started
+    await api.post(f"/api/job-postings/{posting_id}/evaluate-anyway")
+    await run_queued_tasks()
+    assert (extracted(fake_llm), evaluated(fake_llm)) == (["First", "Second"],) * 2
+
+
 async def test_first_runs_work_is_held_as_the_rest_is(
     api: httpx.AsyncClient,  # noqa: F811
     runtime: Runtime,

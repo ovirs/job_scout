@@ -56,8 +56,8 @@ class StageCountsRead(BaseModel):
     skipped: int
     held_by: list[int]  # the ids of the waits that hold what is to do
     # The stages switched off in Settings that hold it, in the order a posting passes them: itself
-    # and, for Evaluation, extraction, whatever is to do; and Screening while it has work, which
-    # may come on here once it is done
+    # and, for Evaluation, extraction, whatever is to do; and Screening while it holds work that is
+    # to do here or may come on here once it is done
     switched_off: list[SwitchedStage]
 
 
@@ -167,8 +167,9 @@ class SwitchedOffRead(BaseModel):
     """A stage switched off in Settings."""
 
     stage: SwitchedStage
-    # How many postings' automatic work it holds, not started: its own, and for extraction that of
-    # Evaluation too, unless that is switched off itself
+    # How many postings' automatic work it holds, not started: its own; for extraction that of
+    # Evaluation too, unless that is switched off itself; and for Screening that of later stages on
+    # a text that has not screened in
     postings: int
 
 
