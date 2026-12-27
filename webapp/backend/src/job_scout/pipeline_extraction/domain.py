@@ -33,6 +33,12 @@ a call, once no longer wanted: its posting closed, its text changed since it was
 current text is not screened in, or the user acted on it. Its calls are recorded with their
 tokens. A run takes its step's default model choice, the extraction step's being the one a
 Manual Entry is read with.
+
+While the owner has a step switched off (see `settings.switches`), no look queues its runs, and
+an automatic one that has not started is skipped as its turn comes, so its postings stay due.
+What each step goes by stays the same: with extraction off, no Evaluation comes due but of the
+texts already extracted; and with Screening off, only postings screened in on their current text
+are due either.
 """
 
 import uuid
@@ -55,6 +61,8 @@ from job_scout.llm_runs import domain as llm_runs
 from job_scout.llm_runs.domain import Refusal
 from job_scout.pipeline_extraction.models import PipelineExtraction
 from job_scout.posting_text import PostingText
+from job_scout.settings import switches
+from job_scout.settings.switches import SwitchedStage
 
 # The most runs of each step one look queues for one owner: well above what the worker gets
 # through in the minute until the next look
@@ -131,7 +139,8 @@ async def due(
     run_type: type[PipelineExtraction] | type[Evaluation],
 ) -> dict[bool, int]:
     """How many of the owner's postings are due a run of the table, as the looks find them,
-    before they are queued: by whether a First Run brought them in."""
+    before they are queued, or while its step is switched off: by whether a First Run brought
+    them in."""
     needs = _needs_extraction() if run_type is PipelineExtraction else _needs_evaluation()
     found = await session.execute(
         select(JobPosting.in_first_run, func.count())
@@ -144,7 +153,10 @@ async def due(
 async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[PipelineExtraction]:
     """Queue a Pipeline Extraction of each of the owner's postings that needs one, in the
     session, and return them for the caller to commit and enqueue. A posting read before
-    queued again after a failure of the current text loses the facts of an earlier one."""
+    queued again after a failure of the current text loses the facts of an earlier one. None
+    while the owner has extraction switched off."""
+    if "extraction" in await switches.switched_off(session, owner_id=owner_id):
+        return []
     postings = await _due(session, owner_id, PipelineExtraction, _needs_extraction())
     for posting in postings:
         posting.extracted_fields = None
@@ -165,7 +177,10 @@ async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[
 
 async def due_evaluation(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Evaluation]:
     """Queue an automatic Evaluation of each of the owner's postings that needs one, in the
-    session, and return them for the caller to commit and enqueue."""
+    session, and return them for the caller to commit and enqueue. None while the owner has
+    Evaluation switched off."""
+    if "evaluation" in await switches.switched_off(session, owner_id=owner_id):
+        return []
     postings = await _due(session, owner_id, Evaluation, _needs_evaluation())
     runs = [automatic_evaluation(posting) for posting in postings]
     session.add_all(runs)
@@ -395,15 +410,18 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     """Whether an extraction or Evaluation of a Pipeline posting is still wanted as its turn
     comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
-    that text screened in, or the user asked to evaluate the posting anyway, and the user has
-    not acted on it. A user-started one always is,
-    the user having asked for it, unless it was asked for only with the rest, for the text
-    that screened in (see `applications.rerun_unacted`): that one only while its text is the
-    current one, and still screens in. None is, on any attempt, once a later run of the same
-    step is under way for the posting's current text, or done on it (see `_superseded`)."""
+    that text screened in, or the user asked to evaluate the posting anyway, the user has not
+    acted on it, and its step is switched on. A user-started one always is, the user having
+    asked for it, unless it was asked for only with the rest, for the text that screened in
+    (see `applications.rerun_unacted`): that one only while its text is the current one, and
+    still screens in. None is, on any attempt, once a later run of the same step is under way
+    for the posting's current text, or done on it (see `_superseded`)."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
-        return True  # a Manual Entry's
+        return True  # a Manual Entry's, which the user started
+    stage: SwitchedStage = "evaluation" if isinstance(run, Evaluation) else "extraction"
+    if run.automatic and not await switches.may_start(session, owner_id=run.owner_id, stage=stage):
+        return False
     if await _superseded(session, run, posting):
         return False
     if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):

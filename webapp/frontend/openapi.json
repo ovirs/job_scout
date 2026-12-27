@@ -2441,6 +2441,80 @@
         }
       }
     },
+    "/api/settings/stage-switches": {
+      "get": {
+        "summary": "Get Stage Switches",
+        "description": "Whether Screening, extraction and Evaluation are each switched on; all are unless the\nowner switched one off.",
+        "operationId": "get_stage_switches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageSwitchesRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/stage-switches/{stage}": {
+      "put": {
+        "summary": "Save Stage Switch",
+        "description": "Switch an automatic stage on or off, by itself. Off pauses it: its automatic work waits,\nwith no call made, but for the calls under way, which finish; nothing is dropped, nor let past\nit. Back on, all its work due is queued at once, the newest published posting first. Work the\nuser starts runs whatever the switches say.",
+        "operationId": "save_stage_switch",
+        "parameters": [
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "screening",
+                "extraction",
+                "evaluation"
+              ],
+              "type": "string",
+              "title": "Stage"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageSwitchSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageSwitchesRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/models": {
       "get": {
         "summary": "List Offered Models",
@@ -10860,6 +10934,13 @@
             },
             "type": "array",
             "title": "Held By"
+          },
+          "switched_off": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchedStage"
+            },
+            "type": "array",
+            "title": "Switched Off"
           }
         },
         "type": "object",
@@ -10871,7 +10952,8 @@
           "done",
           "failed",
           "skipped",
-          "held_by"
+          "held_by",
+          "switched_off"
         ],
         "title": "StageCountsRead",
         "description": "A stage's work: what is to do now, and what ended in the last 24 hours. A posting tried\ntwice counts twice among the latter."
@@ -10905,6 +10987,43 @@
           "extraction",
           "evaluation"
         ]
+      },
+      "StageSwitchSave": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "StageSwitchSave"
+      },
+      "StageSwitchesRead": {
+        "properties": {
+          "screening": {
+            "type": "boolean",
+            "title": "Screening"
+          },
+          "extraction": {
+            "type": "boolean",
+            "title": "Extraction"
+          },
+          "evaluation": {
+            "type": "boolean",
+            "title": "Evaluation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screening",
+          "extraction",
+          "evaluation"
+        ],
+        "title": "StageSwitchesRead",
+        "description": "Whether each automatic stage is switched on. One that is off is paused: its automatic work\nwaits until it is on again, while work the user starts goes ahead."
       },
       "Step": {
         "type": "string",
@@ -10950,6 +11069,14 @@
           "supported"
         ],
         "title": "SupportedAts"
+      },
+      "SwitchedStage": {
+        "type": "string",
+        "enum": [
+          "screening",
+          "extraction",
+          "evaluation"
+        ]
       },
       "TargetTitleRead": {
         "properties": {

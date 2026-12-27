@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  getActivityQueryKey,
   getScreeningQueryKey,
   getSetupQueryKey,
+  getStageSwitchesQueryKey,
   listAtsFrequenciesQueryKey,
   listDefaultsQueryKey,
   listModelPricesQueryKey,
@@ -12,6 +14,7 @@ import {
   listSearchRequestsQueryKey,
   listWaitsQueryKey,
 } from '../api/@tanstack/react-query.gen'
+import type { StageSwitchesRead } from '../api/types.gen'
 
 // What each saved change is asked for again after: everything on screen it can change
 
@@ -53,6 +56,18 @@ export function useDefaultsChanged() {
       queryClient.invalidateQueries({ queryKey: listDefaultsQueryKey() }),
       queryClient.invalidateQueries({ queryKey: getSetupQueryKey() }),
     ])
+}
+
+/** Switching a stage on or off marks it in Settings, and holds or releases work: how it all
+ * stands, what waits, and how many postings are still to be screened. */
+export function useStageSwitched() {
+  const queryClient = useQueryClient()
+  return (switches: StageSwitchesRead) => {
+    queryClient.setQueryData(getStageSwitchesQueryKey(), switches)
+    void queryClient.invalidateQueries({ queryKey: getActivityQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: listWaitsQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: getScreeningQueryKey() })
+  }
 }
 
 /** Refetch everything a saved Discovery setting changes: the Search Providers, this month's

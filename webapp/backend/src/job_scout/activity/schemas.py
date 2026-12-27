@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from job_scout.llm_runs.schemas import LlmRunFailureRead, WaitRead
+from job_scout.settings.switches import SwitchedStage
 
 # The steps a posting or its board passes through by itself, each with a card of its own
 type StageStep = Literal["board_check", "screening", "extraction", "evaluation"]
@@ -54,6 +55,9 @@ class StageCountsRead(BaseModel):
     failed: int
     skipped: int
     held_by: list[int]  # the ids of the waits that hold what is to do
+    # The stages switched off in Settings that hold it, in the order a posting passes them: itself,
+    # whatever is to do, and each earlier one with work that may come on here once it is done
+    switched_off: list[SwitchedStage]
 
 
 class StageRead(BaseModel):

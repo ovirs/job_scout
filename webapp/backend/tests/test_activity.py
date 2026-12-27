@@ -66,6 +66,7 @@ NOTHING = {
     "failed": 0,
     "skipped": 0,
     "held_by": [],
+    "switched_off": [],
 }
 REJECTED = Failure("rejected", "Anthropic rejected the request: too long")
 
@@ -474,6 +475,97 @@ async def test_a_model_with_no_price_holds_only_the_work_that_calls_that_model(
         ([], []),
         ([], [wait["id"]]),
     ]
+
+
+async def switch_off(client: httpx.AsyncClient, *stages: str) -> None:
+    for each in stages:
+        response = await client.put(f"/api/settings/stage-switches/{each}", json={"on": False})
+        assert response.status_code == 200, response.text
+
+
+async def switched_off(client: httpx.AsyncClient) -> dict[str, tuple[list[str], list[str]]]:
+    """The switched-off stages holding each stage: First Runs' work, then the ongoing."""
+    return {
+        each["step"]: (each["first_runs"]["switched_off"], each["ongoing"]["switched_off"])
+        for each in (await shown(client))["stages"]
+    }
+
+
+@pytest.mark.parametrize("off", STAGES[1:])
+async def test_a_stage_switched_off_is_held_whether_it_has_work_or_not(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    off: str,
+) -> None:
+    ids = await board(api, asked_for=OLD)
+    await the_looks_run(runtime, run_queued_tasks)
+    a_worker(settings)
+    assert (await shown(api))["state"] == "idle"
+
+    await switch_off(api, off)
+
+    # It is no wait: nothing else is held, and no banner says so on every page
+    read = await shown(api)
+    assert (read["state"], read["waits"]) == ("idle_some_held", [])
+    held: dict[str, tuple[list[str], list[str]]] = {step: ([], []) for step in STAGES}
+    assert await switched_off(api) == {**held, off: ([off], [off])}
+
+    await evaluate(api, ids["asked_for"])
+    assert (await shown(api))["state"] == "working_some_held"
+
+
+async def test_a_stage_whose_work_waits_at_an_earlier_one_switched_off_is_held_by_that(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+) -> None:
+    ids = await board(api, unread=OLD, first_unread=OLD, extracted=OLD)
+    in_a_first_run(settings, ids["first_unread"])
+    for name in ids:
+        screened(settings, name)
+    extracted(settings, "extracted")
+    await switch_off(api, "extraction")
+
+    nothing: tuple[list[str], list[str]] = ([], [])
+    by_extraction = (["extraction"], ["extraction"])
+    assert await switched_off(api) == {
+        "board_check": nothing,
+        "screening": nothing,
+        "extraction": by_extraction,
+        "evaluation": by_extraction,
+    }
+    # What is extracted already is due its Evaluation all the same
+    assert (await stage(api, "evaluation"))[1]["due"] == 1
+
+    await switch_off(api, "evaluation")
+    both = ["extraction", "evaluation"]
+    assert (await switched_off(api))["evaluation"] == (both, both)
+
+    sql(settings, "DELETE FROM pipeline_extractions")
+    extracted(settings, *ids)  # with nothing left to come from it, extraction holds nothing here
+    assert (await switched_off(api))["evaluation"] == (["evaluation"], ["evaluation"])
+
+
+async def test_postings_waiting_for_screening_switched_off_hold_every_later_stage(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    await write_career_profile(client)
+    await report_adapters(client, *WAVE_1)
+    await watched(client, "https://jobs.lever.co/acme")
+    await add_google_key(client)
+    await rules(client)
+    await switch_off(client, "screening")
+    await board(client, unscreened=OLD)
+
+    ongoing = ["screening"]
+    assert await switched_off(client) == {
+        "board_check": ([], []),
+        "screening": (["screening"], ongoing),
+        "extraction": ([], ongoing),
+        "evaluation": ([], ongoing),
+    }
+    assert (await stage(client, "screening"))[1]["due"] == 1
 
 
 # What runs and what is next

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
@@ -55,6 +55,19 @@ class FirstRunBudget(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(unique=True)
     budget: Mapped[Decimal | None]
+
+
+class StageSwitch(Base):
+    """Whether an automatic stage is switched on (see `settings.switches`), once the owner set it;
+    without a row, it is."""
+
+    __tablename__ = "stage_switches"
+    __table_args__ = (UniqueConstraint("owner_id", "stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    stage: Mapped[Literal["screening", "extraction", "evaluation"]] = mapped_column(String)
+    switched_on: Mapped[bool]
 
 
 class ModelListing(Base):

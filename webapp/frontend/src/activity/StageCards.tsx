@@ -1,4 +1,11 @@
-import type { ActivityRead, StageCountsRead, StageRead, WaitRead } from '../api/types.gen'
+import type {
+  ActivityRead,
+  StageCountsRead,
+  StageRead,
+  SwitchedStage,
+  WaitRead,
+} from '../api/types.gen'
+import { SWITCH_NAMES, SWITCHED_STAGES } from '../settings/switches'
 import { Ago } from './Ago'
 import { waitHeadline } from './HeldLine'
 import { type Card, n, RUN_STEPS, todo } from './words'
@@ -123,11 +130,12 @@ function StageCard({
   const left = sum(todo)
   const running = sum((counts) => counts.running)
   const held = heldBy(stage, waits)
+  const off = switchedOff([stage])
   return (
     <li>
       <button
         type="button"
-        className={`stage-card${held.length > 0 ? ' held' : ''}`}
+        className={`stage-card${held.length + off.length > 0 ? ' held' : ''}`}
         aria-pressed={pressed}
         onClick={onClick}
       >
@@ -154,6 +162,11 @@ function StageCard({
               Held: {waitHeadline(wait)}
             </span>
           ))}
+          {off.map((each) => (
+            <span key={each} className="stage-held">
+              Held: {each !== stage.step && `${SWITCH_NAMES[each]} is `}switched off in Settings
+            </span>
+          ))}
         </span>
         <span className="stage-foot">
           <span>{n(sum((counts) => counts.done))} done in 24 h</span>
@@ -168,6 +181,16 @@ function StageCard({
 export function heldBy(stage: StageRead, waits: WaitRead[]): WaitRead[] {
   const ids = [...stage.first_runs.held_by, ...stage.ongoing.held_by]
   return waits.filter((wait) => ids.includes(wait.id))
+}
+
+/** The stages switched off that hold the work of any of these, in the order a posting passes
+ * them. */
+export function switchedOff(stages: StageRead[]): SwitchedStage[] {
+  const off = stages.flatMap((stage) => [
+    ...stage.first_runs.switched_off,
+    ...stage.ongoing.switched_off,
+  ])
+  return SWITCHED_STAGES.filter((each) => off.includes(each))
 }
 
 function Failures({ count, of }: { count: number; of?: number }) {

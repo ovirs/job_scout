@@ -1,9 +1,10 @@
-import type { WaitRead } from '../api/types.gen'
+import type { StageRead, StageStep, SwitchedStage, WaitRead } from '../api/types.gen'
 import { day } from '../CapNotices'
 import { PROVIDER_NAMES } from '../ModelChoiceFields'
 import { sectionHref } from '../settings/sections'
+import { SECTION_OF_SWITCH, SWITCH_NAMES } from '../settings/switches'
 import { TryAgain } from '../TryAgain'
-import { clock, lasted, plural } from './words'
+import { clock, lasted, plural, RUN_STEPS } from './words'
 
 /** What holds work: why, since when, how many postings, and what releases them. A refused
  * account can be tried again from here, as from the banner this page goes without. */
@@ -14,6 +15,31 @@ export function HeldLine({ wait, asOf }: { wait: WaitRead; asOf: string }) {
       <Release wait={wait} asOf={asOf} />
       {wait.detail && <small>{wait.detail}</small>}
       {wait.reason === 'account' && <TryAgain wait={wait} />}
+    </div>
+  )
+}
+
+/** A stage switched off holds work, its own or that of a later stage shown, `at`: how many
+ * postings, and where to switch it on. */
+export function SwitchedOffLine({
+  off,
+  stages,
+  at,
+}: {
+  off: SwitchedStage
+  stages: StageRead[]
+  at: StageStep | null // null for all work
+}) {
+  const held = stages
+    .filter((stage) => stage.step === off)
+    .flatMap((stage) => [stage.first_runs, stage.ongoing])
+    .reduce((sum, counts) => sum + counts.due + counts.waiting, 0)
+  const before = at !== null && at !== off ? ` before ${RUN_STEPS[at]}` : ''
+  return (
+    <div className="held-line">
+      <strong>{SWITCH_NAMES[off]} is switched off in Settings</strong>.{' '}
+      {held === 0 ? 'Holds no posting yet.' : `Holds ${plural(held, 'posting')}${before}.`} Released
+      once you <a href={sectionHref(SECTION_OF_SWITCH[off])}>switch it on in Settings</a>.
     </div>
   )
 }

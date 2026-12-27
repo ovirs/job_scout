@@ -2,7 +2,8 @@
 
 Nothing here changes anything, which the database makes sure of (see `reading`). The run tables say
 what became of each piece of work (see `runs`), and each rule is its own package's: what is due is
-found by the conditions the looks queue it by, and what a wait holds by `waits.covers`.
+found by the conditions the looks queue it by, what a wait holds by `waits.covers`, and which
+stages are switched off by `settings.switches`.
 """
 
 import uuid
@@ -38,6 +39,8 @@ from job_scout.pipeline_extraction.models import PipelineExtraction
 from job_scout.screening import domain as screening
 from job_scout.settings import domain as provider_settings
 from job_scout.settings import screening as screening_settings
+from job_scout.settings import switches
+from job_scout.settings.switches import SwitchedStage
 from job_scout.waits import domain as waits
 from job_scout.waits.models import Wait
 
@@ -67,12 +70,13 @@ async def activity(
     held = await llm_runs.shown(session, tasks, owner_id=owner_id, now=now)
     running = await runs.running(session, owner_id=owner_id)
     lines = await runs.lines(session, owner_id=owner_id, now=now)
+    off = await switches.switched_off(session, owner_id=owner_id)
     return ActivityRead(
         as_of=now,
         state=_state(
             worker,
             looks,
-            some_held=any(postings for _, postings in held),
+            some_held=bool(off) or any(postings for _, postings in held),
             running=running,
             all_work=lines[0],
         ),
@@ -80,7 +84,12 @@ async def activity(
         looks=looks,
         waits=[WaitRead.of(wait, postings) for wait, postings in held],
         stages=await _stages(
-            session, lister, owner_id=owner_id, in_place=[wait for wait, _ in held], now=now
+            session,
+            lister,
+            owner_id=owner_id,
+            in_place=[wait for wait, _ in held],
+            off=off,
+            now=now,
         ),
         running=running,
         lines=lines,
@@ -114,12 +123,27 @@ async def _stages(
     *,
     owner_id: uuid.UUID,
     in_place: Sequence[Wait],
+    off: frozenset[SwitchedStage],
     now: datetime,
 ) -> list[StageRead]:
-    """Each stage's work and which of these waits hold it."""
+    """Each stage's work, and which of these waits and of the stages switched off hold it."""
     counted = await runs.counted(session, owner_id=owner_id, ended_since=now - ENDED_WITHIN)
     due = await _due(session, owner_id)
     choices = await _choices_of_due_work(session, lister, owner_id)
+
+    def switched_off(step: StageStep, first_run: bool) -> list[SwitchedStage]:
+        def has_work(stage: SwitchedStage) -> bool:
+            return due[stage].get(first_run, 0) > 0 or any(
+                (each.step, each.first_run, each.status) == (stage, first_run, "waiting")
+                for each in counted
+            )
+
+        up_to_it = STAGES[: STAGES.index(step) + 1]
+        return [
+            stage
+            for stage in switches.STAGES
+            if stage in off and stage in up_to_it and (stage == step or has_work(stage))
+        ]
 
     def counts(step: StageStep, first_run: bool) -> StageCountsRead:
         mine = [each for each in counted if (each.step, each.first_run) == (step, first_run)]
@@ -149,6 +173,7 @@ async def _stages(
                     if provider is not None and model is not None
                 )
             ],
+            switched_off=switched_off(step, first_run),
         )
 
     return [

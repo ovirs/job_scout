@@ -11,6 +11,7 @@ from job_scout.settings import domain as settings
 from job_scout.settings.caps import BudgetUse, CapUse
 from job_scout.settings.models import ProviderKey
 from job_scout.settings.prices import ListedPrice
+from job_scout.settings.switches import SwitchedStage
 
 
 class ProviderKeySave(BaseModel):
@@ -88,6 +89,27 @@ class FirstRunBudgetRead(BaseModel):
     @classmethod
     def of(cls, use: BudgetUse) -> "FirstRunBudgetRead":
         return cls(budget=use.budget, spent=SpentRead.of(use.spent), reached=use.reached)
+
+
+class StageSwitchesRead(BaseModel):
+    """Whether each automatic stage is switched on. One that is off is paused: its automatic work
+    waits until it is on again, while work the user starts goes ahead."""
+
+    screening: bool
+    extraction: bool
+    evaluation: bool
+
+    @classmethod
+    def of(cls, switched_off: frozenset[SwitchedStage]) -> "StageSwitchesRead":
+        return cls(
+            screening="screening" not in switched_off,
+            extraction="extraction" not in switched_off,
+            evaluation="evaluation" not in switched_off,
+        )
+
+
+class StageSwitchSave(BaseModel):
+    on: bool
 
 
 class SetupRead(BaseModel):

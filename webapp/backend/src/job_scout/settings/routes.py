@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from job_scout.llm.interface import PROVIDERS, Provider
 from job_scout.model_prices.domain import NoShippedPrice
 from job_scout.routing import Lister, Owner, Session, TaskQueue
-from job_scout.settings import caps, prices
+from job_scout.settings import caps, prices, switches
 from job_scout.settings import domain as settings
 from job_scout.settings.schemas import (
     DefaultRead,
@@ -22,7 +22,10 @@ from job_scout.settings.schemas import (
     ProviderRead,
     SetupRead,
     ShowSnapshotsSave,
+    StageSwitchesRead,
+    StageSwitchSave,
 )
+from job_scout.settings.switches import SwitchedStage
 
 router = APIRouter(prefix="/api")
 
@@ -122,6 +125,29 @@ async def save_first_run_budget(
     starts, neither of which draws on the budget."""
     await caps.save_first_run_budget(session, task_queue, owner_id=owner, budget=body.budget)
     return await get_first_run_budget(session, owner)
+
+
+@router.get("/settings/stage-switches")
+async def get_stage_switches(session: Session, owner: Owner) -> StageSwitchesRead:
+    """Whether Screening, extraction and Evaluation are each switched on; all are unless the
+    owner switched one off."""
+    return StageSwitchesRead.of(await switches.switched_off(session, owner_id=owner))
+
+
+@router.put("/settings/stage-switches/{stage}")
+async def save_stage_switch(
+    stage: SwitchedStage,
+    body: StageSwitchSave,
+    session: Session,
+    task_queue: TaskQueue,
+    owner: Owner,
+) -> StageSwitchesRead:
+    """Switch an automatic stage on or off, by itself. Off pauses it: its automatic work waits,
+    with no call made, but for the calls under way, which finish; nothing is dropped, nor let past
+    it. Back on, all its work due is queued at once, the newest published posting first. Work the
+    user starts runs whatever the switches say."""
+    await switches.save(session, task_queue, owner_id=owner, stage=stage, on=body.on)
+    return await get_stage_switches(session, owner)
 
 
 @router.delete("/settings/providers/{provider}/key", status_code=204)

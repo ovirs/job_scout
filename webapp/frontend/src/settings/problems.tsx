@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import type { Provider, SearchProvider, Step } from '../api/types.gen'
+import type { Provider, SearchProvider, Step, SwitchedStage } from '../api/types.gen'
 import { CapStopped, day } from '../CapNotices'
 import { notSearching, type Overview } from './overview'
 import { SECTION_NAMES, type Section, type Stage, sectionHref } from './sections'
+import { SECTION_OF_SWITCH, SWITCH_NAMES, SWITCHED_STAGES } from './switches'
 
 /** Something that stops or holds back work now. */
 export type Problem = {
@@ -54,11 +55,36 @@ function stagesOn(overview: Overview, provider: Provider, automaticOnly: boolean
  * so, for the bar's marks, the sections and the rows of Accounts. */
 export function problems(overview: Overview): Problem[] {
   return [
+    ...switchProblems(overview),
     ...searchProblems(overview),
     ...providerProblems(overview),
     ...modelProblems(overview),
     ...budgetProblems(overview),
   ]
+}
+
+/** What each stage switched off holds back: its own work, and what would go on from it. */
+const SWITCHED_OFF: Record<SwitchedStage, { detail: string; stages: Stage[] }> = {
+  screening: {
+    detail: 'Pulled postings wait unscreened. Only those already screened in are read and evaluated.',
+    stages: ['screen', 'read', 'evaluate'],
+  },
+  extraction: {
+    detail: 'Postings that screened in wait to be read, and only then are they evaluated.',
+    stages: ['read', 'evaluate'],
+  },
+  evaluation: { detail: 'Postings wait to be evaluated.', stages: ['evaluate'] },
+}
+
+function switchProblems({ switches }: Overview): Problem[] {
+  if (!switches) return []
+  return SWITCHED_STAGES.filter((stage) => !switches[stage]).map((stage) => ({
+    id: `off-${stage}`,
+    tone: 'warn',
+    title: `${SWITCH_NAMES[stage]} is switched off`,
+    ...SWITCHED_OFF[stage],
+    fix: SECTION_OF_SWITCH[stage],
+  }))
 }
 
 function searchProblems(overview: Overview): Problem[] {

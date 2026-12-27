@@ -31,6 +31,7 @@ from job_scout.screening import questions
 from job_scout.screening.domain import Inputs
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import Focus, ScreeningScores
+from job_scout.settings import switches
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,9 @@ class ScreeningTask:
         return await screening.still_wanted(session, run)
 
     async def unqueued(self, session: AsyncSession, owner_id: uuid.UUID) -> list[llm_runs.Unqueued]:
+        # Switched off, no look queues it: the switch holds it, not any wait
+        if "screening" in await switches.switched_off(session, owner_id=owner_id):
+            return []
         return await screening.unqueued(session, owner_id=owner_id)
 
     async def gather(self, session: AsyncSession, run: ScreeningRun) -> Inputs | Refusal:

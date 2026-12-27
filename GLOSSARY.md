@@ -61,7 +61,7 @@ What the user writes and maintains for the LLM to work from: the Career Profile,
 _Avoid_: Settings, Config, Profile data
 
 **Settings**:
-How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, the Monthly Caps, and the First Run Budget. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
+How the user has set up the app to run, rather than what the LLM reads: which Providers and Search Providers they use, the default model for each LLM step, the threshold each Screening Score must reach, how often Discovery searches, the Monthly Caps, the First Run Budget, and whether each of Screening, extraction and Evaluation is on or **switched off**. Settings are not versioned; each Evaluation and Cover Letter draft records the model that produced it instead.
 _Avoid_: User Input (which the LLM reads, and is versioned), Preferences (which is a User Input), Config
 
 **Provider**:
@@ -73,7 +73,7 @@ A company whose web search Discovery runs Searches on, such as Serper or Brave.
 _Avoid_: Provider (alone), Search engine, Search API
 
 **Automatic work**:
-Work the app starts by itself, such as Discovery, Screening, and the Evaluation of a posting that screened in. Everything else is user-started: the direct result of something the user asked for, such as a Manual Entry, a Cover Letter, or evaluating a screened-out posting anyway. User-started work goes first, and no cap ever blocks it.
+Work the app starts by itself, such as Discovery, Screening, and the Evaluation of a posting that screened in. Everything else is user-started: the direct result of something the user asked for, such as a Manual Entry, a Cover Letter, or evaluating a screened-out posting anyway. User-started work goes first, and neither a cap nor a stage switched off ever blocks it. Screening, extraction and Evaluation can each be switched off in Settings, which pauses that stage's automatic work: it is held, not skipped or lost, until the stage is switched on again, and what depends on it waits too.
 _Avoid_: Background work (user-started work runs there too), System work
 
 **Monthly Cap**:
