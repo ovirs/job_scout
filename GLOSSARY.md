@@ -73,7 +73,7 @@ A company whose web search Discovery runs Searches on, such as Serper or Brave.
 _Avoid_: Provider (alone), Search engine, Search API
 
 **Automatic work**:
-Work the app starts by itself, such as Discovery, Screening, and the Evaluation of a posting that screened in. Everything else is user-started: the direct result of something the user asked for, such as a Manual Entry, a Cover Letter, or evaluating a screened-out posting anyway. User-started work goes first, and neither a cap nor a stage switched off ever blocks it. Screening, extraction and Evaluation can each be switched off in Settings, which pauses that stage's automatic work: it is held, not skipped or lost, until the stage is switched on again, and what depends on it waits too.
+Work the app starts by itself, such as Discovery, Screening, and the Evaluation of a posting that screened in. Everything else is user-started: the direct result of something the user asked for, such as a Manual Entry, a Cover Letter, or evaluating a screened-out posting anyway. User-started work goes first, and neither a cap nor a stage switched off ever blocks it. Screening, extraction and Evaluation can each be switched off in Settings, which pauses that stage's automatic work: it is held, not skipped or lost, until the stage is switched on again. What depends on it waits too: Evaluation while extraction is off, and either for a text not yet screened while Screening is off.
 _Avoid_: Background work (user-started work runs there too), System work
 
 **Monthly Cap**:

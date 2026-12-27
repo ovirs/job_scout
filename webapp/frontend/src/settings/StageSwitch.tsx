@@ -20,8 +20,8 @@ const ABOUT: Record<SwitchedStage, { does: string; off: string }> = {
   extraction: {
     does: 'Automatically read postings that screened in',
     off:
-      'Off pauses it: postings that screened in wait to be read, and so for their Evaluation. A ' +
-      'Clipping you paste is still read.',
+      'Off pauses it, and automatic Evaluation with it: postings that screened in wait for both. ' +
+      'A Clipping you paste is still read, and evaluated.',
   },
   evaluation: {
     does: 'Automatically evaluate postings',

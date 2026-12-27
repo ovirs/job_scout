@@ -226,11 +226,9 @@ async def to_screen(
     other off the queue, and return them for the caller to commit and enqueue. Gives up first
     on runs that are stuck, and on those still waiting to call a model switched away from, held
     for its price say, so that their postings are screened again. None while the owner has
-    Screening switched off. Locked for the owner until the
-    transaction ends, so that two looks never queue the same posting twice."""
+    Screening switched off. Locked for the owner until the transaction ends, so that two looks
+    never queue the same posting twice."""
     await _lock(session, owner_id)
-    if "screening" in await switches.switched_off(session, owner_id=owner_id):
-        return []
     found = await basis(session, owner_id=owner_id)
     if found is None:
         return []
@@ -240,6 +238,8 @@ async def to_screen(
         ScreeningRun,
         and_(ScreeningRun.owner_id == owner_id, ScreeningRun.requested_model != found.model),
     )
+    if "screening" in await switches.switched_off(session, owner_id=owner_id, lock=True):
+        return []
     under_way = await session.execute(
         select(JobPosting.in_first_run, func.count())
         .select_from(ScreeningRun)
@@ -371,7 +371,10 @@ async def backlog(session: AsyncSession, *, owner_id: uuid.UUID) -> Backlog:
 
 
 async def held(session: AsyncSession, *, owner_id: uuid.UUID, now_waiting: Sequence[Wait]) -> Held:
-    """Which of the owner's postings wait for their Screening because of one of these waits."""
+    """Which of the owner's postings wait for their Screening because of one of these waits:
+    none while Screening is switched off, which holds them instead."""
+    if "screening" in await switches.switched_off(session, owner_id=owner_id):
+        return Held(ongoing=False, first_run=False)
     found = await basis(session, owner_id=owner_id) if now_waiting else None
     if found is None:  # there is nothing to screen with, whatever waits
         return Held(ongoing=False, first_run=False)
@@ -415,7 +418,7 @@ async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
     thresholds tightened since having taken its Focus check away, say; nor while the owner has
     Screening switched off, which leaves the posting due. Without Screening Rules to screen
     against it is wanted, for `gather` to say why it cannot run."""
-    if not await switches.may_start(session, owner_id=run.owner_id, stage="screening"):
+    if "screening" in await switches.switched_off(session, owner_id=run.owner_id, lock=True):
         return False
     settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
     # Read again, for `gather` too: it may have closed or changed while a save held the lock

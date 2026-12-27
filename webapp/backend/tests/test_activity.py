@@ -51,6 +51,7 @@ from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.pipeline_extraction.tasks import PIPELINE_EXTRACTION
 from job_scout.runtime import Runtime
 from job_scout.screening import domain as screening
+from job_scout.screening.tasks import SCREENING
 from job_scout.watchlist import gate
 from job_scout.watchlist.models import WatchlistEntry
 
@@ -510,7 +511,11 @@ async def test_a_stage_switched_off_is_held_whether_it_has_work_or_not(
     read = await shown(api)
     assert (read["state"], read["waits"]) == ("idle_some_held", [])
     held: dict[str, tuple[list[str], list[str]]] = {step: ([], []) for step in STAGES}
-    assert await switched_off(api) == {**held, off: ([off], [off])}
+    held[off] = ([off], [off])
+    if off == "extraction":  # which holds every Evaluation too
+        held["evaluation"] = held[off]
+    assert await switched_off(api) == held
+    assert read["switched_off"] == [{"stage": off, "postings": 0}]
 
     await evaluate(api, ids["asked_for"])
     assert (await shown(api))["state"] == "working_some_held"
@@ -535,16 +540,52 @@ async def test_a_stage_whose_work_waits_at_an_earlier_one_switched_off_is_held_b
         "extraction": by_extraction,
         "evaluation": by_extraction,
     }
-    # What is extracted already is due its Evaluation all the same
+    # What is extracted already is due its Evaluation, which extraction holds too
     assert (await stage(api, "evaluation"))[1]["due"] == 1
+    assert (await shown(api))["switched_off"] == [{"stage": "extraction", "postings": 3}]
 
     await switch_off(api, "evaluation")
     both = ["extraction", "evaluation"]
     assert (await switched_off(api))["evaluation"] == (both, both)
+    assert (await shown(api))["switched_off"] == [
+        {"stage": "extraction", "postings": 2},
+        {"stage": "evaluation", "postings": 1},
+    ]
 
-    sql(settings, "DELETE FROM pipeline_extractions")
-    extracted(settings, *ids)  # with nothing left to come from it, extraction holds nothing here
-    assert (await switched_off(api))["evaluation"] == (["evaluation"], ["evaluation"])
+
+async def test_a_stage_switched_off_holds_what_is_in_line_but_not_what_the_user_started(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    runtime: Runtime,
+) -> None:
+    ids = await board(api, mine=OLD, queued=NEWEST, first=OLD)
+    in_a_first_run(settings, ids["first"])
+    await queue_automatic(runtime, ids["queued"], ids["first"])
+    await evaluate(api, ids["mine"])
+    await switch_off(api, "evaluation")
+
+    # Until the worker gets to them, which skips them and leaves them due
+    first_runs, ongoing = await stage(api, "evaluation")
+    assert (first_runs["queued"], ongoing["queued"]) == (1, 2)
+    assert (await shown(api))["switched_off"] == [{"stage": "evaluation", "postings": 2}]
+
+
+async def test_screenings_in_line_as_screening_is_switched_off_hold_every_later_stage(
+    client: httpx.AsyncClient, settings: Settings, runtime: Runtime
+) -> None:
+    await write_career_profile(client)
+    await report_adapters(client, *WAVE_1)
+    await watched(client, "https://jobs.lever.co/acme")
+    await add_google_key(client)
+    await rules(client)
+    await board(client, unscreened=OLD)
+    await screening.queue_screening(runtime.sessions, runtime.task_queue, SCREENING)
+    await switch_off(client, "screening")
+
+    assert (await stage(client, "screening"))[1]["queued"] == 1
+    for later in ("extraction", "evaluation"):
+        assert (await switched_off(client))[later] == ([], ["screening"])
+    assert (await shown(client))["switched_off"] == [{"stage": "screening", "postings": 1}]
 
 
 async def test_postings_waiting_for_screening_switched_off_hold_every_later_stage(

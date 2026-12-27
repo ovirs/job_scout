@@ -27,6 +27,7 @@ from job_scout.activity.schemas import (
     StageCountsRead,
     StageRead,
     StageStep,
+    SwitchedOffRead,
     WorkerRead,
 )
 from job_scout.board_checks import domain as board_checks
@@ -46,6 +47,9 @@ from job_scout.waits.models import Wait
 
 # How far back what ended is counted
 ENDED_WITHIN = timedelta(hours=24)
+
+# How much work is due at each stage, First Runs' (True) apart
+type Due = dict[StageStep, dict[bool, int]]
 
 
 async def reading(session: AsyncSession) -> None:
@@ -71,6 +75,8 @@ async def activity(
     running = await runs.running(session, owner_id=owner_id)
     lines = await runs.lines(session, owner_id=owner_id, now=now)
     off = await switches.switched_off(session, owner_id=owner_id)
+    counted = await runs.counted(session, owner_id=owner_id, ended_since=now - ENDED_WITHIN)
+    due = await _due(session, owner_id)
     return ActivityRead(
         as_of=now,
         state=_state(
@@ -83,13 +89,15 @@ async def activity(
         worker=worker,
         looks=looks,
         waits=[WaitRead.of(wait, postings) for wait, postings in held],
+        switched_off=_switched_off(counted, due, off),
         stages=await _stages(
             session,
             lister,
             owner_id=owner_id,
             in_place=[wait for wait, _ in held],
             off=off,
-            now=now,
+            counted=counted,
+            due=due,
         ),
         running=running,
         lines=lines,
@@ -124,26 +132,21 @@ async def _stages(
     owner_id: uuid.UUID,
     in_place: Sequence[Wait],
     off: frozenset[SwitchedStage],
-    now: datetime,
+    counted: Sequence[Counted],
+    due: Due,
 ) -> list[StageRead]:
     """Each stage's work, and which of these waits and of the stages switched off hold it."""
-    counted = await runs.counted(session, owner_id=owner_id, ended_since=now - ENDED_WITHIN)
-    due = await _due(session, owner_id)
     choices = await _choices_of_due_work(session, lister, owner_id)
 
     def switched_off(step: StageStep, first_run: bool) -> list[SwitchedStage]:
-        def has_work(stage: SwitchedStage) -> bool:
-            return due[stage].get(first_run, 0) > 0 or any(
-                (each.step, each.first_run, each.status) == (stage, first_run, "waiting")
-                for each in counted
-            )
-
-        up_to_it = STAGES[: STAGES.index(step) + 1]
-        return [
-            stage
-            for stage in switches.STAGES
-            if stage in off and stage in up_to_it and (stage == step or has_work(stage))
-        ]
+        holds: set[SwitchedStage] = {stage for stage in off if stage == step}
+        if step == "evaluation":
+            holds |= off & pipeline_extraction.HELD_BY[Evaluation]
+        # What is screened in already goes on, so Screening holds only what may still come
+        if step in ("extraction", "evaluation") and "screening" in off:
+            if _not_started(counted, due, "screening", first_run) > 0:
+                holds.add("screening")
+        return [stage for stage in switches.STAGES if stage in holds]
 
     def counts(step: StageStep, first_run: bool) -> StageCountsRead:
         mine = [each for each in counted if (each.step, each.first_run) == (step, first_run)]
@@ -182,11 +185,45 @@ async def _stages(
     ]
 
 
+def _switched_off(
+    counted: Sequence[Counted], due: Due, off: frozenset[SwitchedStage]
+) -> list[SwitchedOffRead]:
+    """The stages switched off, each with how much work it holds. Evaluation's counts as held by
+    its own switch, or, while that is on, by extraction's."""
+
+    def held(stage: SwitchedStage) -> int:
+        stages = [stage]
+        if stage == "extraction" and "evaluation" not in off:
+            stages.append("evaluation")
+        return sum(
+            _not_started(counted, due, each, first_run)
+            for each in stages
+            for first_run in (True, False)
+        )
+
+    return [
+        SwitchedOffRead(stage=stage, postings=held(stage))
+        for stage in switches.STAGES
+        if stage in off
+    ]
+
+
+def _not_started(counted: Iterable[Counted], due: Due, stage: StageStep, first_run: bool) -> int:
+    """How much automatic work of the stage is still to start, queued or not."""
+    return due[stage].get(first_run, 0) + sum(
+        each.count
+        for each in counted
+        if (each.step, each.first_run) == (stage, first_run)
+        and each.automatic
+        and each.status in ("queued", "waiting")
+    )
+
+
 def _total(counted: Iterable[Counted], status: str) -> int:
     return sum(each.count for each in counted if each.status == status)
 
 
-async def _due(session: AsyncSession, owner_id: uuid.UUID) -> dict[StageStep, dict[bool, int]]:
+async def _due(session: AsyncSession, owner_id: uuid.UUID) -> Due:
     """How much work needs each stage and has no run under way, First Runs' (True) apart."""
     return {
         "board_check": await board_checks.due(session, owner_id=owner_id),

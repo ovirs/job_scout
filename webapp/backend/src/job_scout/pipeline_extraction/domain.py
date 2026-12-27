@@ -36,9 +36,9 @@ Manual Entry is read with.
 
 While the owner has a step switched off (see `settings.switches`), no look queues its runs, and
 an automatic one that has not started is skipped as its turn comes, so its postings stay due.
-What each step goes by stays the same: with extraction off, no Evaluation comes due but of the
-texts already extracted; and with Screening off, only postings screened in on their current text
-are due either.
+Extraction off holds every automatic Evaluation too, of the texts already extracted as well (see
+`HELD_BY`). Screening off holds the automatic work of a text it has not screened, though the user
+asked to evaluate the posting anyway: they asked for the text it had then.
 """
 
 import uuid
@@ -70,6 +70,13 @@ QUEUED_PER_LOOK = 500
 
 # How often the worker looks for postings due their extraction or Evaluation
 LOOK_CRON = "* * * * *"
+
+
+# The steps that each step's automatic runs wait for while they are switched off
+HELD_BY: dict[type[PipelineExtraction] | type[Evaluation], frozenset[SwitchedStage]] = {
+    PipelineExtraction: frozenset(("extraction",)),
+    Evaluation: frozenset(("extraction", "evaluation")),
+}
 
 
 def _due_work(owner_id: uuid.UUID | None = None) -> ColumnElement[bool]:
@@ -139,8 +146,8 @@ async def due(
     run_type: type[PipelineExtraction] | type[Evaluation],
 ) -> dict[bool, int]:
     """How many of the owner's postings are due a run of the table, as the looks find them,
-    before they are queued, or while its step is switched off: by whether a First Run brought
-    them in."""
+    before they are queued, or while a step switched off holds them: by whether a First Run
+    brought them in."""
     needs = _needs_extraction() if run_type is PipelineExtraction else _needs_evaluation()
     found = await session.execute(
         select(JobPosting.in_first_run, func.count())
@@ -153,10 +160,7 @@ async def due(
 async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[PipelineExtraction]:
     """Queue a Pipeline Extraction of each of the owner's postings that needs one, in the
     session, and return them for the caller to commit and enqueue. A posting read before
-    queued again after a failure of the current text loses the facts of an earlier one. None
-    while the owner has extraction switched off."""
-    if "extraction" in await switches.switched_off(session, owner_id=owner_id):
-        return []
+    queued again after a failure of the current text loses the facts of an earlier one."""
     postings = await _due(session, owner_id, PipelineExtraction, _needs_extraction())
     for posting in postings:
         posting.extracted_fields = None
@@ -177,10 +181,7 @@ async def due_extraction(session: AsyncSession, *, owner_id: uuid.UUID) -> list[
 
 async def due_evaluation(session: AsyncSession, *, owner_id: uuid.UUID) -> list[Evaluation]:
     """Queue an automatic Evaluation of each of the owner's postings that needs one, in the
-    session, and return them for the caller to commit and enqueue. None while the owner has
-    Evaluation switched off."""
-    if "evaluation" in await switches.switched_off(session, owner_id=owner_id):
-        return []
+    session, and return them for the caller to commit and enqueue."""
     postings = await _due(session, owner_id, Evaluation, _needs_evaluation())
     runs = [automatic_evaluation(posting) for posting in postings]
     session.add_all(runs)
@@ -204,9 +205,9 @@ async def _due(
     needs: ColumnElement[bool],
 ) -> list[JobPosting]:
     """The owner's postings that need a run of the table, the newest published first, up to
-    `QUEUED_PER_LOOK`, locked until the transaction ends. Gives up first on the owner's runs
-    of the table that are stuck, automatic or for due work, so that their postings get new
-    ones.
+    `QUEUED_PER_LOOK`, locked until the transaction ends; but for those a step switched off
+    holds. Gives up first on the owner's runs of the table that are stuck, automatic or for due
+    work, so that their postings get new ones.
 
     A posting the user is acting on at the same time, which locks it, is left to the next
     look. Those found are read again once locked, so that a run, a Triage or an Application
@@ -219,7 +220,12 @@ async def _due(
         owner_id=owner_id,
         including=run_type.job_posting_id.in_(select(JobPosting.id).where(_due_work(owner_id))),
     )
+    off = await switches.switched_off(session, owner_id=owner_id, lock=True)
+    if off & HELD_BY[run_type]:
+        return []
     wanted = and_(_due_work(owner_id), needs)
+    if "screening" in off:
+        wanted = and_(wanted, JobPosting.screened_content_hash == JobPosting.content_hash)
     newest_first = (
         func.coalesce(JobPosting.ats_published_at, JobPosting.created_at).desc(),
         JobPosting.id.desc(),
@@ -411,17 +417,19 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
     that text screened in, or the user asked to evaluate the posting anyway, the user has not
-    acted on it, and its step is switched on. A user-started one always is, the user having
-    asked for it, unless it was asked for only with the rest, for the text that screened in
+    acted on it, and no step switched off holds it. A user-started one always is, the user
+    having asked for it, unless it was asked for only with the rest, for the text that screened in
     (see `applications.rerun_unacted`): that one only while its text is the current one, and
     still screens in. None is, on any attempt, once a later run of the same step is under way
     for the posting's current text, or done on it (see `_superseded`)."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
         return True  # a Manual Entry's, which the user started
-    stage: SwitchedStage = "evaluation" if isinstance(run, Evaluation) else "extraction"
-    if run.automatic and not await switches.may_start(session, owner_id=run.owner_id, stage=stage):
-        return False
+    if run.automatic:
+        off = await switches.switched_off(session, owner_id=run.owner_id, lock=True)
+        screened = posting.screened_content_hash == posting.content_hash
+        if off & HELD_BY[type(run)] or ("screening" in off and not screened):
+            return False
     if await _superseded(session, run, posting):
         return False
     if not run.automatic and not (isinstance(run, Evaluation) and run.for_screened_text):

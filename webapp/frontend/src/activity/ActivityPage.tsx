@@ -108,7 +108,7 @@ function Work({
   const stage = activity.stages.find((each) => each.step === step)
   const line = activity.lines.find((each) => each.step === step)
   const waits = stage ? heldBy(stage, activity.waits) : activity.waits
-  const off = switchedOff(stage ? [stage] : activity.stages)
+  const off = stage ? switchedOff(stage, activity.switched_off) : activity.switched_off
   return (
     <>
       <div className="activity-head">
@@ -124,7 +124,7 @@ function Work({
         <HeldLine key={wait.id} wait={wait} asOf={activity.as_of} />
       ))}
       {off.map((each) => (
-        <SwitchedOffLine key={each} off={each} stages={activity.stages} at={step} />
+        <SwitchedOffLine key={each.stage} off={each} />
       ))}
       <div className="activity-work">
         <div>

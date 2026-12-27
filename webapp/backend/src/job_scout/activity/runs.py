@@ -156,9 +156,11 @@ def _runs(owner_id: uuid.UUID) -> Subquery:
 
 @dataclass(frozen=True)
 class Counted:
-    """How many of a stage's runs, of First Runs or not, have a status, by what they call."""
+    """How many of a stage's runs, automatic or not and of First Runs or not, have a status, by
+    what they call."""
 
     step: StageStep
+    automatic: bool
     first_run: bool
     status: RunStatus
     provider: Provider | None
@@ -171,7 +173,14 @@ async def counted(
 ) -> list[Counted]:
     """The stages' runs under way now, and those that ended since then."""
     runs = _runs(owner_id)
-    by = (runs.c.step, runs.c.first_run, runs.c.status, runs.c.provider, runs.c.model)
+    by = (
+        runs.c.step,
+        runs.c.automatic,
+        runs.c.first_run,
+        runs.c.status,
+        runs.c.provider,
+        runs.c.model,
+    )
     found = await session.execute(
         select(*by, func.count())
         .where(

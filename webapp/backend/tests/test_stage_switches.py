@@ -5,7 +5,8 @@ starts goes ahead. `test_activity` covers how that shows."""
 import asyncio
 import json
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -36,6 +37,8 @@ from job_scout.config import Settings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.fake import NO_DEAL_BREAKERS_JUDGED, FakeLlm, FakeModelLister
 from job_scout.llm.interface import Failure
+from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_runs.models import LlmRun
 from job_scout.owners import LOCAL_USER_ID
 from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.pipeline_extraction.tasks import PIPELINE_EXTRACTION, WORKER_EVALUATION
@@ -247,6 +250,72 @@ async def test_with_evaluation_off_extraction_goes_on_and_all_due_is_evaluated_o
     assert evaluated(fake_llm) == in_order
 
 
+@pytest.mark.parametrize("queued", [True, False])
+async def test_with_extraction_off_what_was_extracted_already_waits_for_its_evaluation(
+    api: httpx.AsyncClient,  # noqa: F811
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    queued: bool,
+) -> None:
+    await switch(api, False, "evaluation")
+    await ingested(api, *two())
+    await run_queued_tasks()
+    if queued:  # its Evaluations are in line as extraction is switched off
+        await switch(api, True, "evaluation")
+        await look(runtime)
+    await switch(api, False, "extraction")
+    await switch(api, True, "evaluation")
+    await run_queued_tasks()
+    await a_minute_passes(runtime, run_queued_tasks)
+
+    assert evaluated(fake_llm) == []
+    assert statuses(settings, "evaluation") == (["skipped"] * 2 if queued else [])
+    assert await due(api, "evaluation") == 2
+
+    await switch(api, True, "extraction")
+    await run_queued_tasks()
+    in_order = ["New", "Old"]
+    assert (extracted(fake_llm), evaluated(fake_llm)) == (in_order, in_order)
+
+
+@pytest.mark.parametrize("queued", [True, False])
+async def test_with_screening_off_a_later_text_of_a_posting_evaluated_anyway_waits_for_it(
+    api: httpx.AsyncClient,  # noqa: F811
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    queued: bool,
+) -> None:
+    """The user asked for the text it had: a later one is automatic work, on a text that is not
+    screened."""
+    await ingested(api, pulled("p1", title="First"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    await api.post(f"/api/job-postings/{posting_id}/evaluate-anyway")
+    await run_queued_tasks()
+    if not queued:
+        await switch(api, False, "screening")
+    await ingested(api, pulled("p1", title="Second"))
+    if queued:  # its extraction is in line as Screening is switched off
+        async with runtime.sessions() as session:
+            [run] = await pipeline_extraction.due_extraction(session, owner_id=LOCAL_USER_ID)
+            await llm_runs.commit_and_enqueue(
+                session, runtime.task_queue, FakeModelLister(), PIPELINE_EXTRACTION, run
+            )
+        await switch(api, False, "screening")
+    await run_queued_tasks()
+    await a_minute_passes(runtime, run_queued_tasks)
+    assert called(fake_llm) == dict.fromkeys(STAGES, ["First"])
+    assert statuses(settings, "extraction") == ["done", *(["skipped"] if queued else [])]
+
+    await switch(api, True, "screening")
+    await run_queued_tasks()
+    assert called(fake_llm) == dict.fromkeys(STAGES, ["First", "Second"])
+
+
 async def test_first_runs_work_is_held_as_the_rest_is(
     api: httpx.AsyncClient,  # noqa: F811
     runtime: Runtime,
@@ -372,26 +441,72 @@ def on_call(fake_llm: FakeLlm, stage: str, hook: Callable[[Any], Awaitable[None]
             fake_llm.evaluation.while_answering(hook)
 
 
+async def save_off(runtime: Runtime, stage: SwitchedStage) -> None:
+    async with runtime.sessions() as session:
+        await switches.save(
+            session, runtime.task_queue, owner_id=LOCAL_USER_ID, stage=stage, on=False
+        )
+
+
 async def test_a_run_may_start_on_a_switch_only_until_it_is_saved_as_off(
     runtime: Runtime,
 ) -> None:
     """A start under way as the user switches the stage off is seen through first, so once the
     switch is saved no run that had not started does."""
-
-    async def switched_off() -> None:
-        async with runtime.sessions() as saving:
-            await switches.save(
-                saving, runtime.task_queue, owner_id=LOCAL_USER_ID, stage="extraction", on=False
-            )
-
     async with runtime.sessions() as starting:
-        assert await switches.may_start(starting, owner_id=LOCAL_USER_ID, stage="extraction")
-        saving = asyncio.create_task(switched_off())
+        read = await switches.switched_off(starting, owner_id=LOCAL_USER_ID, lock=True)
+        assert read == frozenset()
+        saving = asyncio.create_task(save_off(runtime, "extraction"))
         await asyncio.sleep(0.3)
         assert not saving.done()
+
+        # Others start meanwhile: none waits behind the save, which waits for them
+        async with asyncio.timeout(5), runtime.sessions() as another:
+            await switches.switched_off(another, owner_id=LOCAL_USER_ID, lock=True)
+
         await starting.commit()
         await asyncio.wait_for(saving, timeout=5)
-        assert not await switches.may_start(starting, owner_id=LOCAL_USER_ID, stage="extraction")
+        read = await switches.switched_off(starting, owner_id=LOCAL_USER_ID, lock=True)
+        assert read == {"extraction"}
+
+
+@pytest.mark.parametrize("stage", STAGES)
+async def test_a_look_under_way_is_seen_through_before_its_stage_is_saved_as_off(
+    api: httpx.AsyncClient,  # noqa: F811
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    stage: SwitchedStage,
+) -> None:
+    """So no run is queued once the switch is saved, to fail for want of a key removed since,
+    say, and count as having read its posting."""
+    await switch(api, False, stage)
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    sql(settings, "UPDATE stage_switches SET switched_on = true")  # with no look asked for
+
+    async with runtime.sessions() as looking:
+        runs: Sequence[LlmRun]
+        match stage:
+            case "screening":
+                now = datetime.now(UTC)
+                runs = await screening.to_screen(looking, owner_id=LOCAL_USER_ID, now=now)
+            case "extraction":
+                runs = await pipeline_extraction.due_extraction(looking, owner_id=LOCAL_USER_ID)
+            case "evaluation":
+                runs = await pipeline_extraction.due_evaluation(looking, owner_id=LOCAL_USER_ID)
+        assert len(runs) == 1
+        saving = asyncio.create_task(save_off(runtime, stage))
+        await asyncio.sleep(0.3)
+        assert not saving.done()
+        await looking.rollback()
+        await asyncio.wait_for(saving, timeout=5)
+
+    assert (await api.delete("/api/settings/providers/anthropic/key")).is_success
+    await a_minute_passes(runtime, run_queued_tasks)
+    assert statuses(settings, stage) == []
+    assert called(fake_llm)[stage] == []
 
 
 # With waits in place
@@ -434,28 +549,22 @@ async def test_the_call_tried_for_a_refused_account_is_never_one_of_a_stage_swit
     run_queued_tasks: RunTasks,
     fake_llm: FakeLlm,
 ) -> None:
-    await switch(api, False, "evaluation")
-    await ingested(api, pulled("read", title="Read", ats_published_at=OLD))
-    await run_queued_tasks()  # extracted, and due its Evaluation
-    await switch(api, True, "evaluation")
     fake_llm.evaluation.respond_with(NO_CREDIT, NO_DEAL_BREAKERS_JUDGED)
-    await run_queued_tasks()
-    await ingested(
-        api, pulled("unread", title="Unread", ats_published_at=NEWEST), ats_board="globex"
-    )
+    await ingested(api, pulled("read", title="Read", ats_published_at=NEWEST))
+    await run_queued_tasks()  # extracted, and its Evaluation refused
+    await ingested(api, pulled("unread", title="Unread", ats_published_at=OLD), ats_board="globex")
     await run_queued_tasks()  # its extraction is held by the same refusal
-    extracted_before = extracted(fake_llm)
+    assert (extracted(fake_llm), evaluated(fake_llm)) == (["Read"], ["Read"])
 
-    await switch(api, False, "extraction")
+    await switch(api, False, "evaluation")
     await try_again(api)
     await run_queued_tasks()
 
     # The newest is passed over for the one whose stage is on, whose call lifts the wait
-    assert extracted(fake_llm) == extracted_before == ["Read"]
-    assert evaluated(fake_llm) == ["Read", "Read"]
+    assert (extracted(fake_llm), evaluated(fake_llm)) == (["Read", "Unread"], ["Read"])
     assert (await api.get("/api/waits")).json() == []
 
-    await switch(api, True, "extraction")
+    await switch(api, True, "evaluation")
     await run_queued_tasks()
     assert evaluated(fake_llm) == ["Read", "Read", "Unread"]
 

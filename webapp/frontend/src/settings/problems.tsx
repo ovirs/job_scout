@@ -70,7 +70,7 @@ const SWITCHED_OFF: Record<SwitchedStage, { detail: string; stages: Stage[] }> =
     stages: ['screen', 'read', 'evaluate'],
   },
   extraction: {
-    detail: 'Postings that screened in wait to be read, and only then are they evaluated.',
+    detail: 'Postings that screened in wait to be read, and none is evaluated until then.',
     stages: ['read', 'evaluate'],
   },
   evaluation: { detail: 'Postings wait to be evaluated.', stages: ['evaluate'] },

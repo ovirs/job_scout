@@ -4787,6 +4787,13 @@
             "type": "array",
             "title": "Waits"
           },
+          "switched_off": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffRead"
+            },
+            "type": "array",
+            "title": "Switched Off"
+          },
           "stages": {
             "items": {
               "$ref": "#/components/schemas/StageRead"
@@ -4823,6 +4830,7 @@
           "worker",
           "looks",
           "waits",
+          "switched_off",
           "stages",
           "running",
           "lines",
@@ -11069,6 +11077,24 @@
           "supported"
         ],
         "title": "SupportedAts"
+      },
+      "SwitchedOffRead": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/SwitchedStage"
+          },
+          "postings": {
+            "type": "integer",
+            "title": "Postings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "postings"
+        ],
+        "title": "SwitchedOffRead",
+        "description": "A stage switched off in Settings."
       },
       "SwitchedStage": {
         "type": "string",

@@ -60,6 +60,10 @@ export type ActivityRead = {
      */
     waits: Array<WaitRead>;
     /**
+     * Switched Off
+     */
+    switched_off: Array<SwitchedOffRead>;
+    /**
      * Stages
      */
     stages: Array<StageRead>;
@@ -3319,6 +3323,19 @@ export type SupportedAts = {
      * Supported
      */
     supported: Array<string>;
+};
+
+/**
+ * SwitchedOffRead
+ *
+ * A stage switched off in Settings.
+ */
+export type SwitchedOffRead = {
+    stage: SwitchedStage;
+    /**
+     * Postings
+     */
+    postings: number;
 };
 
 export type SwitchedStage = 'screening' | 'extraction' | 'evaluation';

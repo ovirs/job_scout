@@ -131,9 +131,9 @@ async def test_activity_says_which_stages_are_held_by_a_switch_and_links_to_it(
     line = page.get_by_text("Extraction is switched off in Settings. Holds 2 postings.")
     await expect(line).to_have_count(1)
 
-    # Under a later stage's card too, which has none of the work itself
+    # Under a later stage's card too, which has none of the work yet
     await evaluation.click()
-    await expect(page.get_by_text("Holds 2 postings before Evaluation.")).to_be_visible()
+    await expect(line).to_be_visible()
     await page.get_by_role("button", name="Screening").click()
     await expect(page.get_by_text("Holds 2 postings")).to_be_hidden()
     await extraction.click()

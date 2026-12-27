@@ -8,12 +8,14 @@ never counts as having read its posting, so the posting stays due, and is queued
 newest published first, once the stage is back on. A run under way finishes, and what the user
 starts always runs.
 
-Whether a run may start is read locked, in the transaction that marks it running, and saving locks
-the switch for change. So once a stage is saved as off, no run that had not started does. That
-lock comes after any on a price, a wait or a run, and before any on the screening settings or a
-posting. Whoever saves holds no other.
+What holds a later stage's work too is for `pipeline_extraction` to say.
+
+A look that queues runs, and a run as it starts, read the switches locked until their transaction
+ends, and saving waits for them. So once a stage is saved as off, none of its runs is queued, and
+none that had not started does.
 """
 
+import asyncio
 import uuid
 from typing import Literal, get_args
 
@@ -29,29 +31,31 @@ from job_scout.settings.models import StageSwitch
 type SwitchedStage = Literal["screening", "extraction", "evaluation"]
 STAGES: tuple[SwitchedStage, ...] = get_args(SwitchedStage.__value__)
 
-# The look that queues each stage's due work
-LOOKS: dict[SwitchedStage, str] = {
-    "screening": queue.SCREENING_TASK,
-    "extraction": queue.PIPELINE_WORK_TASK,
-    "evaluation": queue.PIPELINE_WORK_TASK,
+# The looks that queue the work each stage held
+LOOKS: dict[SwitchedStage, tuple[str, ...]] = {
+    "screening": (queue.SCREENING_TASK, queue.PIPELINE_WORK_TASK),
+    "extraction": (queue.PIPELINE_WORK_TASK,),
+    "evaluation": (queue.PIPELINE_WORK_TASK,),
 }
 
+# How often saving looks whether those reading the switches locked are done
+SAVE_TRIED_EVERY = 0.02  # seconds
 
-async def switched_off(session: AsyncSession, *, owner_id: uuid.UUID) -> frozenset[SwitchedStage]:
-    """The stages the owner has switched off."""
+
+async def switched_off(
+    session: AsyncSession, *, owner_id: uuid.UUID, lock: bool = False
+) -> frozenset[SwitchedStage]:
+    """The stages the owner has switched off. With `lock`, none changes until the transaction
+    ends, though others may read them locked too: for what queues or starts a run by them. It
+    may be taken in any order with other locks (see `save`)."""
+    if lock:
+        await session.execute(select(func.pg_advisory_xact_lock_shared(_lock_key(owner_id))))
     found = await session.scalars(
         select(StageSwitch.stage).where(
             StageSwitch.owner_id == owner_id, StageSwitch.switched_on.is_(False)
         )
     )
     return frozenset(found)
-
-
-async def may_start(session: AsyncSession, *, owner_id: uuid.UUID, stage: SwitchedStage) -> bool:
-    """Whether an automatic run of the stage may start now. The switch does not change until the
-    transaction ends, though others may read it."""
-    await session.execute(select(func.pg_advisory_xact_lock_shared(_lock_key(owner_id))))
-    return stage not in await switched_off(session, owner_id=owner_id)
 
 
 async def save(
@@ -62,8 +66,14 @@ async def save(
     stage: SwitchedStage,
     on: bool,
 ) -> None:
-    """Switch the stage on or off, committed. Switched on, its due work is queued at once."""
-    await session.execute(select(func.pg_advisory_xact_lock(_lock_key(owner_id))))
+    """Switch the stage on or off, committed. Switched on, its due work is queued at once.
+
+    Tries for the lock rather than wait in line for it: whoever reads the switches locked would
+    wait behind it there, while holding a run that another reader waits for, say, and so none
+    would ever end. As it is, a reader waits only for a save that has the lock, which waits for
+    nothing."""
+    while not await session.scalar(select(func.pg_try_advisory_xact_lock(_lock_key(owner_id)))):
+        await asyncio.sleep(SAVE_TRIED_EVERY)
     await session.execute(
         insert(StageSwitch)
         .values(owner_id=owner_id, stage=stage, switched_on=on)
@@ -73,7 +83,8 @@ async def save(
     )
     await session.commit()
     if on:
-        await queue.look_soon(task_queue, LOOKS[stage])
+        for look in LOOKS[stage]:
+            await queue.look_soon(task_queue, look)
 
 
 def _lock_key(owner_id: uuid.UUID) -> ColumnElement[int]:
