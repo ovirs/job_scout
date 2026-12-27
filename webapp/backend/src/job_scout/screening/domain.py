@@ -240,6 +240,15 @@ async def to_screen(
     )
     if "screening" in await switches.switched_off(session, owner_id=owner_id, lock=True):
         return []
+    # Those still in line from before Screening was switched off and on would take the room of
+    # newer postings pulled meanwhile: queued again with them, the newest go first
+    back_on = await switches.switched_at(session, owner_id=owner_id, stage="screening")
+    if back_on is not None:
+        await llm_runs.skip_not_started(
+            session,
+            ScreeningRun,
+            and_(ScreeningRun.owner_id == owner_id, ScreeningRun.queued_at < back_on),
+        )
     under_way = await session.execute(
         select(JobPosting.in_first_run, func.count())
         .select_from(ScreeningRun)

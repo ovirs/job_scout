@@ -17,6 +17,7 @@ none that had not started does.
 
 import asyncio
 import uuid
+from datetime import datetime
 from typing import Literal, get_args
 
 import procrastinate
@@ -58,6 +59,18 @@ async def switched_off(
     return frozenset(found)
 
 
+async def switched_at(
+    session: AsyncSession, *, owner_id: uuid.UUID, stage: SwitchedStage
+) -> datetime | None:
+    """When the owner last switched the stage on or off, if ever."""
+    found: datetime | None = await session.scalar(
+        select(StageSwitch.switched_at).where(
+            StageSwitch.owner_id == owner_id, StageSwitch.stage == stage
+        )
+    )
+    return found
+
+
 async def save(
     session: AsyncSession,
     task_queue: procrastinate.App,
@@ -74,11 +87,14 @@ async def save(
     nothing."""
     while not await session.scalar(select(func.pg_try_advisory_xact_lock(_lock_key(owner_id)))):
         await asyncio.sleep(SAVE_TRIED_EVERY)
+    turned = {"switched_on": on, "switched_at": func.clock_timestamp()}
     await session.execute(
         insert(StageSwitch)
-        .values(owner_id=owner_id, stage=stage, switched_on=on)
+        .values(owner_id=owner_id, stage=stage, **turned)
         .on_conflict_do_update(
-            index_elements=[StageSwitch.owner_id, StageSwitch.stage], set_={"switched_on": on}
+            index_elements=[StageSwitch.owner_id, StageSwitch.stage],
+            set_=turned,
+            where=StageSwitch.switched_on.is_distinct_from(on),
         )
     )
     await session.commit()

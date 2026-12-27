@@ -625,7 +625,12 @@ async def test_what_the_user_asked_to_evaluate_anyway_is_held_by_screening_until
     held = await switched_off(api)
     assert (held["extraction"], held["evaluation"]) == (([], ["screening"]),) * 2
 
-    sql(settings, "UPDATE job_postings SET screened_in = true")
+    # Its text edited once it screened in, with no Screening due that would say so
+    sql(settings, "UPDATE job_postings SET screened_in = true, screened_content_hash = NULL")
+    assert (await shown(api))["switched_off"] == [{"stage": "screening", "postings": 1}]
+    assert (await switched_off(api))["extraction"] == ([], ["screening"])
+
+    sql(settings, "UPDATE job_postings SET screened_content_hash = content_hash")
     assert (await shown(api))["switched_off"] == [{"stage": "screening", "postings": 0}]
     assert (await switched_off(api))["extraction"] == ([], [])
 

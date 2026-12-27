@@ -14,6 +14,7 @@ import psycopg
 import pytest
 from board_helpers import ingested, pulled
 from clipping_helpers import save_manual_entry
+from sqlalchemy import select
 from test_applications import start
 from test_cover_letters import a_letter, cover_letter, generate
 from test_pipeline_extraction import (
@@ -46,6 +47,7 @@ from job_scout.runtime import Runtime
 from job_scout.screening import domain as screening
 from job_scout.screening.tasks import SCREENING
 from job_scout.settings import switches
+from job_scout.settings.models import StageSwitch
 from job_scout.settings.switches import SwitchedStage
 
 RunTasks = Callable[[], Awaitable[None]]
@@ -175,6 +177,38 @@ async def test_with_screening_off_new_postings_wait_unscreened_until_it_is_on_ag
 
     newest_first = ["New", "Old"]
     assert called(fake_llm) == dict.fromkeys(STAGES, newest_first)
+
+
+async def test_postings_pulled_while_screening_was_off_go_ahead_of_older_ones_still_in_line(
+    api: httpx.AsyncClient,  # noqa: F811
+    runtime: Runtime,
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Though the older ones fill all the room there is under way."""
+    monkeypatch.setattr(screening, "QUEUED_AT_MOST", 2)
+    await ingested(api, *two())
+    await look(runtime)
+    assert statuses(settings, "screening") == ["queued"] * 2
+    await switch(api, False, "screening")
+    newest = pulled("newest", title="Newest", ats_published_at="2027-01-01T00:00:00Z")
+    await ingested(api, newest, ats_board="globex")
+
+    await switch(api, True, "screening")
+    await run_queued_tasks()
+
+    assert screened(fake_llm)[:2] == ["Newest", "New"]
+    await a_minute_passes(runtime, run_queued_tasks)
+    assert screened(fake_llm) == ["Newest", "New", "Old"]
+
+    # Saved as it is already, it queues nothing afresh
+    turned = select(StageSwitch.switched_at)
+    async with runtime.sessions() as session:
+        before = (await session.scalars(turned)).all()
+        await switch(api, True, "screening")
+        assert (await session.scalars(turned)).all() == before
 
 
 async def test_with_screening_off_only_postings_screened_in_on_their_current_text_go_on(

@@ -98,10 +98,11 @@ def is_cleared_for_evaluation(posting: JobPosting) -> bool:
 
 
 def screened_in_on_its_text() -> ColumnElement[bool]:
-    """A Pipeline posting whose current text screened in, in a query, whatever the user asked."""
+    """A Pipeline posting whose current text screened in, in a query, whatever the user asked.
+    Never null, so that it can be negated: an edit leaves `screened_in` with no hash."""
     return and_(
         JobPosting.screened_in.is_(True),
-        JobPosting.screened_content_hash == JobPosting.content_hash,
+        JobPosting.screened_content_hash.is_not_distinct_from(JobPosting.content_hash),
     )
 
 
