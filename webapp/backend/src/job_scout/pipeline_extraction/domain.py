@@ -221,11 +221,28 @@ async def _due(
     """The owner's postings that need a run of the table, the newest published first, up to
     `QUEUED_PER_LOOK`, locked until the transaction ends; but for those a step switched off
     holds. Gives up first on the owner's runs of the table that are stuck, automatic or for due
-    work, so that their postings get new ones.
+    work, and on the automatic ones in line since before such a step was last switched on or off,
+    so that their postings get new ones, in order.
 
     A posting the user is acting on at the same time, which locks it, is left to the next
     look. Those found are read again once locked, so that a run, a Triage or an Application
     committed in the meantime counts."""
+    off = await switches.switched_off(session, owner_id=owner_id, lock=True)
+    turned = await switches.last_turned(session, owner_id=owner_id, stages=HELD_BY[run_type])
+    await llm_runs.skip_not_started(
+        session,
+        run_type,
+        and_(
+            run_type.owner_id == owner_id,
+            run_type.queued_at < turned,
+            run_type.job_posting_id.in_(
+                select(JobPosting.id).where(
+                    JobPosting.owner_id == owner_id, JobPosting.ats.is_not(None)
+                )
+            ),
+        ),
+        wait=True,
+    )
     # A user-started run under way holds the posting's work back (see `_under_way`) only
     # while it is not lost
     await llm_runs.give_up_on_stuck(
@@ -234,7 +251,6 @@ async def _due(
         owner_id=owner_id,
         including=run_type.job_posting_id.in_(select(JobPosting.id).where(_due_work(owner_id))),
     )
-    off = await switches.switched_off(session, owner_id=owner_id, lock=True)
     if off & HELD_BY[run_type]:
         return []
     wanted = and_(_due_work(owner_id), needs)
@@ -431,17 +447,19 @@ async def still_wanted(session: AsyncSession, run: PipelineExtraction | Evaluati
     comes. An automatic one only while it is for the posting's current text (once the text
     changed, even back to the same, the new version is screened, and a run for it follows),
     that text screened in, or the user asked to evaluate the posting anyway, the user has not
-    acted on it, and no step switched off holds it. A user-started one always is, the user
-    having asked for it, unless it was asked for only with the rest, for the text that screened in
-    (see `applications.rerun_unacted`): that one only while its text is the current one, and
-    still screens in. None is, on any attempt, once a later run of the same step is under way
-    for the posting's current text, or done on it (see `_superseded`)."""
+    acted on it, and no step switched off holds it, nor did since it was queued. A user-started
+    one always is, the user having asked for it, unless it was asked for only with the rest, for
+    the text that screened in (see `applications.rerun_unacted`): that one only while its text is
+    the current one, and still screens in. None is, on any attempt, once a later run of the same
+    step is under way for the posting's current text, or done on it (see `_superseded`)."""
     posting = await session.get_one(JobPosting, run.job_posting_id)
     if posting.ats is None:
         return True  # a Manual Entry's, which the user started
     if run.automatic:
         off = await switches.switched_off(session, owner_id=run.owner_id, lock=True)
-        if off & HELD_BY[type(run)]:
+        holding = HELD_BY[type(run)]
+        turned = await switches.last_turned(session, owner_id=run.owner_id, stages=holding)
+        if off & holding or run.queued_at < turned:
             return False
         if "screening" in off and not job_postings.is_screened_in_on_its_text(posting):
             return False
