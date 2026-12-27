@@ -138,7 +138,12 @@ async def key(
 ) -> ProviderKey | None:
     """The owner's key for the Provider, in full, for calling it, with its tier; None without
     one."""
-    return (await keys(session, owner_id=owner_id)).get(provider)
+    found: ProviderKey | None = await session.scalar(
+        select(ProviderKey).where(
+            ProviderKey.owner_id == owner_id, ProviderKey.provider == provider
+        )
+    )
+    return found
 
 
 async def on_paid_tier(session: AsyncSession, *, owner_id: uuid.UUID) -> bool:

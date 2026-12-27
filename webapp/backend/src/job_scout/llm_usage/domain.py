@@ -57,14 +57,14 @@ async def record(
 ) -> None:
     """Record one answered call of the model choice, with the model the Provider reported,
     the tokens it used and what they cost at the chosen model's price when it was sent, or $0
-    for one made on a free tier. The prices are read here, locked, rather than before the
-    call: so a first price saved while the call was under way, which could not fill in its cost,
-    still counts. The caller commits."""
-    prices = await model_prices.read(session, owner_id=context.owner_id, lock=True)
-    price = prices.at(choice.provider, choice.model, called_at)
+    for one made on a free tier, whatever the price. The prices are read here, locked, rather
+    than before the call: so a first price saved while the call was under way, which could not
+    fill in its cost, still counts. The caller commits."""
     if free_tier:
         cost: Decimal | None = Decimal(0)
     else:
+        prices = await model_prices.read(session, owner_id=context.owner_id, lock=True)
+        price = prices.at(choice.provider, choice.model, called_at)
         cost = None if price is None else price.cost(usage)
     session.add(
         LlmCall(

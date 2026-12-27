@@ -316,6 +316,44 @@ async def test_thresholds_saved_in_another_tab_take_the_question_back(
     assert await saved_thresholds(client) == {"title": 0.4, "location": 0.4, "focus": 0.99}
 
 
+async def test_a_tier_changed_in_another_tab_takes_the_question_and_its_cost_back(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await tuned(client, fake_llm, run_queued_tasks)
+    before = await saved_thresholds(client)
+    await page.goto("/#/settings/screen")
+    await page.get_by_text("Advanced").click()
+    form = page.get_by_role("form", name="Posting Screening")
+    save = form.get_by_role("button", name="Save", exact=True)
+    ask = form.get_by_role("group", name="Confirm the Focus checks")
+    waiting = page.get_by_role("group", name="Waiting to be screened")
+    await form.get_by_label("Title").fill("0.4")
+    await save.click()
+    tiers = [
+        (True, "paid", "That costs less than $0.0001."),
+        (False, "free", "That costs nothing."),
+    ]
+    await expect(ask).to_contain_text("That costs nothing.")
+    for paid_tier, name, cost in tiers:
+        await set_paid_tier(client, paid_tier)
+
+        # Coming back to this tab refreshes what is saved
+        await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+
+        await expect(waiting).to_contain_text(f"Paced for Google's {name} tier.")
+        await expect(ask).to_be_hidden()
+        await expect(form.get_by_label("Title")).to_have_value("0.4")
+        assert await saved_thresholds(client) == before
+        await save.click()
+        await expect(ask).to_contain_text(cost)
+    await ask.get_by_role("button", name="Save and screen 1 posting").click()
+    await expect(form.get_by_text("Saved", exact=True)).to_be_visible()
+    assert await saved_thresholds(client) == {**before, "title": 0.4}
+
+
 async def test_a_save_that_would_check_more_than_was_shown_asks_again(
     page: Page,
     client: httpx.AsyncClient,

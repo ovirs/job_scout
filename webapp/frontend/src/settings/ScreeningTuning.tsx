@@ -78,10 +78,11 @@ function useSettled(value: string | null): string | null {
   return settled
 }
 
-/** What the user is asked to confirm: thresholds, over those saved then, and what saving them
- * would do. */
+/** What the user is asked to confirm: thresholds, over those saved and on the Google tier set
+ * then, and what saving them would do. */
 type Asked = {
   saved: PostingThresholdsBody
+  paidTier: boolean
   thresholds: PostingThresholdsBody
   preview: ThresholdsPreviewRead
 }
@@ -121,11 +122,13 @@ export function PostingThresholdsForm({ screening }: { screening: ScreeningRead 
   // The Focus checks the user is asked about, until confirmed or cancelled
   const [asked, setAsking] = useState<Asked | null>(null)
   // The question stands only while it is about what the form shows: thresholds saved elsewhere
-  // meanwhile, in another tab, change the fields not typed in, and what a save would do
+  // meanwhile, in another tab, change the fields not typed in, and what a save would do; the
+  // tier of the Google key changes what the checks cost
   const asking =
     asked !== null &&
     same(asked.thresholds, form.values) &&
-    same(asked.saved, screening.posting_thresholds)
+    same(asked.saved, screening.posting_thresholds) &&
+    asked.paidTier === screening.google_paid_tier
       ? asked
       : null
   // Whether a save was refused because it would do more than was shown
@@ -168,7 +171,12 @@ export function PostingThresholdsForm({ screening }: { screening: ScreeningRead 
     }
     setAsking(
       now.focus_checks.length > 0
-        ? { saved: screening.posting_thresholds, thresholds, preview: now }
+        ? {
+            saved: screening.posting_thresholds,
+            paidTier: screening.google_paid_tier,
+            thresholds,
+            preview: now,
+          }
         : null,
     )
     return now.focus_checks.length > 0
