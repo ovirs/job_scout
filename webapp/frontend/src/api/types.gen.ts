@@ -60,6 +60,10 @@ export type ActivityRead = {
      */
     waits: Array<WaitRead>;
     /**
+     * Switched Off
+     */
+    switched_off: Array<SwitchedOffRead>;
+    /**
      * Stages
      */
     stages: Array<StageRead>;
@@ -3249,6 +3253,10 @@ export type StageCountsRead = {
      * Held By
      */
     held_by: Array<number>;
+    /**
+     * Switched Off
+     */
+    switched_off: Array<SwitchedStage>;
 };
 
 /**
@@ -3264,6 +3272,37 @@ export type StageRead = {
 };
 
 export type StageStep = 'board_check' | 'screening' | 'extraction' | 'evaluation';
+
+/**
+ * StageSwitchSave
+ */
+export type StageSwitchSave = {
+    /**
+     * On
+     */
+    on: boolean;
+};
+
+/**
+ * StageSwitchesRead
+ *
+ * Whether each automatic stage is switched on. One that is off is paused: its automatic work
+ * waits until it is on again, while work the user starts goes ahead.
+ */
+export type StageSwitchesRead = {
+    /**
+     * Screening
+     */
+    screening: boolean;
+    /**
+     * Extraction
+     */
+    extraction: boolean;
+    /**
+     * Evaluation
+     */
+    evaluation: boolean;
+};
 
 export type Step = 'extraction' | 'evaluation' | 'cover_letter' | 'location_search_words';
 
@@ -3285,6 +3324,21 @@ export type SupportedAts = {
      */
     supported: Array<string>;
 };
+
+/**
+ * SwitchedOffRead
+ *
+ * A stage switched off in Settings.
+ */
+export type SwitchedOffRead = {
+    stage: SwitchedStage;
+    /**
+     * Postings
+     */
+    postings: number;
+};
+
+export type SwitchedStage = 'screening' | 'extraction' | 'evaluation';
 
 /**
  * TargetTitleRead
@@ -5394,6 +5448,52 @@ export type SaveFirstRunBudgetResponses = {
 };
 
 export type SaveFirstRunBudgetResponse = SaveFirstRunBudgetResponses[keyof SaveFirstRunBudgetResponses];
+
+export type GetStageSwitchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/stage-switches';
+};
+
+export type GetStageSwitchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: StageSwitchesRead;
+};
+
+export type GetStageSwitchesResponse = GetStageSwitchesResponses[keyof GetStageSwitchesResponses];
+
+export type SaveStageSwitchData = {
+    body: StageSwitchSave;
+    path: {
+        /**
+         * Stage
+         */
+        stage: 'screening' | 'extraction' | 'evaluation';
+    };
+    query?: never;
+    url: '/api/settings/stage-switches/{stage}';
+};
+
+export type SaveStageSwitchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveStageSwitchError = SaveStageSwitchErrors[keyof SaveStageSwitchErrors];
+
+export type SaveStageSwitchResponses = {
+    /**
+     * Successful Response
+     */
+    200: StageSwitchesRead;
+};
+
+export type SaveStageSwitchResponse = SaveStageSwitchResponses[keyof SaveStageSwitchResponses];
 
 export type ListOfferedModelsData = {
     body?: never;

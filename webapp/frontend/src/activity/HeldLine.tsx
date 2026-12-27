@@ -1,7 +1,8 @@
-import type { WaitRead } from '../api/types.gen'
+import type { SwitchedOffRead, WaitRead } from '../api/types.gen'
 import { day } from '../CapNotices'
 import { PROVIDER_NAMES } from '../ModelChoiceFields'
 import { sectionHref } from '../settings/sections'
+import { SECTION_OF_SWITCH, SWITCH_NAMES } from '../settings/switches'
 import { TryAgain } from '../TryAgain'
 import { clock, lasted, plural } from './words'
 
@@ -14,6 +15,17 @@ export function HeldLine({ wait, asOf }: { wait: WaitRead; asOf: string }) {
       <Release wait={wait} asOf={asOf} />
       {wait.detail && <small>{wait.detail}</small>}
       {wait.reason === 'account' && <TryAgain wait={wait} />}
+    </div>
+  )
+}
+
+/** A stage switched off holds work: how many postings, and where to switch it on. */
+export function SwitchedOffLine({ off: { stage, postings } }: { off: SwitchedOffRead }) {
+  return (
+    <div className="held-line">
+      <strong>{SWITCH_NAMES[stage]} is switched off in Settings</strong>.{' '}
+      {postings === 0 ? 'Holds no posting yet.' : `Holds ${plural(postings, 'posting')}.`} Released
+      once you <a href={sectionHref(SECTION_OF_SWITCH[stage])}>switch it on in Settings</a>.
     </div>
   )
 }

@@ -5,7 +5,9 @@ import { Loading } from '../Waiting'
 import { spentThisMonth, STEP_OF_STAGE } from './overview'
 import { Field } from './pieces'
 import { SECTION_NAMES } from './sections'
+import { StageSwitch } from './StageSwitch'
 import { StepDefault } from './StepDefault'
+import { SWITCH_OF_SECTION } from './switches'
 
 type StepStage = keyof typeof STEP_OF_STAGE
 
@@ -41,6 +43,8 @@ export function StepSection({ stage }: { stage: StepStage }) {
     <>
       <h3>{SECTION_NAMES[stage]}</h3>
       <p className="hint">{does}</p>
+      {/* Writing has none: it never runs by itself */}
+      {stage !== 'write' && <StageSwitch key={stage} stage={SWITCH_OF_SECTION[stage]} />}
       <Field label="Default model" say="A run takes it when it is queued">
         <StepDefault step={STEP_OF_STAGE[stage]} />
         <p className="hint">

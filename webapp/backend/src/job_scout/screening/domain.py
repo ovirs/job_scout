@@ -26,6 +26,10 @@ A run is automatic work: it waits behind every user-started run, and waits off t
 Google refuses calls because of the account, say (see `waits`). Its calls are recorded with their
 tokens.
 
+While the owner has Screening switched off (see `settings.switches`), no look queues a run, and
+one that has not started is skipped as its turn comes: the postings wait, unscreened, and none
+goes on without its Screening.
+
 Without a Google key, or without a Target Title and an Acceptable Location, nothing is
 screened: the postings are stored unscreened, and wait. No keyword rule stands in.
 
@@ -67,7 +71,7 @@ from job_scout.screening.questions import (
 )
 from job_scout.screening_rules import domain as screening_rules
 from job_scout.screening_rules.models import ScreeningRulesVersion
-from job_scout.settings import caps
+from job_scout.settings import caps, switches
 from job_scout.settings import domain as provider_settings
 from job_scout.settings import screening as screening_settings
 from job_scout.settings.models import ProviderKey
@@ -221,8 +225,9 @@ async def to_screen(
     postings and as many for the others, so that a limit that holds one kind never keeps the
     other off the queue, and return them for the caller to commit and enqueue. Gives up first
     on runs that are stuck, and on those still waiting to call a model switched away from, held
-    for its price say, so that their postings are screened again. Locked for the owner until the
-    transaction ends, so that two looks never queue the same posting twice."""
+    for its price say, so that their postings are screened again. None while the owner has
+    Screening switched off. Locked for the owner until the transaction ends, so that two looks
+    never queue the same posting twice."""
     await _lock(session, owner_id)
     found = await basis(session, owner_id=owner_id)
     if found is None:
@@ -233,6 +238,8 @@ async def to_screen(
         ScreeningRun,
         and_(ScreeningRun.owner_id == owner_id, ScreeningRun.requested_model != found.model),
     )
+    if "screening" in await switches.switched_off(session, owner_id=owner_id, lock=True):
+        return []
     under_way = await session.execute(
         select(JobPosting.in_first_run, func.count())
         .select_from(ScreeningRun)
@@ -288,7 +295,8 @@ def _to_queue(owner_id: uuid.UUID, found: Basis, now: datetime) -> ColumnElement
 
 async def unqueued(session: AsyncSession, *, owner_id: uuid.UUID) -> list[llm_runs.Unqueued]:
     """The owner's postings due a Screening run that no look has queued yet, for want of room
-    (see `QUEUED_AT_MOST`) or since none ran since: First Runs' apart from the others."""
+    (see `QUEUED_AT_MOST`), since none ran since, or while Screening is switched off: First Runs'
+    apart from the others."""
     found = await basis(session, owner_id=owner_id)
     if found is None:
         return []
@@ -363,7 +371,10 @@ async def backlog(session: AsyncSession, *, owner_id: uuid.UUID) -> Backlog:
 
 
 async def held(session: AsyncSession, *, owner_id: uuid.UUID, now_waiting: Sequence[Wait]) -> Held:
-    """Which of the owner's postings wait for their Screening because of one of these waits."""
+    """Which of the owner's postings wait for their Screening because of one of these waits:
+    none while Screening is switched off, which holds them instead."""
+    if "screening" in await switches.switched_off(session, owner_id=owner_id):
+        return Held(ongoing=False, first_run=False)
     found = await basis(session, owner_id=owner_id) if now_waiting else None
     if found is None:  # there is nothing to screen with, whatever waits
         return Held(ongoing=False, first_run=False)
@@ -404,8 +415,11 @@ class Inputs:
 async def still_wanted(session: AsyncSession, run: ScreeningRun) -> bool:
     """Whether the posting still needs the run as its turn comes, on each attempt: not once
     the model was switched, nor once the posting closed, or has every score it needs,
-    thresholds tightened since having taken its Focus check away, say. Without Screening Rules
-    to screen against it is wanted, for `gather` to say why it cannot run."""
+    thresholds tightened since having taken its Focus check away, say; nor while the owner has
+    Screening switched off, which leaves the posting due. Without Screening Rules to screen
+    against it is wanted, for `gather` to say why it cannot run."""
+    if "screening" in await switches.switched_off(session, owner_id=run.owner_id, lock=True):
+        return False
     settings = await screening_settings.read(session, owner_id=run.owner_id, lock=True)
     # Read again, for `gather` too: it may have closed or changed while a save held the lock
     posting = await session.get_one(JobPosting, run.job_posting_id, populate_existing=True)

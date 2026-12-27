@@ -186,6 +186,26 @@ async def counted(
     return [Counted(*row) for row in found]
 
 
+async def not_started(
+    session: AsyncSession, *, owner_id: uuid.UUID, step: StageStep
+) -> dict[bool, set[int]]:
+    """The postings with an automatic run of the stage that has not started, in the queue or held
+    by a wait: by whether the run is a First Run's."""
+    runs = _runs(owner_id)
+    found = await session.execute(
+        select(runs.c.first_run, runs.c.posting_id).where(
+            runs.c.step == step,
+            runs.c.automatic,
+            runs.c.status.in_(("queued", "waiting")),
+            runs.c.posting_id.is_not(None),
+        )
+    )
+    postings: dict[bool, set[int]] = {True: set(), False: set()}
+    for first_run, posting_id in found:
+        postings[first_run].add(posting_id)
+    return postings
+
+
 def _tasks(status: ColumnElement[Any]) -> CTE:
     """The tasks of runs on the queue with this status."""
     earlier_attempts = cast(JOBS.c.args["earlier_attempts"].astext, Integer)

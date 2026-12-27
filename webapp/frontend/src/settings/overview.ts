@@ -4,6 +4,7 @@ import {
   getFirstRunBudgetOptions,
   getLlmUsageOptions,
   getScreeningOptions,
+  getStageSwitchesOptions,
   listAtsFrequenciesOptions,
   listDefaultsOptions,
   listDefaultsQueryKey,
@@ -28,6 +29,7 @@ import type {
   SearchProviderRead,
   SearchRequestsRead,
   SpentRead,
+  StageSwitchesRead,
   Step,
   WaitRead,
 } from '../api/types.gen'
@@ -47,6 +49,7 @@ export type Overview = {
   budget?: FirstRunBudgetRead
   usage?: LlmUsageRead
   waits?: WaitRead[]
+  switches?: StageSwitchesRead
 }
 
 /** The overview, and whether any part of it could not be loaded. */
@@ -62,6 +65,7 @@ export function useOverview(): { overview: Overview; failed: boolean } {
   const budget = useQuery(getFirstRunBudgetOptions())
   const usage = useQuery(getLlmUsageOptions())
   const waits = useQuery(listWaitsOptions())
+  const switches = useQuery(getStageSwitchesOptions())
   useReadAgainOnNewListing(models.data)
   return {
     overview: {
@@ -76,6 +80,7 @@ export function useOverview(): { overview: Overview; failed: boolean } {
       budget: budget.data,
       usage: usage.data,
       waits: waits.data,
+      switches: switches.data,
     },
     failed: [
       providers,
@@ -89,6 +94,7 @@ export function useOverview(): { overview: Overview; failed: boolean } {
       budget,
       usage,
       waits,
+      switches,
     ].some((query) => query.isError),
   }
 }

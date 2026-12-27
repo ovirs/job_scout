@@ -5,6 +5,7 @@ import { Loading } from '../Waiting'
 import { Advanced, Field } from './pieces'
 import { PostingThresholdsForm, ScreeningModelForm } from './ScreeningTuning'
 import { sectionHref } from './sections'
+import { StageSwitch } from './StageSwitch'
 
 /** Screening: the model it runs on, the open postings waiting to be screened, and the scores a
  * posting must reach. */
@@ -18,6 +19,7 @@ export function ScreenSection() {
         Every open posting pulled from a board is screened against your Screening Rules on Google's
         Gemini Decisions API, with your Google key, and again when your Screening Rules change.
       </p>
+      <StageSwitch stage="screening" />
       <Field label="What must match" say="Target Titles, Focuses and Acceptable Locations">
         <a href="#/screening-rules">Screening Rules</a>
       </Field>

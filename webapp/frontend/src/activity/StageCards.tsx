@@ -1,4 +1,11 @@
-import type { ActivityRead, StageCountsRead, StageRead, WaitRead } from '../api/types.gen'
+import type {
+  ActivityRead,
+  StageCountsRead,
+  StageRead,
+  SwitchedOffRead,
+  WaitRead,
+} from '../api/types.gen'
+import { SWITCH_NAMES } from '../settings/switches'
 import { Ago } from './Ago'
 import { waitHeadline } from './HeldLine'
 import { type Card, n, RUN_STEPS, todo } from './words'
@@ -48,6 +55,7 @@ export function StageCards({
           key={stage.step}
           stage={stage}
           waits={activity.waits}
+          allOff={activity.switched_off}
           live={activity.worker.running}
           pressed={picked === stage.step}
           onClick={() => onPick(stage.step)}
@@ -108,12 +116,14 @@ function EtlCard(props: {
 function StageCard({
   stage,
   waits,
+  allOff,
   live,
   pressed,
   onClick,
 }: {
   stage: StageRead
   waits: WaitRead[]
+  allOff: SwitchedOffRead[]
   live: boolean // whether the worker is there to run what runs
   pressed: boolean
   onClick: () => void
@@ -123,11 +133,12 @@ function StageCard({
   const left = sum(todo)
   const running = sum((counts) => counts.running)
   const held = heldBy(stage, waits)
+  const off = switchedOff(stage, allOff)
   return (
     <li>
       <button
         type="button"
-        className={`stage-card${held.length > 0 ? ' held' : ''}`}
+        className={`stage-card${held.length + off.length > 0 ? ' held' : ''}`}
         aria-pressed={pressed}
         onClick={onClick}
       >
@@ -154,6 +165,11 @@ function StageCard({
               Held: {waitHeadline(wait)}
             </span>
           ))}
+          {off.map(({ stage: each }) => (
+            <span key={each} className="stage-held">
+              Held: {each !== stage.step && `${SWITCH_NAMES[each]} is `}switched off in Settings
+            </span>
+          ))}
         </span>
         <span className="stage-foot">
           <span>{n(sum((counts) => counts.done))} done in 24 h</span>
@@ -168,6 +184,12 @@ function StageCard({
 export function heldBy(stage: StageRead, waits: WaitRead[]): WaitRead[] {
   const ids = [...stage.first_runs.held_by, ...stage.ongoing.held_by]
   return waits.filter((wait) => ids.includes(wait.id))
+}
+
+/** The stages switched off that hold what is to do at this stage, for First Runs or not. */
+export function switchedOff(stage: StageRead, off: SwitchedOffRead[]): SwitchedOffRead[] {
+  const holding = [...stage.first_runs.switched_off, ...stage.ongoing.switched_off]
+  return off.filter((each) => holding.includes(each.stage))
 }
 
 function Failures({ count, of }: { count: number; of?: number }) {

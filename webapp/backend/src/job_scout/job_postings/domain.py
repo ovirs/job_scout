@@ -88,21 +88,27 @@ def cleared_for_evaluation() -> ColumnElement[bool]:
     """A Pipeline posting cleared for its extraction and Evaluation, in a query: its current
     text screened in (ADR 0002), or the user asked to evaluate it anyway. No other Pipeline
     posting is extracted or evaluated."""
-    return or_(
-        JobPosting.evaluate_anyway.is_(True),
-        and_(
-            JobPosting.screened_in.is_(True),
-            JobPosting.screened_content_hash == JobPosting.content_hash,
-        ),
-    )
+    return or_(JobPosting.evaluate_anyway.is_(True), screened_in_on_its_text())
 
 
 def is_cleared_for_evaluation(posting: JobPosting) -> bool:
     """Whether the Pipeline posting is cleared for its extraction and Evaluation (see
     `cleared_for_evaluation`)."""
-    return posting.evaluate_anyway or (
-        posting.screened_in is True and posting.screened_content_hash == posting.content_hash
+    return posting.evaluate_anyway or is_screened_in_on_its_text(posting)
+
+
+def screened_in_on_its_text() -> ColumnElement[bool]:
+    """A Pipeline posting whose current text screened in, in a query, whatever the user asked.
+    Never null, so that it can be negated: an edit leaves `screened_in` with no hash."""
+    return and_(
+        JobPosting.screened_in.is_(True),
+        JobPosting.screened_content_hash.is_not_distinct_from(JobPosting.content_hash),
     )
+
+
+def is_screened_in_on_its_text(posting: JobPosting) -> bool:
+    """Whether the Pipeline posting's current text screened in (see `screened_in_on_its_text`)."""
+    return posting.screened_in is True and posting.screened_content_hash == posting.content_hash
 
 
 def awaits_screening() -> ColumnElement[bool]:
