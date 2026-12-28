@@ -1844,6 +1844,10 @@ export type JobPostingDetailRead = {
      * Company Logo Url
      */
     company_logo_url: string | null;
+    /**
+     * Work Coming
+     */
+    work_coming: boolean;
 };
 
 /**

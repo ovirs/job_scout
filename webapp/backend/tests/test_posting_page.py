@@ -28,11 +28,12 @@ from test_screening_thresholds import (
     screened,
     switch,
 )
+from test_stage_switches import switch as switch_stage
 from test_watchlist import watched, watchlist
 from test_watchlist_view import sql
 
 from job_scout.config import Settings
-from job_scout.llm.fake import FakeDecisions
+from job_scout.llm.fake import FakeDecisions, FakeLlm
 from job_scout.llm.interface import Failure
 
 RunTasks = Callable[[], Awaitable[None]]
@@ -54,6 +55,64 @@ async def detail(api: httpx.AsyncClient, posting_id: int) -> dict[str, Any]:  # 
 
 def given_to_another_owner(settings: Settings, table: str, row_id: int) -> None:
     sql(settings, f"UPDATE {table} SET owner_id = %s WHERE id = %s", uuid.uuid4(), row_id)
+
+
+# Whether more of its work is coming
+
+
+async def test_work_is_coming_from_its_screening_until_its_evaluation_ends(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+) -> None:
+    seen: list[bool] = []
+
+    async def look(_: object) -> None:
+        seen.append((await detail(api, (await posting(api, "p1"))["id"]))["work_coming"])
+
+    fake_llm.pipeline_extraction.while_answering(look)
+    fake_llm.evaluation.while_answering(look)
+    # Its facts will never come, and nothing is left to wait for all the same
+    fake_llm.pipeline_extraction.respond_with(Failure("rejected", "No facts"))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    await look(None)
+    assert seen == [True, True, False]
+    after = await detail(api, (await posting(api, "p1"))["id"])
+    assert (after["extracted_fields"], after["evaluation_status"]) == (None, "done")
+
+
+async def test_no_work_is_coming_while_a_stage_switched_off_holds_it(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+) -> None:
+    await switch_stage(api, False, "extraction")
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    held = await detail(api, posting_id)
+    assert (held["screened_in"], held["work_coming"]) == (True, False)
+
+    await switch_stage(api, True, "extraction")
+
+    assert (await detail(api, posting_id))["work_coming"] is True
+
+
+async def test_no_work_is_coming_for_a_screened_out_posting_evaluated_once(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.1)}})
+    assert (await detail(api, ids[NEAR]))["work_coming"] is False
+
+    queued = await api.post(f"/api/job-postings/{ids[NEAR]}/evaluations", json={})
+    assert queued.is_success, queued.text
+
+    assert (await detail(api, ids[NEAR]))["work_coming"] is True
+    await run_queued_tasks()
+    assert (await detail(api, ids[NEAR]))["work_coming"] is False
 
 
 # Its Screening runs
@@ -137,6 +196,29 @@ async def test_a_failed_run_says_why_and_the_next_asks_only_what_it_was_not_answ
     latest, before = (await screenings(api, one["id"]))["runs"]
     assert (latest["status"], latest["focus_only"]) == ("done", True)
     assert (before["status"], before["focus_only"]) == ("failed", False)
+
+
+async def test_a_failed_focus_only_run_stays_one_once_its_check_is_confirmed_again(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    fake_decisions.respond_with(Failure("rejected", "Google rejected the request"))
+    await confirm(api, title=0.4)
+    await run_queued_tasks()
+    assert (await save(api)).status_code == 204
+    fake_decisions.respond_with({})
+    await confirm(api, title=0.4)
+    await run_queued_tasks()
+
+    runs = (await screenings(api, ids[NEAR]))["runs"]
+
+    assert [(run["status"], run["focus_only"]) for run in runs] == [
+        ("done", True),
+        ("failed", True),
+        ("done", False),
+    ]
 
 
 async def test_a_posting_asked_everything_again_is_no_focus_only_run(

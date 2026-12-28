@@ -1,6 +1,7 @@
 """A Job Posting's own page: its description to read, with what the user decides it by beside
 it, on a desktop and on a phone. What it reads is tested through the API."""
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -8,25 +9,31 @@ from typing import Any
 import httpx
 import pytest
 from board_helpers import ingested, pulled
-from clipping_helpers import PASTED_TEXT, save_manual_entry
-from playwright.async_api import Locator, Page, ViewportSize, expect
+from clipping_helpers import PASTED_TEXT, save_manual_entry, submit_and_extract
+from conftest import DEFAULT_CHOICE
+from playwright.async_api import Locator, Page, Route, ViewportSize, expect
 from test_browser_logos import ICON, loaded, logo
 from test_evaluations import a_result, a_verdict, add_deal_breaker
 from test_logos import kept
+from test_model_prices import PRICED
 from test_pipeline_extraction import posting, triage
 from test_screening import BACKEND, DATA, PLATFORM, noul, rules
 from test_screening_rules import title
 from test_screening_thresholds import (
+    D1,
+    D2,
     NEAR,
     api,  # noqa: F401  # a fixture
     confirm,
     fake_decisions,  # noqa: F401  # a fixture
     save,
     screened,
+    switch,
 )
+from test_watchlist import watchlist
 
 from job_scout.llm import Failure
-from job_scout.llm.fake import NO_FACTS, FakeDecisions, FakeLlm
+from job_scout.llm.fake import NO_FACTS, FakeDecisions, FakeLlm, FakeModelLister
 
 pytestmark = pytest.mark.browser
 
@@ -135,6 +142,13 @@ async def in_view(page: Page, element: Locator) -> bool:
         }"""
     )
     return seen
+
+
+async def pass_time(page: Page, seconds: int) -> None:
+    """Move the page's clock on, leaving each request it makes the time to be answered."""
+    for _ in range(seconds):
+        await page.clock.run_for(1000)
+        await asyncio.sleep(0.1)
 
 
 async def fits_across(page: Page) -> None:
@@ -273,6 +287,32 @@ async def test_quotes_are_not_highlighted_in_a_text_changed_since(
     await expect(history.locator("li")).to_contain_text("Outdated")
 
 
+async def test_a_quote_of_a_company_renamed_since_is_not_highlighted(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    flag = {"point": "A company I know.", "evidence": ["Company: Acme"]}
+    fake_llm.evaluation.respond_with(a_result(green_flags=[flag]))
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    company = page.locator(".posting-company")
+    await page.goto(f"/#/job-postings/{(await posting(api, 'p1'))['id']}")
+    await expect(company.locator("mark")).to_have_text("Acme")
+
+    [entry] = await watchlist(api)
+    renamed = await api.patch(f"/api/watchlist/{entry['id']}", json={"company_name": "Globex"})
+    assert renamed.is_success, renamed.text
+    await page.reload()
+
+    await expect(company).to_contain_text("Globex")
+    flags = await unfold(page, "Flags & Deal Breakers")
+    await flags.get_by_text("A company I know.").click()
+    await expect(flags.locator("q")).to_have_text("Company: Acme")
+    await expect(page.locator("mark")).to_have_count(0)
+
+
 # Its facts and its Evaluation
 
 
@@ -337,6 +377,36 @@ async def test_a_failed_rerun_stands_apart_from_the_result_before_it_and_is_trie
     await expect(history.locator("li")).to_have_count(3)
 
 
+@pytest.mark.parametrize("run", ["evaluation", "clipping"])
+async def test_a_retry_says_that_the_model_that_failed_can_no_longer_be_used(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    fake_lister: FakeModelLister,
+    run_queued_tasks: RunTasks,
+    run: str,
+) -> None:
+    fake_lister.listings["openai"] = [PRICED]
+    await client.put("/api/settings/providers/openai/key", json={"api_key": "sk-openai"})
+    unknown = Failure("rejected", "Unknown model")
+    if run == "evaluation":
+        fake_llm.evaluation.respond_with(unknown)
+        entry = await save_manual_entry(client, run_queued_tasks)
+        await run_queued_tasks()
+        address = f"/#/job-postings/{entry['id']}"
+    else:
+        fake_llm.manual_entry_extraction.respond_with(unknown)
+        address = f"/#/clippings/{(await submit_and_extract(client, run_queued_tasks))['id']}"
+    await client.put(f"/api/settings/hidden-models/anthropic/{DEFAULT_CHOICE.model}")
+
+    await page.goto(address)
+
+    await expect(page.get_by_role("button", name="Try again")).to_be_visible()
+    await expect(
+        page.get_by_text("can no longer be used: check the model picked instead.")
+    ).to_be_visible()
+
+
 async def test_a_stuck_run_is_replaced(
     page: Page,
     api: httpx.AsyncClient,  # noqa: F811
@@ -375,7 +445,95 @@ async def test_the_posting_stays_readable_when_what_stands_beside_it_fails_to_lo
     await expect(text_of(page)).to_contain_text(PIPELINES)
 
 
+async def test_the_evaluation_shows_by_itself_on_a_page_opened_during_the_extraction(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await page.clock.install()
+
+    async def open_the_page(_: object) -> None:
+        await page.goto(f"/#/job-postings/{(await posting(api, 'p1'))['id']}")
+        await expect(fold(page, "Screening").locator("summary").first).to_contain_text(
+            "Screened in"
+        )
+        await expect(page.get_by_text("This posting has not been evaluated yet.")).to_be_visible()
+
+    fake_llm.pipeline_extraction.while_answering(open_the_page)
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+
+    await pass_time(page, 15)
+    await expect(page.get_by_role("region", name="Evaluation")).to_contain_text("Score 5/10")
+    await expect(page.get_by_text("No salary stated")).to_be_visible()
+
+    # Nothing more is coming, so the page asks for nothing more
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+    await pass_time(page, 30)
+    assert not [each for each in asked if "/api/job-postings/" in each]
+
+
 # Its Screening
+
+
+async def test_a_posting_read_before_its_screening_ended_is_read_again(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    fake_decisions.respond_with({"title": noul(0.1)})
+    await ingested(api, pulled("p1"))
+    posting_id = (await posting(api, "p1"))["id"]
+    held = 0
+
+    async def answer_late(route: Route) -> None:
+        nonlocal held
+        held += 1
+        if held > 1:
+            return await route.continue_()
+        before = await route.fetch()
+        await run_queued_tasks()
+        async with page.expect_response("**/screenings"):
+            hold.set()
+        await route.fulfill(response=before)
+
+    async def after_the_run(route: Route) -> None:
+        await hold.wait()
+        await route.continue_()
+
+    hold = asyncio.Event()
+    await page.route(f"**/api/job-postings/{posting_id}", answer_late)
+    await page.route("**/screenings", after_the_run)
+
+    await page.goto(f"/#/job-postings/{posting_id}")
+
+    await expect(fold(page, "Screening").locator("summary").first).to_contain_text("Screened out")
+
+
+async def test_scores_of_another_model_are_not_said_to_fail_todays_thresholds(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    # A title that passes for the model that screened it, but not for the one after it
+    await switch(api, D1)
+    answers = {NEAR: {"title": noul(0.35), "location": noul(0.2)}}
+    ids = await screened(api, run_queued_tasks, fake_decisions, answers)
+    await page.goto(f"/#/job-postings/{ids[NEAR]}")
+    screening = await unfold(page, "Screening")
+    await expect(screening).to_contain_text("It did not pass its Screening: location.")
+
+    await switch(api, D2)
+    await page.reload()
+
+    await unfold(page, "Screening")
+    await expect(screening).to_contain_text(f"These scores are from {D1}.")
+    await expect(screening).to_contain_text("It did not pass its Screening.")
+    await expect(screening.get_by_role("columnheader", name="Result")).to_have_count(0)
 
 
 async def test_one_passing_focus_is_enough_and_scores_are_compared_before_rounding(

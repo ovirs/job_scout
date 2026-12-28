@@ -40,7 +40,7 @@ export function JobPostingPage({ id }: { id: number }) {
   const posting = useQuery({
     ...getJobPostingOptions({ path }),
     // Poll while its Evaluation is under way, which its extraction may be with, and more slowly
-    // while a step of its work waits, it is being screened, or its facts are still to come
+    // while a step of its work waits or is still to come, or it is being screened
     refetchInterval: (query) => {
       const found = query.state.data
       if (!found) return false
@@ -53,9 +53,8 @@ export function JobPostingPage({ id }: { id: number }) {
       const screenings = queryClient.getQueryData<PostingScreeningsRead>(
         listPostingScreeningsQueryKey({ path }),
       )
-      const factsToCome =
-        found.source !== 'manual' && found.evaluation !== null && found.extracted_fields === null
-      return found.waits_for || isScreening(screenings) || factsToCome ? WAITING_REFRESH_MS : false
+      const more = found.waits_for || found.work_coming || isScreening(screenings)
+      return more ? WAITING_REFRESH_MS : false
     },
   })
   const status = posting.data?.evaluation_status
@@ -81,7 +80,7 @@ export function JobPostingPage({ id }: { id: number }) {
         ? WAITING_REFRESH_MS
         : false,
   })
-  useRefreshOnceScreened(id, screenings.data)
+  useRefreshOnceScreened(id, posting.data !== undefined, screenings.data)
 
   // What was loaded stays when a later look at it fails, and the posting stays readable when
   // only what stands beside it could not be loaded
@@ -114,16 +113,22 @@ function isScreening(screenings: PostingScreeningsRead | undefined): boolean {
   return status === 'queued' || status === 'running' || status === 'waiting'
 }
 
-/** Look at the posting again whenever its latest Screening run has moved on. */
-function useRefreshOnceScreened(id: number, screenings: PostingScreeningsRead | undefined) {
+/** Look at the posting again whenever its latest Screening run has ended. On opening the page
+ * too: the run may have ended after the posting was read, whichever arrived first. So not
+ * before the posting `isLoaded`: until then the look would only join the one under way. */
+function useRefreshOnceScreened(
+  id: number,
+  isLoaded: boolean,
+  screenings: PostingScreeningsRead | undefined,
+) {
   const queryClient = useQueryClient()
   const latest = screenings?.runs[0]
   const ended = latest !== undefined && !isScreening(screenings) ? latest.id : null
   useEffect(() => {
-    if (ended === null) return
+    if (ended === null || !isLoaded) return
     const queryKey = getJobPostingQueryKey({ path: { job_posting_id: id } })
     void queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, id, ended])
+  }, [queryClient, id, isLoaded, ended])
 }
 
 function JobPostingView({

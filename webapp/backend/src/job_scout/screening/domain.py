@@ -47,6 +47,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import takewhile
 from typing import get_args
 
 import procrastinate
@@ -608,11 +609,11 @@ def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> 
     """Whether the run took the title and location scores of an earlier one, and asked only the
     Focuses. `focus_only` alone does not say: it is set too on a run whose own first request was
     answered (see `keep_first`). That request is never made twice for what a posting is
-    screened on, so a run took its scores from another when an earlier one on the same was
-    answered."""
+    screened on, so a run took its scores from another when one of those just before it
+    (`earlier` has the latest first), on the same, was answered."""
 
     def on_the_same(other: ScreeningRun) -> bool:
-        if other.screening_version is not None:
+        if other.screening_version is not None and run.screening_version is not None:
             return other.screening_version == run.screening_version
         # From before it was kept, or a failed one it was taken off (see the model)
         return (other.content_hash, other.rules_hash, other.requested_model) == (
@@ -622,7 +623,7 @@ def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> 
         )
 
     return run.focus_only and any(
-        on_the_same(each) and (each.status == "done" or each.focus_only) for each in earlier
+        each.status == "done" or each.focus_only for each in takewhile(on_the_same, earlier)
     )
 
 

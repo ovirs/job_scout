@@ -8695,6 +8695,10 @@
               }
             ],
             "title": "Company Logo Url"
+          },
+          "work_coming": {
+            "type": "boolean",
+            "title": "Work Coming"
           }
         },
         "type": "object",
@@ -8726,7 +8730,8 @@
           "evaluation",
           "triage",
           "application",
-          "company_logo_url"
+          "company_logo_url",
+          "work_coming"
         ],
         "title": "JobPostingDetailRead",
         "description": "A posting by itself, as its own page shows it."

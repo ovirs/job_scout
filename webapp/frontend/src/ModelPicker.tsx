@@ -44,12 +44,21 @@ export function ReplacedChoice({ run: { replaced } }: { run: RunChoice }) {
 /** A compact picker of the Provider's model, and its effort where it has one, placed next to
  * the button that starts the run. */
 export function ModelPicker({ run }: { run: RunChoice }) {
-  if (!run.choice) return null
   return (
     <>
-      <div className="model-picker">
-        <ModelChoiceFields models={run.models} value={run.choice} onChange={run.pick} />
-      </div>
+      <ReplacedChoice run={run} />
+      <ModelFields run={run} />
     </>
+  )
+}
+
+/** The picker by itself, for a place that is folded away: `ReplacedChoice` then goes beside the
+ * button. */
+export function ModelFields({ run }: { run: RunChoice }) {
+  if (!run.choice) return null
+  return (
+    <div className="model-picker">
+      <ModelChoiceFields models={run.models} value={run.choice} onChange={run.pick} />
+    </div>
   )
 }

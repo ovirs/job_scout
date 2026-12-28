@@ -14,7 +14,7 @@ import type { EvaluationRead, JobPostingDetailRead } from '../api/types.gen'
 import { Badge } from '../Badge'
 import { RECOMMENDATIONS, RecommendationBadge, ScoreBadge } from '../EvaluationBadges'
 import { modelLabel } from '../ModelChoiceFields'
-import { ModelPicker, ReplacedChoice, useRunChoice } from '../ModelPicker'
+import { ModelFields, ModelPicker, ReplacedChoice, useRunChoice } from '../ModelPicker'
 import { refusal } from '../refusal'
 import { Loading, Working } from '../Waiting'
 import { latestOf, textOf, verdictKey } from './evaluations'
@@ -156,7 +156,7 @@ function LatestRun({
                 Model:{' '}
                 {modelLabel(run.choice.provider, run.choice.model, run.choice.effort ?? null)}
               </summary>
-              <ModelPicker run={run} />
+              <ModelFields run={run} />
             </details>
           )}
         </>
@@ -174,7 +174,6 @@ function LatestRun({
           <summary>
             {once ? 'Evaluate it once, leaving it screened out' : 'Run it again, or on another model'}
           </summary>
-          <ReplacedChoice run={run} />
           <ModelPicker run={run} />
           <div className="actions">{button}</div>
         </details>

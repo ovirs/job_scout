@@ -23,7 +23,7 @@ export function Screening({
   // Undefined while they load, null when they could not be loaded
   screenings: PostingScreeningsRead | null | undefined
 }) {
-  const outcome = outcomeOf(posting, screenings?.runs[0])
+  const outcome = outcomeOf(posting, screenings)
   return (
     <Fold
       title="Screening"
@@ -59,7 +59,15 @@ export function Screening({
 
 type Outcome = { label: string; tone: Tone; why: string }
 
-function outcomeOf(posting: JobPostingDetailRead, latest: ScreeningRunRead | undefined): Outcome {
+/** Whether today's thresholds say anything of the posting's scores: never of another model's. */
+function areComparable(screenings: PostingScreeningsRead | null | undefined): boolean {
+  return Boolean(screenings) && screenings!.scores_model === screenings!.model
+}
+
+function outcomeOf(
+  posting: JobPostingDetailRead,
+  screenings: PostingScreeningsRead | null | undefined,
+): Outcome {
   if (posting.source === 'manual') {
     return {
       label: 'Manual Entry',
@@ -76,11 +84,15 @@ function outcomeOf(posting: JobPostingDetailRead, latest: ScreeningRunRead | und
         'Title yet. It stays screened out until one fits.',
     }
   }
-  if (posting.screened_in === null) return unscreened(posting, latest)
+  if (posting.screened_in === null) return unscreened(posting, screenings?.runs[0])
   if (posting.screened_in) {
     return { label: 'Screened in', tone: 'good', why: 'It passed its Screening.' }
   }
-  if (posting.screening_failed.length === 0 && posting.description.trim() === '') {
+  // By today's thresholds, which do not say what another model's scores failed
+  const failed = areComparable(screenings)
+    ? posting.screening_failed.map((each) => QUESTIONS[each.question].toLowerCase())
+    : null
+  if (failed?.length === 0 && posting.description.trim() === '') {
     return {
       label: 'No description',
       tone: 'warn',
@@ -89,11 +101,10 @@ function outcomeOf(posting: JobPostingDetailRead, latest: ScreeningRunRead | und
         'against. It stays screened out until there is.',
     }
   }
-  const failed = posting.screening_failed.map((each) => QUESTIONS[each.question].toLowerCase())
   return {
     label: 'Screened out',
     tone: 'warn',
-    why: `It did not pass its Screening${failed.length > 0 ? `: ${failed.join(', ')}` : ''}.`,
+    why: `It did not pass its Screening${failed?.length ? `: ${failed.join(', ')}` : ''}.`,
   }
 }
 
@@ -126,7 +137,7 @@ function LatestScores({
   screenings: PostingScreeningsRead | null
 }) {
   // A threshold means nothing for the scores of another model
-  const sameModel = screenings !== null && screenings.scores_model === screenings.model
+  const sameModel = areComparable(screenings)
   // The run that decided how the posting stands; it asked the Focuses the posting has scores for
   const decided = screenings?.runs.find((run) => run.screened_in !== null)
   return (
@@ -142,7 +153,7 @@ function LatestScores({
       )}
       <Scores
         scores={scores}
-        thresholds={sameModel ? screenings.thresholds : null}
+        thresholds={sameModel ? screenings!.thresholds : null}
         caption={sameModel ? "Scores against today's thresholds" : 'Scores'}
       />
       {scores.focuses !== null && decided?.focus_only && <CarriedOver />}

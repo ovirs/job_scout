@@ -12,8 +12,10 @@ const ONE_COLUMN = '(max-width: 66rem)'
 export type Evidence = {
   field: (name: EvidenceMatch['field']) => ReactNode
   picked: Highlight | null
-  // Null while the quotes cannot be placed in the text the page has
-  pick: ((key: string, button: HTMLElement) => void) | null
+  beside: boolean // whether it is shown in the description, rather than over the page
+  // Whether a quote has a place in the text the page has
+  isPlaced: (key: string) => boolean
+  pick: (key: string, button: HTMLElement) => void
   clear: () => void
   passage: ReactNode // the picked quote over the page, where it cannot be shown beside it
 }
@@ -26,7 +28,7 @@ export function useEvidence(
 ): Evidence {
   const [pick, setPick] = useState<Pick | null>(null)
   const highlights =
-    current && textOf(posting, current) === 'judged' ? highlightsOf(current) : []
+    current && textOf(posting, current) === 'judged' ? highlightsOf(current, posting.company) : []
   // A quote of an earlier Evaluation, or of a text changed since, is no longer picked
   const picked =
     (pick?.evaluation === current?.id && highlights.find((each) => each.key === pick?.key)) || null
@@ -41,16 +43,14 @@ export function useEvidence(
   return {
     field,
     picked,
-    pick:
-      current && highlights.length > 0
-        ? (key, button) => {
-            if (picked?.key === key) return setPick(null)
-            const found = highlights.find((each) => each.key === key)
-            const over =
-              found?.match.field !== 'description' || window.matchMedia(ONE_COLUMN).matches
-            setPick({ evaluation: current.id, key, button, over })
-          }
-        : null,
+    beside: picked !== null && pick?.over === false,
+    isPlaced: (key) => highlights.some((each) => each.key === key),
+    pick: (key, button) => {
+      const found = highlights.find((each) => each.key === key)
+      if (!current || !found || picked?.key === key) return setPick(null)
+      const over = found.match.field !== 'description' || window.matchMedia(ONE_COLUMN).matches
+      setPick({ evaluation: current.id, key, button, over })
+    },
     clear: () => {
       pick?.button.focus()
       setPick(null)
@@ -137,8 +137,8 @@ function Passage({
  * picked there. */
 export function Reader({ evidence, children }: { evidence: Evidence; children: ReactNode }) {
   const text = useRef<HTMLDivElement>(null)
-  const { picked, clear } = evidence
-  const shown = picked?.match.field === 'description' ? picked : null
+  const { picked, beside, clear } = evidence
+  const shown = beside ? picked : null
   const key = shown?.key
   useEffect(() => {
     if (key && text.current) scrollWithin(text.current)
@@ -185,14 +185,14 @@ export function Quotes({
   evidence: Evidence
 }) {
   if (passages.length === 0) return null
-  const { pick, picked } = evidence
+  const { isPlaced, pick, picked } = evidence
   return (
     <ul className="quotes">
       {passages.map((passage, index) => {
         const key = quoteKey(quoteOf, index)
         return (
           <li key={index}>
-            {pick ? (
+            {isPlaced(key) ? (
               <button
                 type="button"
                 className="quote"
