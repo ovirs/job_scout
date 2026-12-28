@@ -30,22 +30,35 @@ export function useRunChoice(step: Step, kept: ModelChoiceBody | null = null): R
   return { models, choice, pick: setPicked, replaced }
 }
 
+/** Says that the run's choice stands in for one that can no longer be used. */
+export function ReplacedChoice({ run: { replaced } }: { run: RunChoice }) {
+  if (!replaced) return null
+  return (
+    <p role="alert">
+      {modelLabel(replaced.provider, replaced.model, replaced.effort ?? null)} can no longer be
+      used: check the model picked instead.
+    </p>
+  )
+}
+
 /** A compact picker of the Provider's model, and its effort where it has one, placed next to
  * the button that starts the run. */
 export function ModelPicker({ run }: { run: RunChoice }) {
-  if (!run.choice) return null
-  const { replaced } = run
   return (
     <>
-      {replaced && (
-        <p role="alert">
-          {modelLabel(replaced.provider, replaced.model, replaced.effort ?? null)} can no longer
-          be used: check the model picked instead.
-        </p>
-      )}
-      <div className="model-picker">
-        <ModelChoiceFields models={run.models} value={run.choice} onChange={run.pick} />
-      </div>
+      <ReplacedChoice run={run} />
+      <ModelFields run={run} />
     </>
+  )
+}
+
+/** The picker by itself, for a place that is folded away: `ReplacedChoice` then goes beside the
+ * button. */
+export function ModelFields({ run }: { run: RunChoice }) {
+  if (!run.choice) return null
+  return (
+    <div className="model-picker">
+      <ModelChoiceFields models={run.models} value={run.choice} onChange={run.pick} />
+    </div>
   )
 }

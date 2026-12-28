@@ -1371,6 +1371,10 @@ export type EtlWatchlistEntry = {
  */
 export type EvaluationBriefRead = {
     /**
+     * Id
+     */
+    id: number;
+    /**
      * Score
      */
     score: number;
@@ -1398,6 +1402,10 @@ export type EvaluationBriefRead = {
      * Outdated
      */
     outdated: boolean;
+    /**
+     * Quotes Former Company
+     */
+    quotes_former_company: boolean;
 };
 
 /**
@@ -1738,6 +1746,109 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * JobPostingDetailRead
+ *
+ * A posting by itself, as its own page shows it.
+ */
+export type JobPostingDetailRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Company
+     */
+    company: string;
+    /**
+     * Location Text
+     */
+    location_text: string | null;
+    /**
+     * Workplace Type
+     */
+    workplace_type: 'remote' | 'hybrid' | 'onsite' | null;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Url
+     */
+    url: string | null;
+    /**
+     * Pasted Text
+     */
+    pasted_text: string | null;
+    /**
+     * Ats Published At
+     */
+    ats_published_at: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
+    extracted_fields: ExtractedFields | null;
+    /**
+     * Screened In
+     */
+    screened_in: boolean | null;
+    screening_scores: ScreeningScores | null;
+    /**
+     * Matched Target Title
+     */
+    matched_target_title: string | null;
+    /**
+     * Screening Rules Version Id
+     */
+    screening_rules_version_id: number | null;
+    /**
+     * Screening Failed
+     */
+    screening_failed: Array<ScreeningFailureRead>;
+    /**
+     * Focus Check Due
+     */
+    focus_check_due: boolean;
+    /**
+     * Evaluate Anyway
+     */
+    evaluate_anyway: boolean;
+    /**
+     * Waits For
+     */
+    waits_for: 'screening' | 'extraction' | 'evaluation' | null;
+    /**
+     * Evaluation Status
+     */
+    evaluation_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
+    evaluation_failure: LlmRunFailureRead | null;
+    evaluation: EvaluationBriefRead | null;
+    triage: TriageRead | null;
+    application: ApplicationBriefRead | null;
+    /**
+     * Company Logo Url
+     */
+    company_logo_url: string | null;
+    screening_today: ScreeningTodayRead;
 };
 
 /**
@@ -2835,6 +2946,53 @@ export type ScreeningRulesSave = {
 };
 
 /**
+ * ScreeningRunRead
+ *
+ * One Screening run of a posting, as it was recorded. The thresholds that decided it were
+ * not, so nothing here says them.
+ */
+export type ScreeningRunRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Status
+     */
+    status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped';
+    failure: LlmRunFailureRead | null;
+    /**
+     * Queued At
+     */
+    queued_at: string;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Finished At
+     */
+    finished_at: string | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Focus Only
+     */
+    focus_only: boolean;
+    scores: ScreeningScores | null;
+    /**
+     * Matched Target Title
+     */
+    matched_target_title: string | null;
+    /**
+     * Screened In
+     */
+    screened_in: boolean | null;
+};
+
+/**
  * ScreeningScores
  *
  * Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is
@@ -2867,6 +3025,32 @@ export type ScreeningScores = {
      * Focuses
      */
     focuses: Array<FocusScore> | null;
+};
+
+/**
+ * ScreeningTodayRead
+ *
+ * How a posting's Screening stands now, and the thresholds its scores are compared with,
+ * which may differ from those that decided it.
+ */
+export type ScreeningTodayRead = {
+    /**
+     * Model
+     */
+    model: string;
+    thresholds: PostingThresholdsBody;
+    /**
+     * Scores Model
+     */
+    scores_model: string | null;
+    /**
+     * Outdated
+     */
+    outdated: boolean;
+    /**
+     * Latest Status
+     */
+    latest_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
 };
 
 /**
@@ -3994,7 +4178,7 @@ export type GetJobPostingResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type GetJobPostingResponse = GetJobPostingResponses[keyof GetJobPostingResponses];
@@ -4024,7 +4208,7 @@ export type SetJobPostingTriageResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type SetJobPostingTriageResponse = SetJobPostingTriageResponses[keyof SetJobPostingTriageResponses];
@@ -4378,7 +4562,7 @@ export type CloseJobPostingResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type CloseJobPostingResponse = CloseJobPostingResponses[keyof CloseJobPostingResponses];
@@ -4408,7 +4592,7 @@ export type ReopenJobPostingResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type ReopenJobPostingResponse = ReopenJobPostingResponses[keyof ReopenJobPostingResponses];
@@ -4535,7 +4719,7 @@ export type EvaluateAnywayResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type EvaluateAnywayResponse = EvaluateAnywayResponses[keyof EvaluateAnywayResponses];
@@ -4568,7 +4752,7 @@ export type EvaluateNowResponses = {
     /**
      * Successful Response
      */
-    200: JobPostingRead;
+    200: JobPostingDetailRead;
 };
 
 export type EvaluateNowResponse = EvaluateNowResponses[keyof EvaluateNowResponses];
@@ -5259,6 +5443,38 @@ export type GetScreeningResponses = {
 };
 
 export type GetScreeningResponse = GetScreeningResponses[keyof GetScreeningResponses];
+
+export type ListPostingScreeningsData = {
+    body?: never;
+    path: {
+        /**
+         * Job Posting Id
+         */
+        job_posting_id: number;
+    };
+    query?: never;
+    url: '/api/job-postings/{job_posting_id}/screenings';
+};
+
+export type ListPostingScreeningsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListPostingScreeningsError = ListPostingScreeningsErrors[keyof ListPostingScreeningsErrors];
+
+export type ListPostingScreeningsResponses = {
+    /**
+     * Response List Posting Screenings
+     *
+     * Successful Response
+     */
+    200: Array<ScreeningRunRead>;
+};
+
+export type ListPostingScreeningsResponse = ListPostingScreeningsResponses[keyof ListPostingScreeningsResponses];
 
 export type PreviewPostingThresholdsData = {
     body: PostingThresholdsBody;

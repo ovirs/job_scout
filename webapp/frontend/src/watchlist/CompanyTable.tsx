@@ -71,7 +71,7 @@ function Row({
     <tr className={open ? 'open' : undefined} onClick={onOpen}>
       <th scope="row">
         <div className="company-name">
-          <CompanyLogo company={company} />
+          <CompanyLogo url={company.logo_url} name={company.company_name} />
           <div>
             <button type="button" aria-current={open || undefined}>
               {company.company_name}

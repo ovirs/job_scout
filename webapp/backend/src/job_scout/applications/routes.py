@@ -13,7 +13,7 @@ from job_scout.job_postings.models import JobPosting
 
 # A route may build its response from the posting view, above it (see the import contract)
 from job_scout.posting_view import domain as posting_view
-from job_scout.posting_view.schemas import JobPostingRead
+from job_scout.posting_view.schemas import JobPostingDetailRead
 from job_scout.routing import Lister, Owner, Session, TaskQueue
 from job_scout.settings.routes import SET_UP
 from job_scout.triage.schemas import TriageSet
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api")
 @router.put("/job-postings/{job_posting_id}/triage")
 async def set_job_posting_triage(
     job_posting_id: int, body: TriageSet, session: Session, owner: Owner
-) -> JobPostingRead:
+) -> JobPostingDetailRead:
     """The user's Triage of the posting, replacing any earlier one; allowed for any
     posting, evaluated or not. Refused while the posting has a live Application, which
     keeps it locked at Interested."""

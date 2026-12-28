@@ -13,7 +13,7 @@ import {
 } from './api/@tanstack/react-query.gen'
 import type { JobPostingRead, ListJobPostingsData, ScreeningQuestion } from './api/types.gen'
 import { Badge } from './Badge'
-import { RecommendationBadge, ScoreBadge, UNDER_WAY_LABELS } from './EvaluationPanel'
+import { RecommendationBadge, ScoreBadge, UNDER_WAY_LABELS } from './EvaluationBadges'
 import { refusal } from './refusal'
 import { QUESTIONS, ScreeningScoreBadge } from './ScreeningScoreBadge'
 import { TriageButtons } from './TriageButtons'

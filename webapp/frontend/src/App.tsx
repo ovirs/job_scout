@@ -9,7 +9,7 @@ import { ClippingPage } from './ClippingPage'
 import { CostsPage } from './CostsPage'
 import { DealBreakersPage } from './DealBreakersPage'
 import { DOCUMENTS, type DocumentKind, DocumentPage } from './DocumentPage'
-import { JobPostingPage } from './JobPostingPage'
+import { JobPostingPage } from './posting/JobPostingPage'
 import { PostingLists } from './PostingLists'
 import { ScreeningRulesPage } from './ScreeningRulesPage'
 import { SearchesPage } from './SearchesPage'
@@ -106,7 +106,7 @@ function documentPage(kind: DocumentKind, glyph: string): NavPage {
  * page it belongs to. */
 const RECORD_PAGES: [RegExp, NavPage, (id: number) => ReactNode][] = [
   [/^#\/clippings\/(\d+)$/, JOB_POSTINGS, (id) => <ClippingPage id={id} />],
-  [/^#\/job-postings\/(\d+)$/, JOB_POSTINGS, (id) => <JobPostingPage id={id} />],
+  [/^#\/job-postings\/(\d+)$/, JOB_POSTINGS, (id) => <JobPostingPage key={id} id={id} />],
   [/^#\/applications\/(\d+)$/, APPLICATIONS, (id) => <ApplicationPage id={id} />],
 ]
 

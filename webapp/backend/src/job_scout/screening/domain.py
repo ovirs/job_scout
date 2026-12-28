@@ -47,6 +47,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import takewhile
 from typing import get_args
 
 import procrastinate
@@ -59,6 +60,7 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import FailureKind, ModelChoice, Outcome
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_runs.models import RunStatus
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import (
     Focus,
@@ -509,6 +511,10 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
         else None
     )
     run.focus_only = scored is not None
+    if scored is None:
+        run.focuses_alone = False
+    elif run.focuses_alone is None:  # else tried again, on the scores it had or gave itself
+        run.focuses_alone = True
     run_id, started_at = run.id, run.started_at
     assert started_at is not None  # marked running
     context = llm_runs.call_context("screening", run, posting)
@@ -566,6 +572,58 @@ async def _store(
     posting.screened_rules_hash = run.rules_hash
     posting.screened_model = settings.model
     return posting, verdict
+
+
+async def latest_status(session: AsyncSession, posting: JobPosting) -> RunStatus | None:
+    """How the posting's latest Screening run stands; None when it has had none."""
+    status: RunStatus | None = await session.scalar(
+        select(ScreeningRun.status)
+        .where(ScreeningRun.owner_id == posting.owner_id, ScreeningRun.job_posting_id == posting.id)
+        .order_by(ScreeningRun.id.desc())
+        .limit(1)
+    )
+    return status
+
+
+async def history(session: AsyncSession, posting: JobPosting) -> list[tuple[ScreeningRun, bool]]:
+    """Every Screening run of the posting, the latest first, each with whether it asked the
+    Focuses alone. A run keeps what it came to by the thresholds of the time, which were never
+    recorded."""
+    found = await session.scalars(
+        select(ScreeningRun)
+        .where(ScreeningRun.owner_id == posting.owner_id, ScreeningRun.job_posting_id == posting.id)
+        .order_by(ScreeningRun.id.desc())
+    )
+    runs = list(found)
+    return [
+        (run, _asked_focuses_alone(run, runs[position + 1 :])) for position, run in enumerate(runs)
+    ]
+
+
+def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> bool:
+    """Whether the run asked the Focuses alone, or is to once it starts. A run from before that
+    was recorded does not say, `focus_only` being set too on one whose own first request was
+    answered (see `keep_first`). That request is never made twice for what a posting is screened
+    on, so it is taken for one when a run just before it (`earlier` has the latest first), on the
+    same, was answered."""
+    if run.focuses_alone is not None:
+        return run.focuses_alone
+    if run.started_at is None:
+        return run.focus_only
+
+    def on_the_same(other: ScreeningRun) -> bool:
+        if other.screening_version is not None and run.screening_version is not None:
+            return other.screening_version == run.screening_version
+        # From before it was kept, or a failed one it was taken off (see the model)
+        return (other.content_hash, other.rules_hash, other.requested_model) == (
+            run.content_hash,
+            run.rules_hash,
+            run.requested_model,
+        )
+
+    return run.focus_only and any(
+        each.status == "done" or each.focus_only for each in takewhile(on_the_same, earlier)
+    )
 
 
 def _now() -> datetime:

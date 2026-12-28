@@ -4,7 +4,7 @@ import { evaluateAnywayMutation, listCompanyPostingsQueryKey } from '../api/@tan
 import { listCompanyPostings } from '../api/sdk.gen'
 import type { CompanyPostingRead, CompanyStats, WatchlistCompanyRead } from '../api/types.gen'
 import { Badge, type Tone } from '../Badge'
-import { RecommendationBadge, UNDER_WAY_LABELS } from '../EvaluationPanel'
+import { RecommendationBadge, UNDER_WAY_LABELS } from '../EvaluationBadges'
 import { refusal } from '../refusal'
 import { ScreeningScoreBadge } from '../ScreeningScoreBadge'
 import { Loading } from '../Waiting'

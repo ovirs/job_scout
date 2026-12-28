@@ -233,6 +233,20 @@ async def entry(
     )
 
 
+async def entry_of_board(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str
+) -> WatchlistEntry | None:
+    """The entry that watches the board, unless it was removed."""
+    return await session.scalar(
+        select(WatchlistEntry).where(
+            WatchlistEntry.owner_id == owner_id,
+            WatchlistEntry.ats == ats,
+            WatchlistEntry.ats_board == ats_board,
+            WatchlistEntry.deleted_at.is_(None),
+        )
+    )
+
+
 class NotRejected(Exception):
     """Only a company Discovery rejected can be added anyway."""
 

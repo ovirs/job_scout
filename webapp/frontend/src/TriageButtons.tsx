@@ -1,10 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  getJobPostingQueryKey,
-  listJobPostingsQueryKey,
-  setJobPostingTriageMutation,
-} from './api/@tanstack/react-query.gen'
+import { setJobPostingTriageMutation } from './api/@tanstack/react-query.gen'
 import type { JobPostingRead, TriageSet } from './api/types.gen'
+import { showChanged } from './postingCache'
 
 export const TRIAGE_LABELS: Record<TriageSet['value'], string> = {
   interested: 'Interested',
@@ -19,13 +16,7 @@ export function TriageButtons({ posting }: { posting: JobPostingRead }) {
   const queryClient = useQueryClient()
   const triage = useMutation({
     ...setJobPostingTriageMutation(),
-    onSuccess: async (changed) => {
-      queryClient.setQueryData(
-        getJobPostingQueryKey({ path: { job_posting_id: changed.id } }),
-        changed,
-      )
-      await queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() })
-    },
+    onSuccess: (changed) => showChanged(queryClient, changed),
   })
   const path = { job_posting_id: posting.id }
   const locked = posting.application !== null

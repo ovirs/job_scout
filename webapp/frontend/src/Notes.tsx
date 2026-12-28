@@ -11,6 +11,7 @@ import {
 } from './api/@tanstack/react-query.gen'
 import type { NoteRead } from './api/types.gen'
 import { Badge } from './Badge'
+import { Fold } from './posting/Fold'
 import { Loading } from './Waiting'
 
 /** The Application shows its posting's notes too, so a change to any note refreshes the
@@ -29,29 +30,37 @@ function useRefreshNotes(postingId: number, applicationId: number | null) {
     ])
 }
 
-/** A posting's own notes, added to the posting. */
+/** A posting's own notes, added to the posting, as a section of its page that says how many. */
 export function PostingNotes({
   postingId,
   applicationId,
+  defaultOpen,
 }: {
   postingId: number
   applicationId: number | null // its live Application, if it has one
+  defaultOpen: boolean
 }) {
   const refresh = useRefreshNotes(postingId, applicationId)
   const notes = useQuery(listJobPostingNotesOptions({ path: { job_posting_id: postingId } }))
   const add = useMutation({ ...addJobPostingNoteMutation(), onSuccess: refresh })
   return (
-    <NoteList
-      notes={notes}
-      markPostingNotes={false}
-      refresh={refresh}
-      label="New note on the posting"
-      pending={add.isPending}
-      failed={add.isError}
-      onAdd={(text, done) =>
-        add.mutate({ path: { job_posting_id: postingId }, body: { text } }, { onSuccess: done })
-      }
-    />
+    <Fold
+      title="Notes"
+      glance={notes.data && <span className="hint">{notes.data.length}</span>}
+      defaultOpen={defaultOpen}
+    >
+      <NoteList
+        notes={notes}
+        markPostingNotes={false}
+        refresh={refresh}
+        label="New note on the posting"
+        pending={add.isPending}
+        failed={add.isError}
+        onAdd={(text, done) =>
+          add.mutate({ path: { job_posting_id: postingId }, body: { text } }, { onSuccess: done })
+        }
+      />
+    </Fold>
   )
 }
 
@@ -67,17 +76,23 @@ export function ApplicationNotes({
   const notes = useQuery(listApplicationNotesOptions({ path: { application_id: applicationId } }))
   const add = useMutation({ ...addApplicationNoteMutation(), onSuccess: refresh })
   return (
-    <NoteList
-      notes={notes}
-      markPostingNotes={true}
-      refresh={refresh}
-      label="New note on the Application"
-      pending={add.isPending}
-      failed={add.isError}
-      onAdd={(text, done) =>
-        add.mutate({ path: { application_id: applicationId }, body: { text } }, { onSuccess: done })
-      }
-    />
+    <section>
+      <h3>Notes</h3>
+      <NoteList
+        notes={notes}
+        markPostingNotes={true}
+        refresh={refresh}
+        label="New note on the Application"
+        pending={add.isPending}
+        failed={add.isError}
+        onAdd={(text, done) =>
+          add.mutate(
+            { path: { application_id: applicationId }, body: { text } },
+            { onSuccess: done },
+          )
+        }
+      />
+    </section>
   )
 }
 
@@ -113,8 +128,7 @@ function NoteList({
   }
 
   return (
-    <section>
-      <h3>Notes</h3>
+    <>
       {notes.isPending && <Loading />}
       {notes.isError && <p role="alert">Could not load the notes.</p>}
       {notes.isSuccess && notes.data.length === 0 && <p>No notes yet.</p>}
@@ -153,6 +167,6 @@ function NoteList({
         </button>
         {failed && <p role="alert">Could not add the note. Try again.</p>}
       </form>
-    </section>
+    </>
   )
 }

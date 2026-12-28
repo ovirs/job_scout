@@ -177,7 +177,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -227,7 +227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -716,7 +716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -755,7 +755,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -942,7 +942,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -999,7 +999,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobPostingRead"
+                  "$ref": "#/components/schemas/JobPostingDetailRead"
                 }
               }
             }
@@ -2055,6 +2055,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScreeningRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/job-postings/{job_posting_id}/screenings": {
+      "get": {
+        "summary": "List Posting Screenings",
+        "description": "Every Screening run of the posting, the latest first, each with what it came to then. None\nfor a Manual Entry, which is never screened. How the posting stands now, and today's\nthresholds, come with the posting itself.",
+        "operationId": "list_posting_screenings",
+        "parameters": [
+          {
+            "name": "job_posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Posting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScreeningRunRead"
+                  },
+                  "title": "Response List Posting Screenings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -7571,6 +7615,10 @@
       },
       "EvaluationBriefRead": {
         "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
           "score": {
             "type": "integer",
             "title": "Score"
@@ -7611,17 +7659,23 @@
           "outdated": {
             "type": "boolean",
             "title": "Outdated"
+          },
+          "quotes_former_company": {
+            "type": "boolean",
+            "title": "Quotes Former Company"
           }
         },
         "type": "object",
         "required": [
+          "id",
           "score",
           "recommendation",
           "llm_recommendation",
           "summary",
           "disqualified_but_recommended",
           "violated_deal_breakers",
-          "outdated"
+          "outdated",
+          "quotes_former_company"
         ],
         "title": "EvaluationBriefRead",
         "description": "What a list row shows of a posting's current (latest done) Evaluation."
@@ -8391,6 +8445,304 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "JobPostingDetailRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "location_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Text"
+          },
+          "workplace_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "remote",
+                  "hybrid",
+                  "onsite"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workplace Type"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "pasted_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pasted Text"
+          },
+          "ats_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ats Published At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "extracted_fields": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractedFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screened_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screened In"
+          },
+          "screening_scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningScores"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched_target_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Target Title"
+          },
+          "screening_rules_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Rules Version Id"
+          },
+          "screening_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ScreeningFailureRead"
+            },
+            "type": "array",
+            "title": "Screening Failed"
+          },
+          "focus_check_due": {
+            "type": "boolean",
+            "title": "Focus Check Due"
+          },
+          "evaluate_anyway": {
+            "type": "boolean",
+            "title": "Evaluate Anyway"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "screening",
+                  "extraction",
+                  "evaluation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For"
+          },
+          "evaluation_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "waiting",
+                  "done",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Status"
+          },
+          "evaluation_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmRunFailureRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationBriefRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "application": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationBriefRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company_logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Logo Url"
+          },
+          "screening_today": {
+            "$ref": "#/components/schemas/ScreeningTodayRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "title",
+          "company",
+          "location_text",
+          "workplace_type",
+          "description",
+          "url",
+          "pasted_text",
+          "ats_published_at",
+          "created_at",
+          "last_seen_at",
+          "closed_at",
+          "extracted_fields",
+          "screened_in",
+          "screening_scores",
+          "matched_target_title",
+          "screening_rules_version_id",
+          "screening_failed",
+          "focus_check_due",
+          "evaluate_anyway",
+          "waits_for",
+          "evaluation_status",
+          "evaluation_failure",
+          "evaluation",
+          "triage",
+          "application",
+          "company_logo_url",
+          "screening_today"
+        ],
+        "title": "JobPostingDetailRead",
+        "description": "A posting by itself, as its own page shows it."
       },
       "JobPostingRead": {
         "properties": {
@@ -10464,6 +10816,128 @@
         "title": "ScreeningRulesSave",
         "description": "The whole set, as the new version holds it: a Target Title or Acceptable Location\nleft out is removed."
       },
+      "ScreeningRunRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmRunFailureRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Queued At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "focus_only": {
+            "type": "boolean",
+            "title": "Focus Only"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningScores"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched_target_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Target Title"
+          },
+          "screened_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screened In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "failure",
+          "queued_at",
+          "started_at",
+          "finished_at",
+          "model",
+          "focus_only",
+          "scores",
+          "matched_target_title",
+          "screened_in"
+        ],
+        "title": "ScreeningRunRead",
+        "description": "One Screening run of a posting, as it was recorded. The thresholds that decided it were\nnot, so nothing here says them."
+      },
       "ScreeningScores": {
         "properties": {
           "title": {
@@ -10521,6 +10995,61 @@
         ],
         "title": "ScreeningScores",
         "description": "Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is\nclipped or assumed to lie in a narrower range."
+      },
+      "ScreeningTodayRead": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/PostingThresholdsBody"
+          },
+          "scores_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scores Model"
+          },
+          "outdated": {
+            "type": "boolean",
+            "title": "Outdated"
+          },
+          "latest_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "waiting",
+                  "done",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "thresholds",
+          "scores_model",
+          "outdated",
+          "latest_status"
+        ],
+        "title": "ScreeningTodayRead",
+        "description": "How a posting's Screening stands now, and the thresholds its scores are compared with,\nwhich may differ from those that decided it."
       },
       "SearchFailure": {
         "properties": {

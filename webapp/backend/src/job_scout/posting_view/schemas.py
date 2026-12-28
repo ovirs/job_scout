@@ -13,6 +13,7 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
 from job_scout.screening.questions import ScreeningScores
+from job_scout.screening.schemas import ScreeningTodayRead
 from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage.models import Triage
 from job_scout.triage.schemas import TriageRead
@@ -27,6 +28,7 @@ class ViolatedDealBreakerRead(BaseModel):
 class EvaluationBriefRead(BaseModel):
     """What a list row shows of a posting's current (latest done) Evaluation."""
 
+    id: int
     score: int
     recommendation: Recommendation  # skip whenever a Deal Breaker is violated
     llm_recommendation: Recommendation  # the LLM's own
@@ -34,6 +36,9 @@ class EvaluationBriefRead(BaseModel):
     disqualified_but_recommended: bool
     violated_deal_breakers: list[ViolatedDealBreakerRead]
     outdated: bool  # the posting's text changed since
+    # Whether it quotes a name the company no longer has: renaming it on the Watchlist outdates
+    # no Evaluation
+    quotes_former_company: bool
 
     @classmethod
     def of(cls, run: Evaluation, posting: JobPosting) -> "EvaluationBriefRead":
@@ -41,6 +46,7 @@ class EvaluationBriefRead(BaseModel):
         assert result is not None and run.recommendation and run.llm_recommendation
         texts = evaluations.deal_breaker_texts(run.deal_breaker_set_version)
         return cls(
+            id=run.id,
             score=result.score,
             recommendation=run.recommendation,
             llm_recommendation=run.llm_recommendation,
@@ -56,6 +62,7 @@ class EvaluationBriefRead(BaseModel):
                 if verdict.verdict == "violated"
             ],
             outdated=bool(evaluations.outdated(run, posting)),
+            quotes_former_company=evaluations.quotes_former_company(result, posting),
         )
 
 
@@ -171,3 +178,12 @@ class JobPostingRead(BaseModel):
             triage=None if triage is None else TriageRead.of(triage),
             application=None if application is None else ApplicationBriefRead.of(application),
         )
+
+
+class JobPostingDetailRead(JobPostingRead):
+    """A posting by itself, as its own page shows it."""
+
+    # Where the browser gets the logo of its company on the Watchlist, by the posting's board;
+    # null for a Manual Entry, and when the company is not on it or has no logo
+    company_logo_url: str | None
+    screening_today: ScreeningTodayRead  # beside the scores it has, if any
