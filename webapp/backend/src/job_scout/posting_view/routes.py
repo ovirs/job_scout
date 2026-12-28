@@ -29,12 +29,15 @@ async def list_job_postings(
     default as its own use suits: the inbox and skip list by score, the screened-out list
     near misses first, the others by age; and holds only the postings that failed the
     Screening question `failing` (title, location or focus), if given."""
-    postings = await session.scalars(
+    query = (
         select(JobPosting)
         .where(JobPosting.owner_id == owner)
         .order_by(JobPosting.created_at.desc(), JobPosting.id.desc())
     )
-    found = await posting_view.entries(session, owner_id=owner, postings=[*postings])
+    if list is not None:
+        query = query.where(posting_view.may_be_in_list(list))
+    postings = [*await session.scalars(query)]
+    found = await posting_view.entries(session, owner_id=owner, postings=postings)
     if list is not None:
         found = posting_view.listing(found, list, sort, failing)
     return [posting_view.read_of(entry) for entry in found]
