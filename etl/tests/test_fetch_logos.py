@@ -2,7 +2,7 @@
 page on its ATS and handed to the webapp, which serves it to the browser."""
 
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from io import BytesIO
 from typing import Any
@@ -519,8 +519,41 @@ def not_compressed_as_it_says(status: int) -> httpx2.Response:
     return httpx2.Response(status, headers=headers, stream=httpx2.ByteStream(b"Not found"))
 
 
+def in_an_encoding_of_no_text(status: int) -> httpx2.Response:
+    headers = {"Content-Type": "text/plain; charset=base64"}
+    return httpx2.Response(status, headers=headers, content=b"Not found")
+
+
+class BrokenOff(httpx2.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"Not"
+        raise httpx2.ReadTimeout("Timed out")
+
+
+def broken_off(status: int) -> httpx2.Response:
+    return httpx2.Response(status, stream=BrokenOff())
+
+
+class Endless(httpx2.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            yield b"No" * 1024
+
+
+def endless(status: int) -> httpx2.Response:
+    return httpx2.Response(status, stream=Endless())
+
+
 ERROR_ANSWERS = pytest.mark.parametrize(
-    "error", [readable, not_in_its_encoding, not_compressed_as_it_says]
+    "error",
+    [
+        readable,
+        not_in_its_encoding,
+        in_an_encoding_of_no_text,
+        not_compressed_as_it_says,
+        broken_off,
+        endless,
+    ],
 )
 
 

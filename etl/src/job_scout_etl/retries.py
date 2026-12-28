@@ -4,12 +4,18 @@ or a 5xx that retrying cannot fix (such as a 501), is the call's answer, and is 
 """
 
 import asyncio
+import logging
 from typing import Any
 
 import httpx2
 
+log = logging.getLogger(__name__)
+
 # Answers that mean the other side could not handle the call, rather than refused it
 RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+# The most read of an error answer's text
+_ERROR_TEXT_BYTES = 64 * 1024
 
 
 class Answered:
@@ -75,8 +81,8 @@ async def _attempt(
     max_bytes: int | None,
     kwargs: dict[str, Any],
 ) -> httpx2.Response:
-    """One attempt, its answer read in full. An answer counts from its headers on, so one that
-    then breaks off, or cannot be read, is an answer too."""
+    """One attempt, its answer read in full when it is a success. An answer counts from its
+    headers on, so one that then breaks off, or cannot be read, is an answer too."""
     if answered.used_up:
         raise AllowanceUsed
     async with http.stream(method, url, **kwargs) as response:
@@ -97,13 +103,25 @@ async def _attempt(
 
 
 async def _error_answer(response: httpx2.Response) -> httpx2.Response:
-    """An answer that is no success, read in full; without its content when that is not
-    compressed as it says, since the status alone tells whether to ask again."""
+    """An answer that is no success. Its status is the answer from the moment it is there, and
+    its text only says more about it: as much is kept as arrives and can be read, and it is
+    text in UTF-8 whatever its headers say, so that nothing about it can hide the status."""
+    text = bytearray()
     try:
-        await response.aread()
-    except httpx2.DecodingError:
-        headers = httpx2.Headers(response.headers)
-        for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
-            headers.pop(name, None)
-        return httpx2.Response(response.status_code, headers=headers, request=response.request)
-    return response
+        async for chunk in response.aiter_bytes():
+            text += chunk
+            if len(text) >= _ERROR_TEXT_BYTES:
+                break
+    except Exception as error:  # whatever it is, the status is there
+        log.info("The text of a %d answer broke off: %r", response.status_code, error)
+    headers = httpx2.Headers(response.headers)
+    for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
+        headers.pop(name, None)  # those of the content as it was sent
+    answer = httpx2.Response(
+        response.status_code,
+        headers=headers,
+        content=bytes(text[:_ERROR_TEXT_BYTES]),
+        request=response.request,
+    )
+    answer.encoding = "utf-8"
+    return answer
