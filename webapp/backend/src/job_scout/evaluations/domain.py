@@ -28,7 +28,7 @@ from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.llm.interface import Failure, Outcome
 from job_scout.llm_runs import domain as llm_runs
-from job_scout.posting_text import EvidenceMatch, PostingText
+from job_scout.posting_text import EvidenceMatch, PostingText, is_still_at
 from job_scout.user_inputs import domain as user_inputs
 from job_scout.user_inputs.models import DealBreakerSetVersion, DocumentVersion
 
@@ -245,14 +245,13 @@ def checked_result(run: Evaluation) -> CheckedResult | None:
 
 def quotes_former_company(result: CheckedResult, posting: JobPosting) -> bool:
     """Whether a quote of the company's name is of one the posting no longer has."""
-    text = PostingText.of(posting)
     checked: list[CheckedVerdict | CheckedFlag] = [
         *result.deal_breaker_verdicts,
         *result.red_flags,
         *result.green_flags,
     ]
     return any(
-        match.field == "company" and not text.has_at(match, quote)
+        match.field == "company" and not is_still_at(match, quote, posting.company)
         for each in checked
         for quote, match in zip(each.evidence, each.evidence_matches, strict=True)
     )

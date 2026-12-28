@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import Etl, postings, support, watch, watchlist
+from conftest import Etl, description, postings, support, watch, watchlist
 
 from job_scout_etl import tasks
 from job_scout_etl.webapp_api import WebappRefused
@@ -127,7 +127,7 @@ async def test_every_watched_greenhouse_board_is_pulled_and_its_postings_stored(
     assert data["company"] == "Acme Corp"
     assert data["location_text"] == "New York, NY"
     assert data["workplace_type"] is None
-    assert data["description"] == "Build pipelines."
+    assert await description(user) == "Build pipelines."
     assert data["url"] == "https://job-boards.greenhouse.io/acme/jobs/101"
     assert data["ats_published_at"] == "2026-12-01T14:00:00Z"
     assert stored["Staff Software Engineer"]["location_text"] is None
@@ -271,7 +271,7 @@ async def test_a_description_becomes_plain_text_with_its_headings_paragraphs_and
 
     await pull(etl)
 
-    assert (await postings(user))["Data Engineer"]["description"] == RICH_TEXT
+    assert await description(user) == RICH_TEXT
 
 
 @pytest.mark.parametrize(
@@ -343,7 +343,7 @@ async def test_every_description_is_converted_in_full(
 
     await pull(etl)
 
-    assert (await postings(user))["Data Engineer"]["description"] == text
+    assert await description(user) == text
 
 
 async def test_a_long_description_is_kept_whole(
@@ -358,7 +358,7 @@ async def test_a_long_description_is_kept_whole(
 
     await pull(etl)
 
-    stored = (await postings(user))["Data Engineer"]["description"]
+    stored = await description(user)
     assert stored == "\n\n".join(p.strip() for p in paragraphs)
 
 
@@ -627,7 +627,7 @@ async def test_a_job_without_its_description_is_left_out_and_keeps_the_one_store
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
     data = (await postings(user))["Data Engineer"]
-    assert data["description"] == "Build pipelines."
+    assert await description(user) == "Build pipelines."
     assert data["closed_at"] is None
 
 
@@ -661,7 +661,7 @@ async def test_characters_that_cannot_be_stored_are_left_out_and_keep_nothing_ou
     pulled = await pull(etl)
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
-    assert (await postings(user))["Data Engineer"]["description"] == "Fun"
+    assert await description(user) == "Fun"
 
 
 # The company's name

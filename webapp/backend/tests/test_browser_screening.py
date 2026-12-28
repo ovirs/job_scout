@@ -170,6 +170,44 @@ async def test_a_screened_out_posting_is_listed_with_its_scores_and_evaluated_an
     await expect(page.get_by_role("link", name="Pastry Chef")).to_be_visible()
 
 
+async def test_a_posting_screened_out_for_want_of_a_description_says_so(
+    page: Page,
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+) -> None:
+    await report_adapters(client, *WAVE_1)
+    await watched(client, "https://jobs.lever.co/acme")
+    await add_google_key(client)
+    await rules(client, [title(DATA, focuses=[BACKEND])])
+    fake_llm.decisions.decide_with(
+        by_title({"Pastry Chef": {"title": noul(0.1)}, PLATFORM_ENGINEER: {"focus_1": noul(0.05)}})
+    )
+    others = [
+        pulled("chef", title="Pastry Chef", description=""),
+        pulled("pe", title=PLATFORM_ENGINEER),
+    ]
+    await ingested(client, pulled("thin", description=""), *others)
+    await run_queued_tasks()
+
+    await page.goto("/#/")
+    await page.get_by_role("tab", name="Screened out").click()
+
+    rows = page.locator("ul.rows > li")
+    hint = "No description yet to check a Focus against."
+    await expect(rows).to_have_count(3)
+    await expect(rows.filter(has_text=hint)).to_have_count(1)
+    thin = rows.filter(has_text=DATA)
+    await expect(thin).to_contain_text(hint)
+
+    # Its description comes, and it is not screened again yet
+    await ingested(client, pulled("thin"), *others)
+    await page.reload()
+    await page.get_by_role("tab", name="Screened out").click()
+    await expect(thin).to_contain_text("Title 0.90")
+    await expect(thin).not_to_contain_text(hint)
+
+
 NEAR = "Near miss with a Focus"
 UNFOCUSED = "Near miss without a Focus"
 

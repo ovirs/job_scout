@@ -1779,17 +1779,9 @@ export type JobPostingDetailRead = {
      */
     workplace_type: 'remote' | 'hybrid' | 'onsite' | null;
     /**
-     * Description
-     */
-    description: string;
-    /**
      * Url
      */
     url: string | null;
-    /**
-     * Pasted Text
-     */
-    pasted_text: string | null;
     /**
      * Ats Published At
      */
@@ -1845,6 +1837,14 @@ export type JobPostingDetailRead = {
     triage: TriageRead | null;
     application: ApplicationBriefRead | null;
     /**
+     * Description
+     */
+    description: string;
+    /**
+     * Pasted Text
+     */
+    pasted_text: string | null;
+    /**
      * Company Logo Url
      */
     company_logo_url: string | null;
@@ -1852,7 +1852,103 @@ export type JobPostingDetailRead = {
 };
 
 /**
+ * JobPostingListItemRead
+ *
+ * A posting on a list, which its long texts would only weigh down.
+ */
+export type JobPostingListItemRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Company
+     */
+    company: string;
+    /**
+     * Location Text
+     */
+    location_text: string | null;
+    /**
+     * Workplace Type
+     */
+    workplace_type: 'remote' | 'hybrid' | 'onsite' | null;
+    /**
+     * Url
+     */
+    url: string | null;
+    /**
+     * Ats Published At
+     */
+    ats_published_at: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
+    extracted_fields: ExtractedFields | null;
+    /**
+     * Screened In
+     */
+    screened_in: boolean | null;
+    screening_scores: ScreeningScores | null;
+    /**
+     * Matched Target Title
+     */
+    matched_target_title: string | null;
+    /**
+     * Screening Rules Version Id
+     */
+    screening_rules_version_id: number | null;
+    /**
+     * Screening Failed
+     */
+    screening_failed: Array<ScreeningFailureRead>;
+    /**
+     * Focus Check Due
+     */
+    focus_check_due: boolean;
+    /**
+     * Evaluate Anyway
+     */
+    evaluate_anyway: boolean;
+    /**
+     * Waits For
+     */
+    waits_for: 'screening' | 'extraction' | 'evaluation' | null;
+    /**
+     * Evaluation Status
+     */
+    evaluation_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
+    evaluation_failure: LlmRunFailureRead | null;
+    evaluation: EvaluationBriefRead | null;
+    triage: TriageRead | null;
+    application: ApplicationBriefRead | null;
+    /**
+     * Has Description
+     */
+    has_description: boolean;
+};
+
+/**
  * JobPostingRead
+ *
+ * A posting with its full text.
  */
 export type JobPostingRead = {
     /**
@@ -1880,17 +1976,9 @@ export type JobPostingRead = {
      */
     workplace_type: 'remote' | 'hybrid' | 'onsite' | null;
     /**
-     * Description
-     */
-    description: string;
-    /**
      * Url
      */
     url: string | null;
-    /**
-     * Pasted Text
-     */
-    pasted_text: string | null;
     /**
      * Ats Published At
      */
@@ -1945,6 +2033,14 @@ export type JobPostingRead = {
     evaluation: EvaluationBriefRead | null;
     triage: TriageRead | null;
     application: ApplicationBriefRead | null;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Pasted Text
+     */
+    pasted_text: string | null;
 };
 
 /**
@@ -4112,7 +4208,7 @@ export type ListJobPostingsResponses = {
      *
      * Successful Response
      */
-    200: Array<JobPostingRead>;
+    200: Array<JobPostingListItemRead>;
 };
 
 export type ListJobPostingsResponse = ListJobPostingsResponses[keyof ListJobPostingsResponses];

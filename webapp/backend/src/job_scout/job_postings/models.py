@@ -2,12 +2,27 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    false,
+    func,
+    or_,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from job_scout.db import Base
 from job_scout.job_postings.extraction import WorkplaceType
+
+# What JavaScript's `trim()` drops: the frontend tells a blank description by it
+_BLANK = (
+    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
 
 
 class JobPosting(Base):
@@ -43,7 +58,17 @@ class JobPosting(Base):
     title: Mapped[str]
     location_text: Mapped[str | None]
     workplace_type: Mapped[WorkplaceType | None] = mapped_column(String)
-    description: Mapped[str]
+    description: Mapped[str] = mapped_column()
+    # Whether the description is more than whitespace, told by the database, so that a list can
+    # say so without loading it. Loaded only when a query asks for it. Its start nearly always
+    # settles it, and is much faster to read than the whole
+    has_description: Mapped[bool] = column_property(
+        or_(
+            func.btrim(func.left(description, 100), _BLANK) != "",
+            func.btrim(description, _BLANK) != "",
+        ),
+        deferred=True,
+    )
     url: Mapped[str | None]  # a reference, never fetched
     pasted_text: Mapped[str | None]  # a Manual Entry's whole Clipping, kept next to it
     content_hash: Mapped[str]

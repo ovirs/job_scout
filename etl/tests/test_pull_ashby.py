@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import Etl, postings, support, watch, watchlist
+from conftest import Etl, description, postings, support, watch, watchlist
 
 from job_scout_etl import tasks
 
@@ -163,12 +163,6 @@ async def watching(user: httpx2.AsyncClient, url: str = "https://jobs.ashbyhq.co
     await watch(user, url)
 
 
-def description(stored: dict[str, dict[str, Any]], title: str = "Data Engineer") -> str:
-    text = stored[title]["description"]
-    assert isinstance(text, str)
-    return text
-
-
 # Pulling the boards
 
 
@@ -200,7 +194,7 @@ async def test_every_watched_ashby_board_is_pulled_and_its_postings_stored(
     # The location, then each secondary location not already named, in order
     assert data["location_text"] == "New York, NY; Remote - US; Austin, TX"
     assert data["workplace_type"] == "hybrid"
-    assert data["description"] == "About\n\nBuild pipelines.\n\n- SQL"
+    assert await description(user) == "About\n\nBuild pipelines.\n\n- SQL"
     assert data["url"] == f"https://jobs.ashbyhq.com/acme/{posting_id(1)}"
     assert data["ats_published_at"] == "2026-12-01T14:00:00Z"
     assert stored["Staff Software Engineer"]["location_text"] is None
@@ -404,7 +398,7 @@ async def test_a_job_without_its_description_is_left_out_and_keeps_the_one_store
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
     data = (await postings(user))["Data Engineer"]
-    assert data["description"] == "Build pipelines."
+    assert await description(user) == "Build pipelines."
     assert data["closed_at"] is None
 
 
@@ -497,7 +491,7 @@ async def test_ashbys_pay_is_appended_as_a_compensation_section(
 
     await pull(etl)
 
-    assert description(await postings(user)) == f"Build pipelines.\n\n{section}"
+    assert await description(user) == f"Build pipelines.\n\n{section}"
 
 
 @pytest.mark.parametrize(
@@ -523,7 +517,7 @@ async def test_a_job_without_pay_keeps_its_description_as_it_is(
     pulled = await pull(etl)
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
-    assert description(await postings(user)) == "Build pipelines."
+    assert await description(user) == "Build pipelines."
 
 
 async def test_the_pay_of_a_job_with_an_empty_description_is_its_description(
@@ -534,7 +528,7 @@ async def test_the_pay_of_a_job_with_an_empty_description_is_its_description(
 
     await pull(etl)
 
-    assert description(await postings(user)) == "Compensation\n\n$81K – $87K"
+    assert await description(user) == "Compensation\n\n$81K – $87K"
 
 
 # A failed pull

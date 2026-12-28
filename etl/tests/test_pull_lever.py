@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import psycopg
 import pytest
-from conftest import Etl, postings, support, watch, watchlist
+from conftest import Etl, description, postings, support, watch, watchlist
 from job_scout.config import Settings
 
 from job_scout_etl import tasks
@@ -164,12 +164,6 @@ def sent_snapshots(etl: Etl) -> list[dict[str, Any]]:
     ]
 
 
-def description(stored: dict[str, dict[str, Any]], title: str = "Data Engineer") -> str:
-    text = stored[title]["description"]
-    assert isinstance(text, str)
-    return text
-
-
 # Pulling the sites
 
 
@@ -204,7 +198,7 @@ async def test_every_watched_lever_site_is_pulled_and_its_postings_stored(
     assert data["company"] == "Acme"  # Lever names no company: the entry's name stays
     assert data["location_text"] == "New York, NY; Remote - US; Austin, TX"
     assert data["workplace_type"] == "hybrid"
-    assert data["description"] == (
+    assert await description(user) == (
         "Acme builds data tools.\n\nBuild pipelines.\n\n"
         "What you'll do\n\n- Build pipelines\n- Ship\n\n"
         "Requirements\n\n- SQL & Python\n\n"
@@ -399,7 +393,7 @@ async def test_each_list_is_its_heading_and_its_items(
 
     await pull(etl)
 
-    assert description(await postings(user)) == (
+    assert await description(user) == (
         "Build pipelines.\n\nBenefits\n\n- Health\n\n- No heading\n\n"
         "Nothing listed\n\n<Perks> & more"
     )
@@ -422,7 +416,7 @@ async def test_a_posting_without_any_description_is_left_out_and_keeps_the_one_s
     [_, snapshot] = sent_snapshots(etl)
     assert snapshot["complete"] is False
     data = (await postings(user))["Data Engineer"]
-    assert data["description"] == "Acme builds data tools.\n\nBuild pipelines."
+    assert await description(user) == "Acme builds data tools.\n\nBuild pipelines."
     assert data["closed_at"] is None
 
 
@@ -436,7 +430,7 @@ async def test_a_posting_with_an_empty_description_is_kept(
 
     [snapshot] = sent_snapshots(etl)
     assert snapshot["complete"] is True
-    assert description(await postings(user)) == ""
+    assert await description(user) == ""
 
 
 async def test_a_posting_without_a_title_is_left_out_and_closes_nothing(
@@ -529,7 +523,7 @@ async def test_levers_pay_is_appended_as_a_compensation_section(
 
     await pull(etl)
 
-    assert description(await postings(user)) == f"Build pipelines.\n\n{section}"
+    assert await description(user) == f"Build pipelines.\n\n{section}"
 
 
 @pytest.mark.parametrize(
@@ -558,7 +552,7 @@ async def test_a_posting_without_pay_keeps_its_description_as_it_is(
     pulled = await pull(etl)
 
     assert pulled == tasks.BoardPulls(boards=1, failed=0)
-    assert description(await postings(user)) == "Build pipelines."
+    assert await description(user) == "Build pipelines."
 
 
 # A site that lists no postings: empty, or gone

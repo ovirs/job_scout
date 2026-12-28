@@ -14,6 +14,7 @@ from board_helpers import (
     SNAPSHOTS,
     board_postings,
     fail,
+    in_full,
     ingested,
     many,
     open_ids,
@@ -69,7 +70,7 @@ async def test_a_gzipped_snapshot_stores_every_posting_with_its_envelope(
     assert first["title"] == "Data Engineer"
     assert first["location_text"] == "New York, NY"
     assert first["workplace_type"] == "hybrid"
-    assert first["description"] == "Build pipelines."
+    assert (await in_full(api, first))["description"] == "Build pipelines."
     assert first["url"] == "https://jobs.example.com/p1"
     assert first["ats_published_at"] == "2026-11-02T09:30:00Z"
     assert first["created_at"] == first["last_seen_at"] > "2026-11-03"
@@ -162,7 +163,8 @@ async def test_a_nul_character_does_not_keep_a_board_out(
         api, pulled("p1", description="Build\x00 pipelines.", raw_payload={"a": ["x\x00"]})
     )
 
-    assert (await board_postings(api))["p1"]["description"] == "Build pipelines."
+    first = (await board_postings(api))["p1"]
+    assert (await in_full(api, first))["description"] == "Build pipelines."
     assert raw_payload(settings, "p1") == {"a": ["x"]}
 
 
@@ -181,7 +183,7 @@ async def test_a_changed_posting_has_its_envelope_overwritten(
     api: httpx.AsyncClient, settings: Settings, edit: dict[str, Any]
 ) -> None:
     await ingested(api, pulled("p1", workplace_type="hybrid"))
-    before = (await board_postings(api))["p1"]
+    before = await in_full(api, (await board_postings(api))["p1"])
     changed = {
         **edit,
         "workplace_type": "remote",
@@ -192,7 +194,7 @@ async def test_a_changed_posting_has_its_envelope_overwritten(
     came_to = await ingested(api, pulled("p1", **changed))
 
     assert (came_to["changed"], came_to["unchanged"]) == (1, 0)
-    after = (await board_postings(api))["p1"]
+    after = await in_full(api, (await board_postings(api))["p1"])
     assert {**after, "last_seen_at": None} == {
         **before,
         **edit,
