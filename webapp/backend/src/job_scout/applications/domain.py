@@ -20,6 +20,7 @@ from typing import get_args
 import procrastinate
 from sqlalchemy import ColumnElement, Exists, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from job_scout.applications.models import Application, ApplicationState, ApplicationStateChange
 from job_scout.evaluations import domain as evaluations
@@ -140,13 +141,16 @@ async def live(session: AsyncSession, posting: JobPosting) -> Application | None
 async def live_by_posting(
     session: AsyncSession, *, owner_id: uuid.UUID, job_posting_ids: list[int]
 ) -> dict[int, Application]:
-    """The live Application of each of the postings that has one."""
+    """The live Application of each of the postings that has one, without its posting, which the
+    caller has: loaded beside it, that would bring the full text a list leaves out."""
     found = await session.scalars(
-        select(Application).where(
+        select(Application)
+        .where(
             Application.owner_id == owner_id,
             Application.job_posting_id.in_(job_posting_ids),
             Application.deleted_at.is_(None),
         )
+        .options(raiseload(Application.job_posting))
     )
     return {application.job_posting_id: application for application in found}
 

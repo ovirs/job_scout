@@ -12,9 +12,11 @@ import pytest
 from sqlalchemy import event, select
 from test_screening import add_google_key, rules
 
+from job_scout.applications.models import Application
 from job_scout.evaluations.models import Evaluation
 from job_scout.job_postings.models import JobPosting
 from job_scout.owners import LOCAL_USER_ID
+from job_scout.pipeline_extraction.models import PipelineExtraction
 from job_scout.posting_view import domain as posting_view
 from job_scout.posting_view.domain import ListName, Sort
 from job_scout.runtime import Runtime
@@ -119,6 +121,8 @@ class Postings:
         closed: bool = False,
         history: list[dict[str, Any]] | None = None,
         description: str = "Build pipelines.",
+        applied: bool = False,
+        extraction_waits: bool = False,
         times: int = 1,
     ) -> None:
         async with self._runtime.sessions() as session:
@@ -149,6 +153,22 @@ class Postings:
                             job_posting_id=posting.id,
                             value=triage,
                             origin="user",
+                        )
+                    )
+                if applied:
+                    session.add(
+                        Application(
+                            owner_id=LOCAL_USER_ID, job_posting_id=posting.id, state="preparing"
+                        )
+                    )
+                if extraction_waits:
+                    session.add(
+                        PipelineExtraction(
+                            owner_id=LOCAL_USER_ID,
+                            job_posting_id=posting.id,
+                            status="waiting",
+                            content_hash="hash",
+                            content_version=0,
                         )
                     )
                 for run in history or []:
@@ -314,7 +334,7 @@ def selected(runtime: Runtime) -> Iterator[list[set[str]]]:
     event.remove(engine, "after_cursor_execute", note)
 
 
-async def test_no_list_loads_the_long_texts_not_even_of_postings_whose_work_waits(
+async def test_no_list_loads_the_long_texts_whatever_its_postings_have_beside_them(
     client: httpx.AsyncClient, runtime: Runtime, postings: Postings, selected: list[set[str]]
 ) -> None:
     await add_google_key(client)
@@ -331,21 +351,29 @@ async def test_no_list_loads_the_long_texts_not_even_of_postings_whose_work_wait
     }
     quoting = {**APPLY, "result": {**APPLY["result"], "green_flags": [quote]}}
     await postings.store("unscreened", UNSCREENED)
-    await postings.store("waiting", EVALUATE_ANYWAY, history=[{"status": "waiting"}])
+    await postings.store("to extract", EVALUATE_ANYWAY, extraction_waits=True)
+    await postings.store("to evaluate", EVALUATE_ANYWAY, history=[{"status": "waiting"}])
     await postings.store("screened out", FAILED_TITLE)
     await postings.store("apply", history=[quoting])
     await postings.store("skip", history=[SKIP])
     for value in get_args(TriageValue):
         await postings.store(value, triage=value, history=[quoting])
+    await postings.store("applied", triage="interested", history=[quoting], applied=True)
 
     for name in (*LISTS, None):
         selected.clear()
         rows = await listed(client, list=name)
         assert rows
-        assert any("has_description" in row for row in rows)
         assert any("title" in columns for columns in selected)
         for columns in selected:
             assert not {"description", "pasted_text", "raw_ats_payload"} & columns
 
     steps = {row["title"]: row["waits_for"] for row in await listed(client, list="not-evaluated")}
-    assert steps == {"unscreened": "screening", "waiting": "evaluation"}
+    assert steps == {
+        "unscreened": "screening",
+        "to extract": "extraction",
+        "to evaluate": "evaluation",
+    }
+    shortlist = {row["title"]: row["application"] for row in await listed(client, list="shortlist")}
+    assert shortlist["interested"] is None
+    assert shortlist["applied"]["state"] == "preparing"

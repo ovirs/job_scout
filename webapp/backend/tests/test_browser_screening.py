@@ -183,12 +183,11 @@ async def test_a_posting_screened_out_for_want_of_a_description_says_so(
     fake_llm.decisions.decide_with(
         by_title({"Pastry Chef": {"title": noul(0.1)}, PLATFORM_ENGINEER: {"focus_1": noul(0.05)}})
     )
-    await ingested(
-        client,
-        pulled("thin", description=""),
+    others = [
         pulled("chef", title="Pastry Chef", description=""),
         pulled("pe", title=PLATFORM_ENGINEER),
-    )
+    ]
+    await ingested(client, pulled("thin", description=""), *others)
     await run_queued_tasks()
 
     await page.goto("/#/")
@@ -198,7 +197,15 @@ async def test_a_posting_screened_out_for_want_of_a_description_says_so(
     hint = "No description yet to check a Focus against."
     await expect(rows).to_have_count(3)
     await expect(rows.filter(has_text=hint)).to_have_count(1)
-    await expect(rows.filter(has_text=DATA)).to_contain_text(hint)
+    thin = rows.filter(has_text=DATA)
+    await expect(thin).to_contain_text(hint)
+
+    # Its description comes, and it is not screened again yet
+    await ingested(client, pulled("thin"), *others)
+    await page.reload()
+    await page.get_by_role("tab", name="Screened out").click()
+    await expect(thin).to_contain_text("Title 0.90")
+    await expect(thin).not_to_contain_text(hint)
 
 
 NEAR = "Near miss with a Focus"
