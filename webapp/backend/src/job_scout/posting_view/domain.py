@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
+from sqlalchemy import ColumnElement, and_, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_scout.applications import domain as applications
@@ -197,7 +198,42 @@ def routed(entry: Entry) -> Recommendation | None:
     return run.recommendation
 
 
+def may_be_in_list(name: ListName) -> ColumnElement[bool]:
+    """Whether a posting can be on the list, in a query: what is cheap to tell there of
+    `in_list`, the exact rule, so that only these postings are loaded for it. It must hold for
+    every posting `in_list` keeps, and may hold for others: change the two together."""
+    its_triage = exists().where(
+        Triage.job_posting_id == JobPosting.id, Triage.owner_id == JobPosting.owner_id
+    )
+    open_ = JobPosting.closed_at.is_(None)
+    match name:
+        case "inbox" | "skip":
+            evaluated = exists().where(
+                Evaluation.job_posting_id == JobPosting.id,
+                Evaluation.owner_id == JobPosting.owner_id,
+                Evaluation.status == "done",
+            )
+            return and_(~its_triage, open_, evaluated)
+        case "screened-out":
+            return and_(
+                ~its_triage,
+                open_,
+                JobPosting.ats.is_not(None),
+                JobPosting.screened_in.is_(False),
+                JobPosting.evaluate_anyway.is_(False),
+            )
+        case "not-evaluated":
+            return and_(~its_triage, open_)
+        case "shortlist":
+            return its_triage.where(Triage.value == "interested")
+        case "later":
+            return and_(its_triage.where(Triage.value == "maybe"), open_)
+        case "ignored":
+            return and_(its_triage.where(Triage.value == "ignored"), open_)
+
+
 def in_list(entry: Entry, name: ListName) -> bool:
+    """Whether the posting is on the list (see `may_be_in_list`, which goes with it)."""
     triage = entry.triage.value if entry.triage else None
     open_ = entry.posting.closed_at is None
     match name:
