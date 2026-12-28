@@ -60,6 +60,7 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm.decisions import Answers
 from job_scout.llm.interface import FailureKind, ModelChoice, Outcome
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.llm_runs.models import RunStatus
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import (
     Focus,
@@ -573,40 +574,30 @@ async def _store(
     return posting, verdict
 
 
-@dataclass(frozen=True)
-class PostingScreenings:
-    """The Screening runs of one posting, the latest first, beside the settings now. A run keeps
-    what it came to by the thresholds it was judged by, which were never recorded: today's are
-    only for the scores the posting has, and only while the same model gave them."""
-
-    settings: ScreeningSettings
-    scores_model: str | None  # that gave the scores the posting has; None before any
-    outdated: bool  # whether what those scores are of changed since: it is to be screened again
-    runs: list[ScreeningRun]
-    # The runs that asked the Focuses alone, by id (see `_asked_focuses_alone`)
-    focuses_alone: set[int]
+async def latest_status(session: AsyncSession, posting: JobPosting) -> RunStatus | None:
+    """How the posting's latest Screening run stands; None when it has had none."""
+    status: RunStatus | None = await session.scalar(
+        select(ScreeningRun.status)
+        .where(ScreeningRun.owner_id == posting.owner_id, ScreeningRun.job_posting_id == posting.id)
+        .order_by(ScreeningRun.id.desc())
+        .limit(1)
+    )
+    return status
 
 
-async def of_posting(session: AsyncSession, posting: JobPosting) -> PostingScreenings:
-    settings = await screening_settings.read(session, owner_id=posting.owner_id)
+async def history(session: AsyncSession, posting: JobPosting) -> list[tuple[ScreeningRun, bool]]:
+    """Every Screening run of the posting, the latest first, each with whether it asked the
+    Focuses alone. A run keeps what it came to by the thresholds of the time, which were never
+    recorded."""
     found = await session.scalars(
         select(ScreeningRun)
         .where(ScreeningRun.owner_id == posting.owner_id, ScreeningRun.job_posting_id == posting.id)
         .order_by(ScreeningRun.id.desc())
     )
     runs = list(found)
-    has_scores = posting.screening_scores is not None
-    return PostingScreenings(
-        settings=settings,
-        scores_model=posting.screened_model if has_scores else None,
-        outdated=has_scores and posting.screened_content_hash != posting.content_hash,
-        runs=runs,
-        focuses_alone={
-            run.id
-            for position, run in enumerate(runs)
-            if _asked_focuses_alone(run, runs[position + 1 :])
-        },
-    )
+    return [
+        (run, _asked_focuses_alone(run, runs[position + 1 :])) for position, run in enumerate(runs)
+    ]
 
 
 def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> bool:

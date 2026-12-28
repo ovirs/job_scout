@@ -9,11 +9,11 @@ from job_scout.screening import domain as screening
 from job_scout.screening import tuning
 from job_scout.screening.schemas import (
     DiscoveryThresholdsSave,
-    PostingScreeningsRead,
     PostingThresholdsBody,
     PostingThresholdsSave,
     ScreeningModelSave,
     ScreeningRead,
+    ScreeningRunRead,
     ThresholdsPreviewRead,
 )
 
@@ -32,12 +32,15 @@ async def get_screening(session: Session, owner: Owner) -> ScreeningRead:
 @router.get("/job-postings/{job_posting_id}/screenings")
 async def list_posting_screenings(
     job_posting_id: int, session: Session, owner: Owner
-) -> PostingScreeningsRead:
-    """Every Screening run of the posting, the latest first, each with what it came to then, and
-    today's thresholds, which may differ from those that decided it. None for a Manual Entry,
-    which is never screened."""
+) -> list[ScreeningRunRead]:
+    """Every Screening run of the posting, the latest first, each with what it came to then. None
+    for a Manual Entry, which is never screened. How the posting stands now, and today's
+    thresholds, come with the posting itself."""
     posting = await job_posting_or_404(session, owner, job_posting_id)
-    return PostingScreeningsRead.of(await screening.of_posting(session, posting))
+    return [
+        ScreeningRunRead.of(run, focus_only=focuses_alone)
+        for run, focuses_alone in await screening.history(session, posting)
+    ]
 
 
 @router.post("/screening/thresholds-preview")

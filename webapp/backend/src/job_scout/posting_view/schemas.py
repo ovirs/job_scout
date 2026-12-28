@@ -13,6 +13,7 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
 from job_scout.screening.questions import ScreeningScores
+from job_scout.screening.schemas import ScreeningTodayRead
 from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage.models import Triage
 from job_scout.triage.schemas import TriageRead
@@ -185,3 +186,4 @@ class JobPostingDetailRead(JobPostingRead):
     # Where the browser gets the logo of its company on the Watchlist, by the posting's board;
     # null for a Manual Entry, and when the company is not on it or has no logo
     company_logo_url: str | None
+    screening_today: ScreeningTodayRead  # beside the scores it has, if any

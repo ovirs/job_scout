@@ -440,8 +440,8 @@ async def test_the_posting_stays_readable_when_what_stands_beside_it_fails_to_lo
     await expect(page.get_by_text("Could not load the posting's Evaluations.")).to_be_visible()
     screening = await unfold(page, "Screening")
     await expect(screening).to_contain_text("Screened in")
-    await expect(screening).to_contain_text("Could not load today's thresholds")
-    await expect(screening.get_by_role("columnheader", name="Result")).to_have_count(0)
+    await expect(screening).to_contain_text("Could not load the Screening history.")
+    await expect(screening).to_contain_text("Scores against today's thresholds")
     await expect(await unfold(page, "Notes")).to_contain_text("Could not load the notes.")
     await expect(text_of(page)).to_contain_text(PIPELINES)
 
@@ -526,9 +526,12 @@ async def test_what_could_not_be_refreshed_is_said_to_be_out_of_date_until_it_is
     await pass_time(page, 25)  # each look is tried a few times before it counts as failed
 
     await expect(evaluation).to_contain_text("Could not refresh the Evaluations")
-    await expect(screening).to_contain_text("Could not refresh today's thresholds")
+    await expect(screening).to_contain_text(
+        "Could not refresh its Screening and today's thresholds"
+    )
+    await expect(screening).to_contain_text("Could not refresh the Screening history")
     # Over the page, under Evaluation, and in each section with what it could not refresh
-    await expect(stale).to_have_count(5)
+    await expect(stale).to_have_count(6)
     await expect(text_of(page)).to_contain_text(PIPELINES)
 
     await page.unroute_all()
@@ -562,6 +565,40 @@ async def test_what_changes_while_the_page_is_idle_shows_by_itself(
     await expect(screening.locator("summary").first).to_contain_text("Screened in")
     await expect(screening).to_contain_text("Screening history (2)")
     await expect(page.get_by_role("region", name="Evaluation")).to_contain_text("Score 5/10")
+
+
+async def test_new_scores_never_stand_beside_the_thresholds_of_the_model_before(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    await page.clock.install()
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.35)}})
+    await page.goto(f"/#/job-postings/{ids[NEAR]}")
+    screening = await unfold(page, "Screening")
+    title_row = screening.get_by_role("row", name=re.compile("^Title")).first
+    await expect(title_row).to_contain_text("Fail")
+    await expect(screening).to_contain_text("Screening history (1)")
+
+    # Its history is slow to arrive, not failed: nothing says that it is behind
+    late = asyncio.Event()
+
+    async def answer_late(route: Route) -> None:
+        await late.wait()
+        with contextlib.suppress(Error):
+            await route.continue_()
+
+    await page.route("**/screenings", answer_late)
+    await switch(api, D1)
+    await run_queued_tasks()
+    await pass_time(page, 12)
+
+    await expect(screening.locator("summary").first).to_contain_text("Screened in")
+    await expect(title_row).to_have_text(re.compile(r"0\.35.*0\.30.*Pass"))
+    await expect(screening.get_by_role("cell", name="Fail")).to_have_count(0)
+    await expect(screening).to_contain_text("Screening history (1)")
+    late.set()
 
 
 async def test_scores_of_another_model_are_not_said_to_fail_todays_thresholds(
@@ -699,6 +736,15 @@ async def test_a_failed_screening_says_why(
     await expect(screening.locator("summary").first).to_contain_text("Failed")
     await screening.get_by_text("Screening history (1)").click()
     await expect(screening.locator(".runs > li")).to_contain_text("Google rejected the request")
+
+    # It failed, whether or not its history can be loaded
+    await page.clock.install()
+    await page.route("**/screenings", lambda route: route.abort())
+    await page.reload()
+    screening = await unfold(page, "Screening")
+    await pass_time(page, 40)
+    await expect(screening).to_contain_text("Could not load the Screening history.")
+    await expect(screening.locator("summary").first).to_contain_text("Failed")
 
 
 # What the user does with it

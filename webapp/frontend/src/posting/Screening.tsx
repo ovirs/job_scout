@@ -1,6 +1,5 @@
 import type {
   JobPostingDetailRead,
-  PostingScreeningsRead,
   PostingThresholdsBody,
   ScreeningQuestion,
   ScreeningRunRead,
@@ -14,19 +13,19 @@ import { Fold } from './Fold'
 import { Stale } from './Stale'
 import { needsText, passes, scoreText } from './scores'
 
-/** How the posting was screened: what it came to, its scores against today's thresholds, and
- * every run as it was recorded. */
+/** How the posting was screened: what it came to and its scores against today's thresholds, all
+ * from the posting as it was read at one moment, and every run as it was recorded. */
 export function Screening({
   posting,
-  screenings,
-  isStale,
+  runs,
+  stale,
 }: {
   posting: JobPostingDetailRead
-  // Undefined while they load, null when they could not be loaded
-  screenings: PostingScreeningsRead | null | undefined
-  isStale: boolean // whether they could not be refreshed since
+  // The latest first; undefined while they load, null when they could not be loaded
+  runs: ScreeningRunRead[] | null | undefined
+  stale: { posting: boolean; screenings: boolean } // what could not be refreshed since
 }) {
-  const outcome = outcomeOf(posting, screenings)
+  const outcome = outcomeOf(posting)
   return (
     <Fold
       title="Screening"
@@ -35,28 +34,23 @@ export function Screening({
           <Badge tone={outcome.tone} dot>
             {outcome.label}
           </Badge>
-          {screenings?.outdated && <Badge tone="warn">Outdated</Badge>}
+          {posting.screening_today.outdated && <Badge tone="warn">Outdated</Badge>}
           {posting.evaluate_anyway && <Badge>Evaluate anyway</Badge>}
         </span>
       }
     >
-      {isStale && <Stale what="today's thresholds and the Screening history" />}
+      {stale.posting && <Stale what="its Screening and today's thresholds" />}
       <p>{outcome.why}</p>
       {posting.evaluate_anyway && (
         <p>You sent it on with Evaluate anyway, which holds whatever its Screening.</p>
       )}
       {posting.screening_scores && (
-        <LatestScores
-          posting={posting}
-          scores={posting.screening_scores}
-          screenings={screenings ?? null}
-        />
+        <LatestScores posting={posting} scores={posting.screening_scores} />
       )}
-      {screenings === undefined && <Loading label="Loading the Screening history…" />}
-      {screenings === null && (
-        <p role="alert">Could not load today's thresholds and the Screening history.</p>
-      )}
-      {screenings && screenings.runs.length > 0 && <History runs={screenings.runs} />}
+      {stale.screenings && <Stale what="the Screening history" />}
+      {runs === undefined && <Loading label="Loading the Screening history…" />}
+      {runs === null && <p role="alert">Could not load the Screening history.</p>}
+      {runs && runs.length > 0 && <History runs={runs} />}
     </Fold>
   )
 }
@@ -64,14 +58,11 @@ export function Screening({
 type Outcome = { label: string; tone: Tone; why: string }
 
 /** Whether today's thresholds say anything of the posting's scores: never of another model's. */
-function areComparable(screenings: PostingScreeningsRead | null | undefined): boolean {
-  return Boolean(screenings) && screenings!.scores_model === screenings!.model
+function areComparable({ screening_today: today }: JobPostingDetailRead): boolean {
+  return today.scores_model === today.model
 }
 
-function outcomeOf(
-  posting: JobPostingDetailRead,
-  screenings: PostingScreeningsRead | null | undefined,
-): Outcome {
+function outcomeOf(posting: JobPostingDetailRead): Outcome {
   if (posting.source === 'manual') {
     return {
       label: 'Manual Entry',
@@ -88,13 +79,15 @@ function outcomeOf(
         'Title yet. It stays screened out until one fits.',
     }
   }
-  if (posting.screened_in === null) return unscreened(posting, screenings?.runs[0])
+  if (posting.screened_in === null) return unscreened(posting)
   if (posting.screened_in) {
     return { label: 'Screened in', tone: 'good', why: 'It passed its Screening.' }
   }
   // The questions failed are by today's thresholds: they say nothing of outdated scores
   const passedAll =
-    areComparable(screenings) && !screenings!.outdated && posting.screening_failed.length === 0
+    areComparable(posting) &&
+    !posting.screening_today.outdated &&
+    posting.screening_failed.length === 0
   if (passedAll && posting.description.trim() === '') {
     return {
       label: 'No description',
@@ -112,18 +105,19 @@ function outcomeOf(
 }
 
 /** Of a Pipeline posting with no Screening yet. */
-function unscreened(posting: JobPostingDetailRead, latest: ScreeningRunRead | undefined): Outcome {
-  if (posting.waits_for === 'screening' || latest?.status === 'waiting') {
+function unscreened(posting: JobPostingDetailRead): Outcome {
+  const status = posting.screening_today.latest_status
+  if (posting.waits_for === 'screening' || status === 'waiting') {
     return {
       label: 'Waiting',
       tone: 'accent',
       why: 'Its Screening waits: the notice at the top of the page says why.',
     }
   }
-  if (latest?.status === 'queued' || latest?.status === 'running') {
+  if (status === 'queued' || status === 'running') {
     return { label: 'Under way', tone: 'accent', why: 'It is being screened for the first time.' }
   }
-  if (latest?.status === 'failed') {
+  if (status === 'failed') {
     return { label: 'Failed', tone: 'bad', why: 'Its Screening failed, so it has no scores.' }
   }
   return { label: 'Never screened', tone: 'neutral', why: 'It has not been screened yet.' }
@@ -133,33 +127,29 @@ function unscreened(posting: JobPostingDetailRead, latest: ScreeningRunRead | un
 function LatestScores({
   posting,
   scores,
-  screenings,
 }: {
   posting: JobPostingDetailRead
   scores: ScreeningScores
-  screenings: PostingScreeningsRead | null
 }) {
+  const today = posting.screening_today
   // A threshold means nothing for the scores of another model
-  const sameModel = areComparable(screenings)
-  // The run that decided how the posting stands; it asked the Focuses the posting has scores for
-  const decided = screenings?.runs.find((run) => run.screened_in !== null)
+  const sameModel = areComparable(posting)
   return (
     <>
       <TargetTitle title={posting.matched_target_title} />
-      {screenings?.outdated && (
+      {today.outdated && (
         <p className="hint">
           {sameModel
             ? 'The posting or your Screening Rules changed since: these scores are of what they were.'
-            : `These scores are from ${screenings.scores_model ?? 'another model'}. You screen ` +
-              `with ${screenings.model} now, whose thresholds do not apply to them.`}
+            : `These scores are from ${today.scores_model ?? 'another model'}. You screen with ` +
+              `${today.model} now, whose thresholds do not apply to them.`}
         </p>
       )}
       <Scores
         scores={scores}
-        thresholds={sameModel ? screenings!.thresholds : null}
+        thresholds={sameModel ? today.thresholds : null}
         caption={sameModel ? "Scores against today's thresholds" : 'Scores'}
       />
-      {scores.focuses !== null && decided?.focus_only && <CarriedOver />}
     </>
   )
 }
@@ -168,15 +158,6 @@ function TargetTitle({ title }: { title: string | null }) {
   return (
     <p>
       Target Title: {title === null ? <em>no match</em> : <strong>{title}</strong>}
-    </p>
-  )
-}
-
-function CarriedOver() {
-  return (
-    <p className="hint">
-      Only the Focuses were asked: the title and location scores are carried over from an earlier
-      run.
     </p>
   )
 }
@@ -299,7 +280,12 @@ function History({ runs }: { runs: ScreeningRunRead[] }) {
                 <Scores scores={run.scores} thresholds={null} caption="Its scores" />
               </>
             )}
-            {run.focus_only && run.scores && <CarriedOver />}
+            {run.focus_only && run.scores && (
+              <p className="hint">
+                Only the Focuses were asked: the title and location scores are carried over from
+                an earlier run.
+              </p>
+            )}
           </li>
         ))}
       </ol>

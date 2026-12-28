@@ -35,15 +35,17 @@ from test_watchlist_view import sql
 from job_scout.config import Settings
 from job_scout.llm.fake import FakeDecisions, FakeLlm
 from job_scout.llm.interface import Failure
+from job_scout.watchlist import logos
 
 RunTasks = Callable[[], Awaitable[None]]
 
 
 async def screenings(api: httpx.AsyncClient, posting_id: int) -> dict[str, Any]:  # noqa: F811
+    """What the page's Screening section reads: today's thresholds, which come with the posting,
+    and its `runs`."""
     response = await api.get(f"/api/job-postings/{posting_id}/screenings")
     assert response.status_code == 200, response.text
-    found: dict[str, Any] = response.json()
-    return found
+    return {**(await detail(api, posting_id))["screening_today"], "runs": response.json()}
 
 
 async def detail(api: httpx.AsyncClient, posting_id: int) -> dict[str, Any]:  # noqa: F811
@@ -243,6 +245,30 @@ async def test_scores_of_a_model_switched_away_from_are_told_from_todays_thresho
     assert [run["model"] for run in found["runs"]] == [D1, D2]
 
 
+async def test_a_posting_is_read_with_its_scores_and_thresholds_of_one_moment(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.55)}})
+    of_board = logos.url_of_board
+
+    async def saved_meanwhile(*args: Any, **kwargs: Any) -> str | None:
+        monkeypatch.setattr(logos, "url_of_board", of_board)
+        assert (await save(api, title=0.6)).status_code == 204
+        return await of_board(*args, **kwargs)
+
+    monkeypatch.setattr(logos, "url_of_board", saved_meanwhile)
+    before = await detail(api, ids[NEAR])
+    after = await detail(api, ids[NEAR])
+
+    assert [
+        (each["screened_in"], each["screening_today"]["thresholds"]["title"])
+        for each in (before, after)
+    ] == [(True, 0.5), (False, 0.6)]
+
+
 async def test_a_posting_never_screened_has_no_runs(
     client: httpx.AsyncClient, run_queued_tasks: RunTasks
 ) -> None:
@@ -255,6 +281,7 @@ async def test_a_posting_never_screened_has_no_runs(
         "thresholds": DEFAULTS,
         "scores_model": None,
         "outdated": False,
+        "latest_status": None,
         "runs": [],
     }
 

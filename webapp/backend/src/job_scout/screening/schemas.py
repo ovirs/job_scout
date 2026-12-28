@@ -3,9 +3,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from job_scout.job_postings.models import JobPosting
 from job_scout.llm_runs.models import RunStatus
 from job_scout.llm_runs.schemas import LlmRunFailureRead
-from job_scout.screening.domain import Backlog, PostingScreenings
+from job_scout.screening.domain import Backlog
 from job_scout.screening.models import ScreeningRun
 from job_scout.screening.questions import ScreeningScores
 from job_scout.screening.tuning import Preview
@@ -129,9 +130,9 @@ class ScreeningRunRead(BaseModel):
         )
 
 
-class PostingScreeningsRead(BaseModel):
-    """Every Screening run of a posting, the latest first, and the thresholds now, which the
-    scores the posting has are compared with."""
+class ScreeningTodayRead(BaseModel):
+    """How a posting's Screening stands now, and the thresholds its scores are compared with,
+    which may differ from those that decided it."""
 
     model: str  # that screens now
     thresholds: PostingThresholdsBody  # for the scores of that model
@@ -140,19 +141,19 @@ class PostingScreeningsRead(BaseModel):
     scores_model: str | None
     # Whether the posting's text, the Screening Rules or the model changed since those scores
     outdated: bool
-    runs: list[ScreeningRunRead]
+    latest_status: RunStatus | None  # of its latest run; null when it was never screened
 
     @classmethod
-    def of(cls, found: PostingScreenings) -> "PostingScreeningsRead":
+    def of(
+        cls, posting: JobPosting, settings: ScreeningSettings, latest_status: RunStatus | None
+    ) -> "ScreeningTodayRead":
+        has_scores = posting.screening_scores is not None
         return cls(
-            model=found.settings.model,
-            thresholds=PostingThresholdsBody.model_validate(found.settings.posting),
-            scores_model=found.scores_model,
-            outdated=found.outdated,
-            runs=[
-                ScreeningRunRead.of(run, focus_only=run.id in found.focuses_alone)
-                for run in found.runs
-            ],
+            model=settings.model,
+            thresholds=PostingThresholdsBody.model_validate(settings.posting),
+            scores_model=posting.screened_model if has_scores else None,
+            outdated=has_scores and posting.screened_content_hash != posting.content_hash,
+            latest_status=latest_status,
         )
 
 

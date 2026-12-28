@@ -1848,6 +1848,7 @@ export type JobPostingDetailRead = {
      * Company Logo Url
      */
     company_logo_url: string | null;
+    screening_today: ScreeningTodayRead;
 };
 
 /**
@@ -2412,32 +2413,6 @@ export type PostingCopyRead = {
      * Copied At
      */
     copied_at: string;
-};
-
-/**
- * PostingScreeningsRead
- *
- * Every Screening run of a posting, the latest first, and the thresholds now, which the
- * scores the posting has are compared with.
- */
-export type PostingScreeningsRead = {
-    /**
-     * Model
-     */
-    model: string;
-    thresholds: PostingThresholdsBody;
-    /**
-     * Scores Model
-     */
-    scores_model: string | null;
-    /**
-     * Outdated
-     */
-    outdated: boolean;
-    /**
-     * Runs
-     */
-    runs: Array<ScreeningRunRead>;
 };
 
 /**
@@ -3050,6 +3025,32 @@ export type ScreeningScores = {
      * Focuses
      */
     focuses: Array<FocusScore> | null;
+};
+
+/**
+ * ScreeningTodayRead
+ *
+ * How a posting's Screening stands now, and the thresholds its scores are compared with,
+ * which may differ from those that decided it.
+ */
+export type ScreeningTodayRead = {
+    /**
+     * Model
+     */
+    model: string;
+    thresholds: PostingThresholdsBody;
+    /**
+     * Scores Model
+     */
+    scores_model: string | null;
+    /**
+     * Outdated
+     */
+    outdated: boolean;
+    /**
+     * Latest Status
+     */
+    latest_status: 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped' | null;
 };
 
 /**
@@ -5466,9 +5467,11 @@ export type ListPostingScreeningsError = ListPostingScreeningsErrors[keyof ListP
 
 export type ListPostingScreeningsResponses = {
     /**
+     * Response List Posting Screenings
+     *
      * Successful Response
      */
-    200: PostingScreeningsRead;
+    200: Array<ScreeningRunRead>;
 };
 
 export type ListPostingScreeningsResponse = ListPostingScreeningsResponses[keyof ListPostingScreeningsResponses];

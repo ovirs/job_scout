@@ -27,6 +27,7 @@ from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.posting_view.schemas import JobPostingDetailRead, JobPostingRead, WaitingStep
 from job_scout.screening import domain as screening
 from job_scout.screening.questions import ScreeningScores
+from job_scout.screening.schemas import ScreeningTodayRead
 from job_scout.settings import screening as screening_settings
 from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage import domain as triage
@@ -163,7 +164,14 @@ async def read(session: AsyncSession, posting: JobPosting) -> JobPostingDetailRe
             session, owner_id=posting.owner_id, ats=posting.ats, ats_board=posting.ats_board
         )
     )
-    return JobPostingDetailRead(**dict(found), company_logo_url=logo_url)
+    settings = await screening_settings.read(session, owner_id=posting.owner_id)
+    return JobPostingDetailRead(
+        **dict(found),
+        company_logo_url=logo_url,
+        screening_today=ScreeningTodayRead.of(
+            posting, settings, await screening.latest_status(session, posting)
+        ),
+    )
 
 
 def read_of(entry: Entry) -> JobPostingRead:

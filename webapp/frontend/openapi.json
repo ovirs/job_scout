@@ -2065,7 +2065,7 @@
     "/api/job-postings/{job_posting_id}/screenings": {
       "get": {
         "summary": "List Posting Screenings",
-        "description": "Every Screening run of the posting, the latest first, each with what it came to then, and\ntoday's thresholds, which may differ from those that decided it. None for a Manual Entry,\nwhich is never screened.",
+        "description": "Every Screening run of the posting, the latest first, each with what it came to then. None\nfor a Manual Entry, which is never screened. How the posting stands now, and today's\nthresholds, come with the posting itself.",
         "operationId": "list_posting_screenings",
         "parameters": [
           {
@@ -2084,7 +2084,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PostingScreeningsRead"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScreeningRunRead"
+                  },
+                  "title": "Response List Posting Screenings"
                 }
               }
             }
@@ -8700,6 +8704,9 @@
               }
             ],
             "title": "Company Logo Url"
+          },
+          "screening_today": {
+            "$ref": "#/components/schemas/ScreeningTodayRead"
           }
         },
         "type": "object",
@@ -8731,7 +8738,8 @@
           "evaluation",
           "triage",
           "application",
-          "company_logo_url"
+          "company_logo_url",
+          "screening_today"
         ],
         "title": "JobPostingDetailRead",
         "description": "A posting by itself, as its own page shows it."
@@ -9832,49 +9840,6 @@
         ],
         "title": "PostingCopyRead",
         "description": "The posting as it was when the Application first moved to Applied."
-      },
-      "PostingScreeningsRead": {
-        "properties": {
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "thresholds": {
-            "$ref": "#/components/schemas/PostingThresholdsBody"
-          },
-          "scores_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scores Model"
-          },
-          "outdated": {
-            "type": "boolean",
-            "title": "Outdated"
-          },
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/ScreeningRunRead"
-            },
-            "type": "array",
-            "title": "Runs"
-          }
-        },
-        "type": "object",
-        "required": [
-          "model",
-          "thresholds",
-          "scores_model",
-          "outdated",
-          "runs"
-        ],
-        "title": "PostingScreeningsRead",
-        "description": "Every Screening run of a posting, the latest first, and the thresholds now, which the\nscores the posting has are compared with."
       },
       "PostingTabCounts": {
         "properties": {
@@ -11030,6 +10995,61 @@
         ],
         "title": "ScreeningScores",
         "description": "Every Screening Score of one Screening, from 0 to 1, as Google gave them: none is\nclipped or assumed to lie in a narrower range."
+      },
+      "ScreeningTodayRead": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/PostingThresholdsBody"
+          },
+          "scores_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scores Model"
+          },
+          "outdated": {
+            "type": "boolean",
+            "title": "Outdated"
+          },
+          "latest_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "waiting",
+                  "done",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "thresholds",
+          "scores_model",
+          "outdated",
+          "latest_status"
+        ],
+        "title": "ScreeningTodayRead",
+        "description": "How a posting's Screening stands now, and the thresholds its scores are compared with,\nwhich may differ from those that decided it."
       },
       "SearchFailure": {
         "properties": {

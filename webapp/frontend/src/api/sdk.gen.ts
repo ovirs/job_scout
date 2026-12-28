@@ -503,9 +503,9 @@ export const getScreening = <ThrowOnError extends boolean = false>(options?: Opt
 /**
  * List Posting Screenings
  *
- * Every Screening run of the posting, the latest first, each with what it came to then, and
- * today's thresholds, which may differ from those that decided it. None for a Manual Entry,
- * which is never screened.
+ * Every Screening run of the posting, the latest first, each with what it came to then. None
+ * for a Manual Entry, which is never screened. How the posting stands now, and today's
+ * thresholds, come with the posting itself.
  */
 export const listPostingScreenings = <ThrowOnError extends boolean = false>(options: Options<ListPostingScreeningsData, ThrowOnError>): RequestResult<ListPostingScreeningsResponses, ListPostingScreeningsErrors, ThrowOnError> => (options.client ?? client).get<ListPostingScreeningsResponses, ListPostingScreeningsErrors, ThrowOnError>({ url: '/api/job-postings/{job_posting_id}/screenings', ...options });
 

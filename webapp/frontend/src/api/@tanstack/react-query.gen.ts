@@ -977,9 +977,9 @@ export const listPostingScreeningsQueryKey = (options: Options<ListPostingScreen
 /**
  * List Posting Screenings
  *
- * Every Screening run of the posting, the latest first, each with what it came to then, and
- * today's thresholds, which may differ from those that decided it. None for a Manual Entry,
- * which is never screened.
+ * Every Screening run of the posting, the latest first, each with what it came to then. None
+ * for a Manual Entry, which is never screened. How the posting stands now, and today's
+ * thresholds, come with the posting itself.
  */
 export const listPostingScreeningsOptions = (options: Options<ListPostingScreeningsData>) => queryOptions<ListPostingScreeningsResponse, ListPostingScreeningsError, ListPostingScreeningsResponse, ReturnType<typeof listPostingScreeningsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

@@ -13,7 +13,7 @@ import type {
   EvaluationRead,
   ExtractedFields,
   JobPostingDetailRead,
-  PostingScreeningsRead,
+  ScreeningRunRead,
 } from '../api/types.gen'
 import { Badge } from '../Badge'
 import { ExtractedFacts, salaryText, WORKPLACE_TYPES } from '../ExtractedFacts'
@@ -112,7 +112,7 @@ function JobPostingView({
 }: {
   posting: JobPostingDetailRead
   runs: EvaluationRead[] | null | undefined
-  screenings: PostingScreeningsRead | null | undefined
+  screenings: ScreeningRunRead[] | null | undefined
   // Which of them were loaded, but could not be refreshed since
   stale: { posting: boolean; runs: boolean; screenings: boolean }
 }) {
@@ -154,7 +154,7 @@ function JobPostingView({
             applicationId={posting.application?.id ?? null}
             defaultOpen={posting.triage !== null}
           />
-          <Screening posting={posting} screenings={screenings} isStale={stale.screenings} />
+          <Screening posting={posting} runs={screenings} stale={stale} />
           <Fold title="Facts">
             {posting.extracted_fields ? (
               <ExtractedFacts facts={posting.extracted_fields} withWorkplace />

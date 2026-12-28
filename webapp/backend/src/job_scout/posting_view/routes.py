@@ -55,5 +55,7 @@ async def find_similar_job_postings(
 async def get_job_posting(
     job_posting_id: int, session: Session, owner: Owner
 ) -> JobPostingDetailRead:
+    # Read as of one moment: its scores never stand beside the thresholds of another
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     posting = await job_posting_or_404(session, owner, job_posting_id)
     return await posting_view.read(session, posting)
