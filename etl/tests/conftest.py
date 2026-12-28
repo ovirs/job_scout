@@ -520,3 +520,14 @@ async def postings(user: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
     """The stored Job Postings, by title."""
     response = await user.get("/api/job-postings")
     return {posting["title"]: posting for posting in response.json()}
+
+
+async def description(user: httpx2.AsyncClient, title: str = "Data Engineer") -> str:
+    """The stored text of the Job Posting with this title, which only the posting by itself
+    has."""
+    posting_id = (await postings(user))[title]["id"]
+    response = await user.get(f"/api/job-postings/{posting_id}")
+    assert response.status_code == 200, response.text
+    text = response.json()["description"]
+    assert isinstance(text, str)
+    return text

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel
 
@@ -91,16 +91,16 @@ class ScreeningFailureRead(BaseModel):
 WaitingStep = Literal["screening", "extraction", "evaluation"]
 
 
-class JobPostingRead(BaseModel):
+class JobPostingCommonRead(BaseModel):
+    """What a posting shows wherever it appears: everything but its long texts."""
+
     id: int
     source: str
     title: str
     company: str
     location_text: str | None
     workplace_type: WorkplaceType | None
-    description: str
     url: str | None
-    pasted_text: str | None  # a Manual Entry's whole Clipping
     ats_published_at: datetime | None  # when the ATS says it was published
     created_at: datetime  # when Job Scout first saw it
     last_seen_at: datetime
@@ -140,7 +140,7 @@ class JobPostingRead(BaseModel):
         application: Application | None = None,
         thresholds: PostingThresholds | None = None,
         waits_for: WaitingStep | None = None,
-    ) -> "JobPostingRead":
+    ) -> Self:
         latest = latest_evaluation
         scores = (
             None
@@ -154,9 +154,7 @@ class JobPostingRead(BaseModel):
             company=posting.company,
             location_text=posting.location_text,
             workplace_type=posting.workplace_type,
-            description=posting.description,
             url=posting.url,
-            pasted_text=posting.pasted_text,
             ats_published_at=posting.ats_published_at,
             created_at=posting.created_at,
             last_seen_at=posting.last_seen_at,
@@ -177,7 +175,34 @@ class JobPostingRead(BaseModel):
             else EvaluationBriefRead.of(current_evaluation, posting),
             triage=None if triage is None else TriageRead.of(triage),
             application=None if application is None else ApplicationBriefRead.of(application),
+            **cls._of_its_texts(posting),
         )
+
+    @classmethod
+    def _of_its_texts(cls, posting: JobPosting) -> dict[str, Any]:
+        """The fields a schema adds to the common ones, from the posting's long texts."""
+        return {}
+
+
+class JobPostingListItemRead(JobPostingCommonRead):
+    """A posting on a list, which its long texts would only weigh down."""
+
+    has_description: bool  # false while its description is blank
+
+    @classmethod
+    def _of_its_texts(cls, posting: JobPosting) -> dict[str, Any]:
+        return {"has_description": posting.has_description}
+
+
+class JobPostingRead(JobPostingCommonRead):
+    """A posting with its full text."""
+
+    description: str
+    pasted_text: str | None  # a Manual Entry's whole Clipping
+
+    @classmethod
+    def _of_its_texts(cls, posting: JobPosting) -> dict[str, Any]:
+        return {"description": posting.description, "pasted_text": posting.pasted_text}
 
 
 class JobPostingDetailRead(JobPostingRead):

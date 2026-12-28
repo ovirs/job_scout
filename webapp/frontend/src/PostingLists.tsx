@@ -11,7 +11,7 @@ import {
   rerunEvaluationMutation,
   rerunUnactedEvaluationsMutation,
 } from './api/@tanstack/react-query.gen'
-import type { JobPostingRead, ListJobPostingsData, ScreeningQuestion } from './api/types.gen'
+import type { JobPostingListItemRead, ListJobPostingsData, ScreeningQuestion } from './api/types.gen'
 import { Badge } from './Badge'
 import { RecommendationBadge, ScoreBadge, UNDER_WAY_LABELS } from './EvaluationBadges'
 import { refusal } from './refusal'
@@ -125,7 +125,7 @@ export function PostingLists() {
   )
 }
 
-function PostingRow({ posting }: { posting: JobPostingRead }) {
+function PostingRow({ posting }: { posting: JobPostingListItemRead }) {
   const evaluation = posting.evaluation
   return (
     <li>
@@ -206,7 +206,7 @@ function RerunUnacted() {
 }
 
 /** What a posting whose work waits is waiting for. */
-const WAITING_LABELS: Record<NonNullable<JobPostingRead['waits_for']>, string> = {
+const WAITING_LABELS: Record<NonNullable<JobPostingListItemRead['waits_for']>, string> = {
   screening: 'Screening waiting',
   extraction: 'Extraction waiting',
   evaluation: UNDER_WAY_LABELS.waiting,
@@ -214,7 +214,7 @@ const WAITING_LABELS: Record<NonNullable<JobPostingRead['waits_for']>, string> =
 
 /** Why a posting has no Evaluation of its text yet, with a retry when it failed, and a way past
  * what its work waits for. */
-function NotEvaluated({ posting }: { posting: JobPostingRead }) {
+function NotEvaluated({ posting }: { posting: JobPostingListItemRead }) {
   const status = posting.evaluation_status
   const underWay = status === 'queued' || status === 'running'
   const label =
@@ -240,7 +240,7 @@ function NotEvaluated({ posting }: { posting: JobPostingRead }) {
 }
 
 /** Evaluates a posting whose work waits now, or one whose Evaluation failed again. */
-function StartEvaluation({ posting }: { posting: JobPostingRead }) {
+function StartEvaluation({ posting }: { posting: JobPostingListItemRead }) {
   const queryClient = useQueryClient()
   // A waiting posting's automatic run is replaced, and no longer waits
   const onSuccess = () =>
@@ -272,13 +272,13 @@ function StartEvaluation({ posting }: { posting: JobPostingRead }) {
 }
 
 /** A Pipeline posting that screened out, which the user has not asked to evaluate anyway. */
-function screenedOutOf(posting: JobPostingRead): boolean {
+function screenedOutOf(posting: JobPostingListItemRead): boolean {
   return posting.screened_in === false && !posting.evaluate_anyway
 }
 
 /** A screened-out posting's Screening Scores, those that failed marked with the threshold
  * they needed, and the user's override. */
-function ScreenedOut({ posting }: { posting: JobPostingRead }) {
+function ScreenedOut({ posting }: { posting: JobPostingListItemRead }) {
   const queryClient = useQueryClient()
   const evaluate = useMutation({
     ...evaluateAnywayMutation(),
@@ -291,7 +291,7 @@ function ScreenedOut({ posting }: { posting: JobPostingRead }) {
     scores !== null &&
     posting.screening_failed.length === 0 &&
     !posting.focus_check_due &&
-    posting.description.trim() === ''
+    !posting.has_description
   return (
     <div className="hint">
       <Badge>Screened out</Badge>{' '}

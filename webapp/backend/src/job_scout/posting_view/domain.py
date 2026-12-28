@@ -16,6 +16,7 @@ from typing import Literal
 
 from sqlalchemy import ColumnElement, and_, exists
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer, undefer
 
 from job_scout.applications import domain as applications
 from job_scout.applications.models import Application
@@ -25,7 +26,13 @@ from job_scout.evaluations.prompt import Recommendation
 from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.pipeline_extraction import domain as pipeline_extraction
-from job_scout.posting_view.schemas import JobPostingDetailRead, JobPostingRead, WaitingStep
+from job_scout.posting_view.schemas import (
+    JobPostingCommonRead,
+    JobPostingDetailRead,
+    JobPostingListItemRead,
+    JobPostingRead,
+    WaitingStep,
+)
 from job_scout.screening import domain as screening
 from job_scout.screening.questions import ScreeningScores
 from job_scout.screening.schemas import ScreeningTodayRead
@@ -40,6 +47,15 @@ ListName = Literal[
     "inbox", "screened-out", "skip", "not-evaluated", "shortlist", "later", "ignored"
 ]
 Sort = Literal["score", "age", "near-miss"]
+
+# How a query loads postings for a list: without their long texts, which it does not show.
+# Nothing `entries`, `listing` or `list_item` does may read one of them: that raises
+FOR_A_LIST = (
+    defer(JobPosting.description, raiseload=True),
+    defer(JobPosting.pasted_text, raiseload=True),
+    defer(JobPosting.raw_ats_payload, raiseload=True),
+    undefer(JobPosting.has_description),
+)
 
 
 @dataclass(frozen=True)
@@ -150,9 +166,9 @@ async def _waiting_steps(
 async def reads(
     session: AsyncSession, *, owner_id: uuid.UUID, postings: list[JobPosting]
 ) -> list[JobPostingRead]:
-    """The postings as the API returns them."""
+    """The postings as the API returns them, with their full text."""
     found = await entries(session, owner_id=owner_id, postings=postings)
-    return [read_of(entry) for entry in found]
+    return [_read_as(JobPostingRead, entry) for entry in found]
 
 
 async def read(session: AsyncSession, posting: JobPosting) -> JobPostingDetailRead:
@@ -175,8 +191,13 @@ async def read(session: AsyncSession, posting: JobPosting) -> JobPostingDetailRe
     )
 
 
-def read_of(entry: Entry) -> JobPostingRead:
-    return JobPostingRead.of(
+def list_item(entry: Entry) -> JobPostingListItemRead:
+    """The posting as a list returns it, loaded with `FOR_A_LIST`."""
+    return _read_as(JobPostingListItemRead, entry)
+
+
+def _read_as[R: JobPostingCommonRead](schema: type[R], entry: Entry) -> R:
+    return schema.of(
         entry.posting,
         entry.latest_evaluation,
         current_evaluation=entry.current_evaluation,

@@ -50,7 +50,8 @@ export const listJobPostingsQueryKey = (options?: Options<ListJobPostingsData>) 
  * (score, age, or near-miss: by how far below the Screening thresholds it scored), by
  * default as its own use suits: the inbox and skip list by score, the screened-out list
  * near misses first, the others by age; and holds only the postings that failed the
- * Screening question `failing` (title, location or focus), if given.
+ * Screening question `failing` (title, location or focus), if given. None carries its
+ * full text, which the posting by itself does.
  */
 export const listJobPostingsOptions = (options?: Options<ListJobPostingsData>) => queryOptions<ListJobPostingsResponse, ListJobPostingsError, ListJobPostingsResponse, ReturnType<typeof listJobPostingsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

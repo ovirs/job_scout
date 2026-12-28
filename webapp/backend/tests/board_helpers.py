@@ -109,6 +109,14 @@ async def board_postings(client: httpx.AsyncClient) -> dict[str, dict[str, Any]]
     return {str(posting["url"]).rsplit("/", 1)[-1]: posting for posting in response.json()}
 
 
+async def in_full(client: httpx.AsyncClient, listed: dict[str, Any]) -> dict[str, Any]:
+    """A posting on a list, which leaves its full text out, as its own page has it."""
+    response = await client.get(f"/api/job-postings/{listed['id']}")
+    assert response.status_code == 200, response.text
+    found: dict[str, Any] = response.json()
+    return found
+
+
 async def open_ids(client: httpx.AsyncClient) -> set[str]:
     return {
         ats_posting_id

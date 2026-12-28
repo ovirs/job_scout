@@ -12,7 +12,11 @@ export const TRIAGE_LABELS: Record<TriageSet['value'], string> = {
 /** The user's own call on a posting, over whatever the Evaluation recommends. The current
  * value is pressed; pressing another changes it. Works before an Evaluation is done, and is
  * locked at Interested while the posting has a live Application. */
-export function TriageButtons({ posting }: { posting: JobPostingRead }) {
+export function TriageButtons({
+  posting,
+}: {
+  posting: Pick<JobPostingRead, 'id' | 'triage' | 'application'>
+}) {
   const queryClient = useQueryClient()
   const triage = useMutation({
     ...setJobPostingTriageMutation(),

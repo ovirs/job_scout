@@ -7,7 +7,11 @@ from job_scout.job_postings.models import JobPosting
 from job_scout.job_postings.routes import job_posting_or_404
 from job_scout.posting_view import domain as posting_view
 from job_scout.posting_view.domain import ListName, Sort
-from job_scout.posting_view.schemas import JobPostingDetailRead, JobPostingRead
+from job_scout.posting_view.schemas import (
+    JobPostingDetailRead,
+    JobPostingListItemRead,
+    JobPostingRead,
+)
 from job_scout.routing import Owner, Session
 from job_scout.settings.screening import ScreeningQuestion
 
@@ -21,18 +25,20 @@ async def list_job_postings(
     list: ListName | None = None,
     sort: Sort | None = None,
     failing: ScreeningQuestion | None = None,
-) -> list[JobPostingRead]:
+) -> list[JobPostingListItemRead]:
     """Every posting, the newest first; or one of the lists: inbox, screened-out (the
     open, untriaged Pipeline postings that screened out, unless asked to be evaluated
     anyway), skip, not-evaluated, shortlist, later or ignored. A list is sorted by `sort`
     (score, age, or near-miss: by how far below the Screening thresholds it scored), by
     default as its own use suits: the inbox and skip list by score, the screened-out list
     near misses first, the others by age; and holds only the postings that failed the
-    Screening question `failing` (title, location or focus), if given."""
+    Screening question `failing` (title, location or focus), if given. None carries its
+    full text, which the posting by itself does."""
     query = (
         select(JobPosting)
         .where(JobPosting.owner_id == owner)
         .order_by(JobPosting.created_at.desc(), JobPosting.id.desc())
+        .options(*posting_view.FOR_A_LIST)
     )
     if list is not None:
         query = query.where(posting_view.may_be_in_list(list))
@@ -40,7 +46,7 @@ async def list_job_postings(
     found = await posting_view.entries(session, owner_id=owner, postings=postings)
     if list is not None:
         found = posting_view.listing(found, list, sort, failing)
-    return [posting_view.read_of(entry) for entry in found]
+    return [posting_view.list_item(entry) for entry in found]
 
 
 # Before the route by id, which would otherwise take "similar" for an id
