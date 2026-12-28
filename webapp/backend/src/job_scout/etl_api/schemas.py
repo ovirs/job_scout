@@ -173,12 +173,12 @@ class LogoCheck(BaseModel):
 
     ats: _Identifier
     ats_board: _Identifier
-    # As the page gave it, in Base64; null when it shows none
+    # As the page gave it, in Base64; null when it shows none that can be kept
     image: Annotated[Base64Bytes | None, BeforeValidator(_strictly_base64)]
 
 
 class LogoChecked(BaseModel):
-    kept: bool  # whether the company has a logo now: not when the image cannot be kept
+    kept: bool  # whether the image was kept as the company's logo
 
 
 class PullOutcome(BaseModel):

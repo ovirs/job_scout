@@ -1514,12 +1514,24 @@ ul.scores {
   font-weight: 600;
 }
 
-/* A logo is drawn for a light page or for a dark one, and does not say which: on this grey both
-   show, whichever the app's own theme is */
 .company-logo.is-image {
-  padding: 0.2rem 0.3rem;
-  background: #85858f;
+  background: none;
   border-color: transparent;
+}
+
+/* Only behind a logo that the page would hide: see logoBackground.ts */
+@media (prefers-color-scheme: dark) {
+  .company-logo.on-light {
+    padding: 0.15rem 0.3rem;
+    background: #ffffff;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  .company-logo.on-dark {
+    padding: 0.15rem 0.3rem;
+    background: #18181b;
+  }
 }
 
 .company-logo > img {

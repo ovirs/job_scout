@@ -3,6 +3,7 @@ page on its ATS and handed to the webapp, which serves it to the browser."""
 
 import json
 from datetime import timedelta
+from io import BytesIO
 from typing import Any
 
 import httpx2
@@ -10,21 +11,33 @@ import psycopg
 import pytest
 from conftest import WEBAPP, Etl, support, watch, watchlist
 from job_scout.config import Settings
+from PIL import Image
 
 from job_scout_etl import tasks
 from job_scout_etl.tasks import LogosFetched
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"a square icon"
-JPEG = b"\xff\xd8\xff\xe0" + b"a wordmark"
-WEBP = b"RIFF\x20\x00\x00\x00WEBPVP8 " + b"a banner"
+
+def drawn(kind: str) -> bytes:
+    file = BytesIO()
+    Image.new("L", (64, 64)).save(file, kind)
+    return file.getvalue()
+
+
+PNG, JPEG, WEBP = (drawn(kind) for kind in ("PNG", "JPEG", "WEBP"))
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 LIMIT = 512 * 1024
 
-IMAGES = "images.test"
-SQUARE = f"https://{IMAGES}/square"
-WORDMARK = f"https://{IMAGES}/wordmark"
-
 ASHBY, GREENHOUSE, LEVER = "jobs.ashbyhq.com", "job-boards.greenhouse.io", "jobs.lever.co"
+
+# Where each ATS keeps its companies' logos: Lever's unless said otherwise
+IMAGES = "lever-client-logos.s3.us-west-2.amazonaws.com"
+ASHBY_IMAGES = "app.ashbyhq.com"
+GREENHOUSE_IMAGES = "s2-recruiting.cdn.greenhouse.io"
+SQUARE, WORDMARK = f"https://{IMAGES}/square", f"https://{IMAGES}/wordmark"
+ASHBY_SQUARE, ASHBY_WORDMARK = f"https://{ASHBY_IMAGES}/square", f"https://{ASHBY_IMAGES}/wordmark"
+GREENHOUSE_LOGO = f"https://{GREENHOUSE_IMAGES}/square"
+
+MAINTENANCE = "<html><body><h1>Down for maintenance</h1></body></html>"
 
 type Answer = httpx2.Response | httpx2.TransportError
 
@@ -48,6 +61,9 @@ def ashby_page(square: str | None = None, wordmark: str | None = None, **data: A
 FOOTER = '<a class="footer-logo-link" href="/"><img src="https://images.test/footer"></a>'
 
 
+GREENHOUSE_DATA = '<script>window.__remixContext = {"boardConfiguration":{}};</script>'
+
+
 def og_image(url: str) -> str:
     return f'<head><meta property="og:image" content="{url}"/></head>'
 
@@ -55,11 +71,12 @@ def og_image(url: str) -> str:
 def greenhouse_page(logo: str | None = None) -> str:
     """The layout with the logo in the page's header."""
     if logo is None:
-        return f"<html><body><main>{FOOTER}</main></body></html>"
+        return f"<html><body><main>{FOOTER}</main>{GREENHOUSE_DATA}</body></html>"
     return (
         f'<html>{og_image(logo)}<body><a href="https://acme.test" class="logo">'
         f'<img src="{logo}" alt="Acme Logo" class=""/></a><main>'
-        f'<a href="/jobs/1"><img src="https://images.test/perks"/></a>{FOOTER}</main></body></html>'
+        f'<a href="/jobs/1"><img src="https://images.test/perks"/></a>{FOOTER}</main>'
+        f"{GREENHOUSE_DATA}</body></html>"
     )
 
 
@@ -67,7 +84,8 @@ def greenhouse_page_with_cover(logo: str) -> str:
     """The layout with the logo above the list of jobs."""
     return (
         f'<html>{og_image(logo)}<body><div class="image-container">'
-        f'<img src="{logo}" alt="Acme Logo" class="logo"/></div>{FOOTER}</body></html>'
+        f'<img src="{logo}" alt="Acme Logo" class="logo"/></div>{FOOTER}'
+        f"{GREENHOUSE_DATA}</body></html>"
     )
 
 
@@ -88,7 +106,7 @@ class FakePages:
         self.answers: dict[str, httpx2.Response] = {}
         self.scripted: dict[str, list[Answer]] = {}
         self.requests: list[str] = []
-        for host in (ASHBY, GREENHOUSE, LEVER, IMAGES):
+        for host in (ASHBY, GREENHOUSE, LEVER, IMAGES, ASHBY_IMAGES, GREENHOUSE_IMAGES):
             etl.outside.serve(host, self._handle)
 
     def page(self, board: str, html: str) -> None:
@@ -158,13 +176,13 @@ def days_pass(settings: Settings, days: int) -> None:
 @pytest.mark.parametrize(
     ("board", "page", "logo"),
     [
-        (f"{ASHBY}/acme", ashby_page(square=SQUARE, wordmark=WORDMARK), PNG),
-        (f"{ASHBY}/acme", ashby_page(wordmark=WORDMARK), JPEG),
+        (f"{ASHBY}/acme", ashby_page(square=ASHBY_SQUARE, wordmark=ASHBY_WORDMARK), PNG),
+        (f"{ASHBY}/acme", ashby_page(wordmark=ASHBY_WORDMARK), JPEG),
         (f"{ASHBY}/acme", ashby_page(), None),
         (f"{ASHBY}/acme", ashby_page(organization=None), None),
         (f"{ASHBY}/acme", ashby_page(organization={"theme": None}), None),
-        (f"{GREENHOUSE}/acme", greenhouse_page(SQUARE), PNG),
-        (f"{GREENHOUSE}/acme", greenhouse_page_with_cover(SQUARE), PNG),
+        (f"{GREENHOUSE}/acme", greenhouse_page(GREENHOUSE_LOGO), PNG),
+        (f"{GREENHOUSE}/acme", greenhouse_page_with_cover(GREENHOUSE_LOGO), PNG),
         (f"{GREENHOUSE}/acme", greenhouse_page(), None),
         (f"{LEVER}/acme", lever_page(SQUARE, banner=WORDMARK), PNG),
         (f"{LEVER}/acme", lever_page(banner=WORDMARK), JPEG),
@@ -195,9 +213,11 @@ async def test_the_logo_is_read_from_the_boards_page(
     await support(user, "greenhouse", "ashby", "lever")
     await watch(user, f"https://{board}")
     pages.page(board, page)
-    pages.image(SQUARE, PNG)
-    # Lever's images are served with no type of their own: the content tells
-    pages.image(WORDMARK, JPEG, "application/octet-stream")
+    for square in (SQUARE, ASHBY_SQUARE, GREENHOUSE_LOGO):
+        pages.image(square, PNG)
+    for wordmark in (WORDMARK, ASHBY_WORDMARK):
+        # Lever's images are served with no type of their own: the content tells
+        pages.image(wordmark, JPEG, "application/octet-stream")
 
     fetched = await fetch(etl)
 
@@ -207,15 +227,13 @@ async def test_the_logo_is_read_from_the_boards_page(
     assert len(pages.requests) == (1 if logo is None else 2)
 
 
-async def test_a_logo_url_is_unescaped_and_read_from_the_page_it_is_on(
-    etl: Etl, user: httpx2.AsyncClient, acme: FakePages
-) -> None:
-    acme.page(f"{LEVER}/acme", lever_page("/logos/acme.png?a=1&amp;b=2"))
-    acme.image(f"https://{LEVER}/logos/acme.png?a=1&b=2", PNG)
+async def test_a_logo_url_is_unescaped(etl: Etl, user: httpx2.AsyncClient, acme: FakePages) -> None:
+    acme.page(f"{LEVER}/acme", lever_page(f"{SQUARE}?a=1&amp;b=2"))
+    acme.image(f"{SQUARE}?a=1&b=2", JPEG)
 
     await fetch(etl)
 
-    assert await shown(user) == PNG
+    assert await shown(user) == JPEG
 
 
 async def test_a_board_name_with_a_space_has_a_page(
@@ -223,8 +241,8 @@ async def test_a_board_name_with_a_space_has_a_page(
 ) -> None:
     await support(user, "ashby")
     await watch(user, "https://jobs.ashbyhq.com/solo%20funds")
-    pages.page(f"{ASHBY}/solo%20funds", ashby_page(square=SQUARE))
-    pages.image(SQUARE, PNG)
+    pages.page(f"{ASHBY}/solo%20funds", ashby_page(square=ASHBY_SQUARE))
+    pages.image(ASHBY_SQUARE, PNG)
 
     await fetch(etl)
 
@@ -236,8 +254,8 @@ async def test_a_board_name_with_a_space_has_a_page(
 
 @pytest.mark.parametrize(
     "unusable",
-    [SVG, PNG.ljust(LIMIT + 1, b"\x00"), b"<html>Not an image</html>", b""],
-    ids=["svg", "too-large", "html", "empty"],
+    [SVG, PNG.ljust(LIMIT + 1, b"\x00"), b"<html>Not an image</html>", b"", PNG[: len(PNG) // 2]],
+    ids=["svg", "too-large", "html", "empty", "cut-short"],
 )
 async def test_an_image_that_cannot_be_used_gives_way_to_the_next_on_the_page(
     etl: Etl, user: httpx2.AsyncClient, acme: FakePages, unusable: bytes
@@ -275,13 +293,45 @@ async def test_an_image_gone_from_where_the_page_says_gives_way_to_the_next(
     assert await shown(user) == JPEG
 
 
-async def test_only_images_served_over_https_are_asked_for(
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        f"http://{IMAGES}/square",
+        "https://127.0.0.1/logo",
+        "https://webapp.test/api/watchlist",
+        f"https://{IMAGES}.evil.test/logo",
+        f"https://{ASHBY_IMAGES}/square",
+        "https://[broken/logo",
+        "data:image/png;base64,iVBORw0KGgo=",
+        f"https://{IMAGES}:99999/logo",
+    ],
+    ids=["http", "private", "webapp", "lookalike", "another-ats", "broken", "data", "bad-port"],
+)
+async def test_an_image_is_asked_for_only_where_its_ats_keeps_logos(
+    etl: Etl, user: httpx2.AsyncClient, acme: FakePages, elsewhere: str
+) -> None:
+    await fetch(etl)
+    acme.requests.clear()
+    await watch(user, "https://jobs.lever.co/globex")
+    acme.page(f"{LEVER}/globex", lever_page(elsewhere))
+
+    # Not taken for a company without a logo: the ATS may have moved them
+    assert await fetch(etl) == LogosFetched(checked=0, logos=0, failed=1, left=0)
+
+    assert acme.requests == [f"https://{LEVER}/globex"]
+    assert len(await watchlist(user)) == 2
+    assert await shown(user) == PNG
+
+
+async def test_a_redirect_from_an_image_is_not_followed(
     etl: Etl, user: httpx2.AsyncClient, acme: FakePages
 ) -> None:
-    acme.page(f"{LEVER}/acme", lever_page("http://127.0.0.1/logo", banner="data:image/png;,"))
+    to = {"Location": "http://127.0.0.1/logo"}
+    acme.answer_next(SQUARE, httpx2.Response(302, headers=to))
 
-    assert await fetch(etl) == LogosFetched(checked=1, logos=0, failed=0, left=0)
-    assert acme.requests == [f"https://{LEVER}/acme"]
+    # Any request to a host no test serves fails the test
+    assert await fetch(etl) == LogosFetched(checked=0, logos=0, failed=1, left=0)
+    assert acme.requests == [f"https://{LEVER}/acme", SQUARE]
 
 
 # When a company is checked
@@ -293,7 +343,8 @@ async def test_the_first_run_checks_every_company_and_the_next_none_for_30_days(
     await watch(user, "https://jobs.ashbyhq.com/globex")
     acme.page(f"{ASHBY}/globex", ashby_page())
     await watch(user, "https://job-boards.greenhouse.io/hooli")
-    acme.page(f"{GREENHOUSE}/hooli", greenhouse_page(SQUARE))
+    acme.page(f"{GREENHOUSE}/hooli", greenhouse_page(GREENHOUSE_LOGO))
+    acme.image(GREENHOUSE_LOGO, PNG)
 
     assert await fetch(etl) == LogosFetched(checked=3, logos=2, failed=0, left=0)
 
@@ -304,6 +355,7 @@ async def test_the_first_run_checks_every_company_and_the_next_none_for_30_days(
 
     days_pass(webapp_settings, 1)
     acme.image(SQUARE, JPEG)
+    acme.image(GREENHOUSE_LOGO, JPEG)
     assert await fetch(etl) == LogosFetched(checked=3, logos=2, failed=0, left=0)
     assert await shown(user) == await shown(user, "hooli") == JPEG
 
@@ -400,8 +452,8 @@ async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
         await watch(user, f"https://jobs.lever.co/{board}")
         acme.page(f"{LEVER}/{board}", lever_page(SQUARE))
     await watch(user, "https://jobs.ashbyhq.com/initech")
-    acme.page(f"{ASHBY}/initech", ashby_page(square=WORDMARK))
-    acme.image(WORDMARK, JPEG)
+    acme.page(f"{ASHBY}/initech", ashby_page(square=ASHBY_SQUARE))
+    acme.image(ASHBY_SQUARE, JPEG)
     acme.answer_next(url, *(httpx2.Response(429) for _ in range(3)))
 
     assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=1, left=2)
@@ -412,18 +464,50 @@ async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
 
 
 @pytest.mark.parametrize(
-    "page",
-    ["<html>Down for maintenance</html>", "<script>window.__appData = {broken</script>"],
-    ids=["no-data", "not-json"],
+    ("board", "page", "image", "notice"),
+    [
+        (f"{ASHBY}/acme", ashby_page(square=ASHBY_SQUARE), ASHBY_SQUARE, MAINTENANCE),
+        (
+            f"{ASHBY}/acme",
+            ashby_page(square=ASHBY_SQUARE),
+            ASHBY_SQUARE,
+            "<script>window.__appData = {broken</script>",
+        ),
+        (
+            f"{GREENHOUSE}/acme",
+            greenhouse_page(GREENHOUSE_LOGO),
+            GREENHOUSE_LOGO,
+            MAINTENANCE,
+        ),
+        (f"{LEVER}/acme", lever_page(SQUARE), SQUARE, MAINTENANCE),
+    ],
+    ids=["ashby", "ashby-not-json", "greenhouse", "lever"],
 )
-async def test_an_ashby_page_that_cannot_be_read_is_not_taken_for_one_without_a_logo(
-    etl: Etl, user: httpx2.AsyncClient, pages: FakePages, page: str
+async def test_a_page_that_is_not_the_boards_is_not_taken_for_one_without_a_logo(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    pages: FakePages,
+    webapp_settings: Settings,
+    board: str,
+    page: str,
+    image: str,
+    notice: str,
 ) -> None:
-    await support(user, "ashby")
-    await watch(user, "https://jobs.ashbyhq.com/acme")
-    pages.page(f"{ASHBY}/acme", page)
+    await support(user, "greenhouse", "ashby", "lever")
+    await watch(user, f"https://{board}")
+    pages.page(board, page)
+    pages.image(image, PNG)
+    await fetch(etl)
+    days_pass(webapp_settings, 30)
+    pages.page(board, notice)
 
     assert await fetch(etl) == LogosFetched(checked=0, logos=0, failed=1, left=0)
+    assert await shown(user) == PNG
+
+    pages.page(board, page)
+    pages.image(image, JPEG)
+    assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=0, left=0)
+    assert await shown(user) == JPEG
 
 
 async def test_a_company_removed_meanwhile_does_not_stop_the_others(

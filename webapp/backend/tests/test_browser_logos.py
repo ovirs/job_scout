@@ -2,37 +2,22 @@
 initials without one. What is stored and served is tested through the API."""
 
 import re
-import struct
-import zlib
+from io import BytesIO
+from typing import Literal
 
 import httpx
 import pytest
+from PIL import Image
 from playwright.async_api import Locator, Page, expect
 from test_browser_watchlist import names, opened, row
 from test_etl_api import report_adapters
-from test_logos import PNG, kept
+from test_logos import drawn, kept
 from test_watchlist import watched
 
 pytestmark = pytest.mark.browser
 
 
-def drawn(width: int, height: int, grey: int = 0) -> bytes:
-    """A PNG a browser can show: a rectangle of one grey."""
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        checksum = struct.pack(">I", zlib.crc32(kind + data))
-        return struct.pack(">I", len(data)) + kind + data + checksum
-
-    rows = (b"\x00" + bytes([grey]) * width) * height
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(rows))
-        + chunk(b"IEND", b"")
-    )
-
-
-ICON, WORDMARK = drawn(64, 64), drawn(600, 60, grey=255)
+ICON, WORDMARK = drawn("PNG"), drawn("PNG", 600, 60, grey=255)
 
 
 @pytest.fixture
@@ -74,7 +59,7 @@ async def fetched_logos(page: Page) -> list[bool]:
     """Each logo the page asked for, by whether it came over the network, not from the cache."""
     found: list[bool] = await page.evaluate(
         "performance.getEntriesByType('resource')"
-        ".filter(each => each.name.includes('/logo'))"
+        ".filter(each => each.name.includes('/logo?'))"
         ".map(each => each.transferSize > 0)"
     )
     return found
@@ -110,13 +95,14 @@ async def test_a_company_without_a_logo_shows_its_initials_and_asks_for_none(
     await expect(logo(row(page, "Globex"))).to_have_text("G")
     # The name is beside them, so they are not read out
     await expect(names(page).first).to_have_accessible_name("Acme Robotics Not pulled yet")
-    assert not [url for url in asked if "/logo" in url]
+    assert not [url for url in asked if "/logo?" in url]
 
 
 async def test_a_logo_that_does_not_load_gives_way_to_the_initials(
     page: Page, api: httpx.AsyncClient
 ) -> None:
-    await kept(api, PNG, ats_board="acme-robotics")  # it begins as a PNG, and is none
+    await kept(api, ICON, ats_board="acme-robotics")
+    await page.route("**/logo?*", lambda route: route.fulfill(status=503))
 
     await page.goto("/#/watchlist")
 
@@ -142,6 +128,53 @@ async def test_icons_wordmarks_and_initials_fit_the_same_box(
 
     assert len({(box["x"], box["width"], box["height"]) for box in boxes if box}) == 1
     assert len({round(each["height"]) for each in rows if each}) == 1
+
+
+type Colour = tuple[int, int, int]
+
+
+def mark(colour: Colour, right: Colour | None = None) -> bytes:
+    """A logo on a transparent image, in one colour or with another on its right half."""
+    image = Image.new("RGBA", (64, 32))
+    image.paste(colour, (8, 8, 56, 24))
+    image.paste(right or colour, (32, 8, 56, 24))
+    file = BytesIO()
+    image.save(file, "PNG")
+    return file.getvalue()
+
+
+WHITE, NEAR_BLACK, NONE = "rgb(255, 255, 255)", "rgb(24, 24, 27)", "rgba(0, 0, 0, 0)"
+
+
+@pytest.mark.parametrize(
+    ("image", "on_a_light_page", "on_a_dark_page"),
+    [
+        (mark((20, 20, 20)), NONE, WHITE),
+        (mark((20, 40, 110)), NONE, WHITE),
+        (mark((250, 250, 250)), NEAR_BLACK, NONE),
+        (mark((230, 60, 50)), NONE, NONE),
+        (mark((20, 20, 20), (190, 230, 90)), NONE, WHITE),  # half of it is lost on black
+        (ICON, NONE, NONE),  # it fills its image, so it brings a background of its own
+        (WORDMARK, NONE, NONE),
+    ],
+    ids=["black", "dark-blue", "white", "red", "black-and-lime", "opaque-black", "opaque-white"],
+)
+async def test_a_logo_gets_a_background_only_where_the_page_would_hide_it(
+    page: Page, api: httpx.AsyncClient, image: bytes, on_a_light_page: str, on_a_dark_page: str
+) -> None:
+    await kept(api, image, ats_board="acme-robotics")
+    schemes: tuple[tuple[Literal["light", "dark"], str], ...] = (
+        ("light", on_a_light_page),
+        ("dark", on_a_dark_page),
+    )
+    await page.goto("/#/watchlist")
+
+    for scheme, background in schemes:
+        await page.emulate_media(color_scheme=scheme)
+        for place in (row(page, "Acme Robotics"), opened(page, "Acme Robotics").locator("header")):
+            await loaded(place)
+            await expect(logo(place)).to_have_css("background-color", background)
+            await whole(place)
 
 
 async def test_the_browser_keeps_a_logo_until_it_changes(

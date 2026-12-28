@@ -29,6 +29,7 @@ The company's logo is on that job site: the image in the header's link of class
 import html
 import logging
 import math
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
@@ -50,6 +51,9 @@ API = "https://api.lever.co/v0/postings"
 
 # Lever's job site, where a site it has shows its postings
 SITE = "https://jobs.lever.co"
+
+# What is on every site's page there, whatever it shows
+_SITE_PAGE = 'class="main-header'
 
 # Lever's way of working, by the Envelope's
 _WORKPLACE_TYPES: dict[str, Literal["onsite", "remote", "hybrid"]] = {
@@ -78,6 +82,7 @@ _FOUND, _GONE = 200, 404
 class Lever:
     ats = ATS
     includes_descriptions = True
+    logo_hosts = re.compile(r"lever-client-logos\.s3([.-][a-z]{2}-[a-z]+-\d)?\.amazonaws\.com")
 
     def __init__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> None:
         self._http = http
@@ -87,6 +92,8 @@ class Lever:
         return f"{SITE}/{quote(ats_board, safe='')}"
 
     def logo_urls(self, page: str) -> list[str]:
+        if _SITE_PAGE not in page:
+            raise PullFailed("Lever answered with a page that is not a site's")
         return logo_images.urls(page, "main-header-logo")
 
     async def pull(self, board: WatchedBoard) -> PulledBoard:

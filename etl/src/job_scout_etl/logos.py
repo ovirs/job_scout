@@ -2,12 +2,13 @@
 the webapp says which companies are due (Endpoint 8), and is told what each page showed
 (Endpoint 9). Where the page is, and where the logo on it, each ATS's adapter knows.
 
-A check comes to an image, or to there being none: the page shows none that can be used, or the
-company has no page of its own on the ATS (a 404, or a redirect, as when it embeds the board in
-its own site). Anything else is a failed fetch, which is only logged: the webapp keeps the logo
-it has, and the company is due again on the next run. So nothing here is reported as a pull's
-outcome, and a company that fails never stops the others. Once an ATS still answers 429 after
-the retries, the rest of its companies are left for the next run.
+A check comes to an image, the first on the page that the webapp keeps, or to there being none:
+the page shows none that it keeps, or the company has no page of its own on the ATS (a 404, or a
+redirect, as when it embeds the board in its own site). Anything else is a failed fetch, which is
+only logged: the webapp keeps the logo it has, and the company is due again on the next run. So
+nothing here is reported as a pull's outcome, and a company that fails never stops the others.
+Once an ATS still answers 429 after the retries, the rest of its companies are left for the next
+run.
 """
 
 import logging
@@ -25,10 +26,6 @@ log = logging.getLogger(__name__)
 
 # The largest image the webapp keeps: a larger one is not read to its end
 MAX_IMAGE_BYTES = 512 * 1024
-
-# How the images the webapp keeps begin, except WebP; it checks them itself, and here they only
-# tell whether to try the page's next image
-_IMAGE_STARTS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
 
 # The board has no page on the ATS
 _NO_PAGE = frozenset({404, 410})
@@ -57,82 +54,102 @@ async def run(
         due = await webapp.logos_due(adapter.ats)
         for tried, board in enumerate(due, start=1):
             try:
-                image = await _logo(http, adapter, board, retry_wait_seconds=retry_wait_seconds)
+                found = await _check(webapp, http, adapter, board, wait=retry_wait_seconds)
             except RateLimited as limited:
                 log.warning("Left %s's logos for the next run: %s", board.ats, limited)
                 failed += 1
                 left += len(due) - tried
                 break
             except PullFailed as failure:
-                log.warning("No logo fetched for %s board %s: %s", *_named(board), failure)
+                log.warning("No logo for %s board %s: %s", board.ats, board.ats_board, failure)
                 failed += 1
-                continue
-            except Exception:  # what could not be read must not stop the others
-                log.exception("Reading the logo of %s board %s failed", *_named(board))
-                failed += 1
-                continue
-            try:
-                logos += await webapp.submit_logo_check(board, image)
-            except WebappRefused as refused:
-                if refused.status_code != 409:
-                    raise
-                # No longer watched, since the webapp gave it as due
-                log.warning(
-                    "The webapp refused the logo of %s board %s: %s", *_named(board), refused
-                )
-                failed += 1
-                continue
-            checked += 1
+            else:
+                checked += 1
+                logos += found
     log.info("Checked %d logos: %d found, %d failed, %d left", checked, logos, failed, left)
     return LogosFetched(checked=checked, logos=logos, failed=failed, left=left)
 
 
-def _named(board: LogoDue) -> tuple[str, str]:
-    return board.ats, board.ats_board
-
-
-async def _logo(
-    http: httpx2.AsyncClient, adapter: BoardAdapter, board: LogoDue, *, retry_wait_seconds: float
-) -> bytes | None:
-    """The first image the board's page shows as the logo that can be used, or None when there
-    is none. Raises `PullFailed` when that could not be told."""
-    page_url = adapter.page_url(board.ats_board)
-    page = await board_pulls.answer(
-        http, board.ats, "GET", page_url, retry_wait_seconds=retry_wait_seconds
-    )
-    if page.is_redirect or page.status_code in _NO_PAGE:
-        return None
-    if not page.is_success:
-        raise board_pulls.refused(board.ats, page)
+async def _check(
+    webapp: WebappApi,
+    http: httpx2.AsyncClient,
+    adapter: BoardAdapter,
+    board: LogoDue,
+    *,
+    wait: float,
+) -> bool:
+    """Hand the webapp the images the board's page shows as the logo until it keeps one, or
+    that there is none to keep. Whether it kept one. Raises `PullFailed` when that could not be
+    told, having recorded nothing."""
     missing: PullFailed | None = None
-    for url in adapter.logo_urls(page.text):
-        url = urljoin(page_url, url)
-        if urlsplit(url).scheme != "https":
-            continue
+    for url in await _logo_urls(http, adapter, board, wait=wait):
         try:
-            answer = await board_pulls.answer(
-                http,
-                board.ats,
-                "GET",
-                url,
-                retry_wait_seconds=retry_wait_seconds,
-                max_bytes=MAX_IMAGE_BYTES,
-                follow_redirects=True,
-            )
-        except retries.TooLarge:
+            image = await _image(http, adapter, board, url, wait=wait)
+        except _NotThere as failure:
+            missing = failure  # but the page's next one may be
             continue
-        if answer.is_success:
-            if _usable(answer.content):
-                return answer.content
-            continue
-        failure = board_pulls.refused(board.ats, answer)
-        if answer.status_code == 429 or not answer.is_client_error:
-            raise failure
-        missing = failure  # it is not there, but the page's next one may be
+        if image is not None and await _submit(webapp, board, image):
+            return True
     if missing is not None:
         raise missing
-    return None
+    await _submit(webapp, board, None)
+    return False
 
 
-def _usable(image: bytes) -> bool:
-    return image.startswith(_IMAGE_STARTS) or (image[:4] == b"RIFF" and image[8:12] == b"WEBP")
+async def _logo_urls(
+    http: httpx2.AsyncClient, adapter: BoardAdapter, board: LogoDue, *, wait: float
+) -> list[str]:
+    page_url = adapter.page_url(board.ats_board)
+    page = await board_pulls.answer(http, board.ats, "GET", page_url, retry_wait_seconds=wait)
+    if page.is_redirect or page.status_code in _NO_PAGE:
+        return []
+    if not page.is_success:
+        raise board_pulls.refused(board.ats, page)
+    try:
+        return [urljoin(page_url, url) for url in adapter.logo_urls(page.text)]
+    except PullFailed:
+        raise
+    except Exception as error:  # a page that cannot be read must not stop the others
+        log.exception("Reading the page of %s board %s failed", board.ats, board.ats_board)
+        raise PullFailed(f"Its page could not be read: {type(error).__name__}") from error
+
+
+class _NotThere(PullFailed):
+    """The image is not where the page says."""
+
+
+async def _image(
+    http: httpx2.AsyncClient, adapter: BoardAdapter, board: LogoDue, url: str, *, wait: float
+) -> bytes | None:
+    """The image, or None when it is too large to be kept. It is asked for only over HTTPS and
+    from where the ATS keeps its logos, and no redirect is followed, so that a page cannot send
+    the ETL anywhere else. Raises `PullFailed`."""
+    # Its host as written, with no user or port beside it
+    where = urlsplit(url)
+    if where.scheme != "https" or not adapter.logo_hosts.fullmatch(where.netloc):
+        raise _NotThere(f"The page has the logo where {board.ats} keeps none: {url[:300]}")
+    try:
+        answer = await board_pulls.answer(
+            http, board.ats, "GET", url, retry_wait_seconds=wait, max_bytes=MAX_IMAGE_BYTES
+        )
+    except retries.TooLarge:
+        return None
+    except httpx2.InvalidURL as error:
+        raise _NotThere(f"The page has the logo at no URL: {url[:300]}") from error
+    if answer.is_success:
+        return answer.content
+    failure = board_pulls.refused(board.ats, answer)
+    if answer.status_code == 429 or answer.is_server_error:
+        raise failure
+    raise _NotThere(str(failure))
+
+
+async def _submit(webapp: WebappApi, board: LogoDue, image: bytes | None) -> bool:
+    """Hand the image, or that there is none, to the webapp. Whether it kept the image."""
+    try:
+        return await webapp.submit_logo_check(board, image)
+    except WebappRefused as refused:
+        if refused.status_code != 409:
+            raise
+        # No longer watched, since the webapp gave it as due
+        raise PullFailed(f"The webapp refused it: {refused}") from refused

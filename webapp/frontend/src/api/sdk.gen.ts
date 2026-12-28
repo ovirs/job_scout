@@ -1302,11 +1302,13 @@ export const etlLogosDue = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Submit Logo Check
  *
- * Endpoint 9: the image a company's board page shows as its logo, or that it shows none,
- * in place of what the last check found; the next check is due 30 days later. Kept only when
- * its content is a PNG, JPEG, WebP or GIF of up to 512 KB: anything else, SVG included, counts
- * as no logo. Never sent for a page or an image that could not be fetched. Changes nothing
- * about the company's pulls. 409 when the board is not an active Watchlist entry.
+ * Endpoint 9: an image a company's board page shows as its logo, or null, that it shows
+ * none that can be kept. Either replaces what the last check found, and the next check is due
+ * 30 days later. Only a PNG, JPEG, WebP or GIF that can be read, of up to 512 KB, is kept:
+ * for anything else, SVG included, `kept` is false and nothing is recorded, so that the page's
+ * next image can be sent, or null once there is no other. Never null when the page or an image
+ * could not be fetched. Changes nothing about the company's pulls. 409 when the board is not
+ * an active Watchlist entry.
  */
 export const submitLogoCheck = <ThrowOnError extends boolean = false>(options: Options<SubmitLogoCheckData, ThrowOnError>): RequestResult<SubmitLogoCheckResponses, SubmitLogoCheckErrors, ThrowOnError> => (options.client ?? client).post<SubmitLogoCheckResponses, SubmitLogoCheckErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

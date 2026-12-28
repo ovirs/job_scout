@@ -4,11 +4,13 @@ hands over (Endpoint 9), and what the browser is given."""
 import base64
 import re
 from collections.abc import Iterator
+from io import BytesIO
 from typing import Any
 
 import httpx
 import pytest
 from board_helpers import fail, ingested, pulled, snapshot, submit
+from PIL import Image
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from test_discovery import a_search, filed, result
@@ -20,10 +22,15 @@ from job_scout.config import Settings
 
 LIMIT = 512 * 1024
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"a square icon"
-JPEG = b"\xff\xd8\xff\xe0" + b"a wordmark"
-GIF = b"GIF89a" + b"a small one"
-WEBP = b"RIFF\x20\x00\x00\x00WEBPVP8 " + b"a new one"
+
+def drawn(kind: str, width: int = 64, height: int = 64, grey: int = 0) -> bytes:
+    """An image of one grey, as a file of this kind (by Pillow's name)."""
+    file = BytesIO()
+    Image.new("L", (width, height), grey).save(file, kind)
+    return file.getvalue()
+
+
+PNG, JPEG, GIF, WEBP = (drawn(kind) for kind in ("PNG", "JPEG", "GIF", "WEBP"))
 
 FOR_GOOD = "private, max-age=31536000, immutable"
 
@@ -197,22 +204,44 @@ async def test_reading_the_watchlist_never_loads_the_images(
         b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
         b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>',
         b"<!DOCTYPE html><title>Not found</title>",
-        b"\x00\x00\x01\x00\x01\x00",  # an icon file
-        b"RIFF\x20\x00\x00\x00WAVEfmt ",
+        drawn("ICO"),
+        drawn("BMP"),
         b"",
         PNG.ljust(LIMIT + 1, b"\x00"),
+        PNG[:16] + b"no image at all",
+        PNG[: len(PNG) // 2],
+        JPEG[: len(JPEG) // 2],
+        GIF[:12],
+        WEBP[:-10],
+        drawn("PNG", 6000, 6000),
     ],
-    ids=["svg", "svg-with-prolog", "html", "ico", "wav", "empty", "too-large"],
+    ids=[
+        "svg",
+        "svg-with-prolog",
+        "html",
+        "ico",
+        "bmp",
+        "empty",
+        "too-large",
+        "png-in-name-only",
+        "png-cut-short",
+        "jpeg-cut-short",
+        "gif-cut-short",
+        "webp-cut-short",
+        "too-many-pixels",
+    ],
 )
-async def test_an_image_that_cannot_be_kept_counts_as_no_logo(
-    api: httpx.AsyncClient, settings: Settings, image: bytes
+async def test_an_image_that_cannot_be_kept_changes_nothing(
+    api: httpx.AsyncClient, image: bytes
 ) -> None:
-    await kept(api, PNG)
+    assert not await kept(api, image)
+    assert await due(api) == ["acme"]  # the page may show another
 
+    await kept(api, PNG)
+    before = await acme(api)
     assert not await kept(api, image)
 
-    assert (await acme(api))["logo_url"] is None
-    assert await due(api) == []  # it was checked all the same
+    assert await acme(api) == before
 
 
 async def test_an_image_of_512_kb_is_kept(api: httpx.AsyncClient) -> None:

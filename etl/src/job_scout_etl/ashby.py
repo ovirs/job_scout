@@ -69,6 +69,7 @@ _INTERVAL = re.compile(r"(\d+(?:\.\d+)?) (YEAR|MONTH|WEEK|DAY|HOUR)")
 class Ashby:
     ats = ATS
     includes_descriptions = True
+    logo_hosts = re.compile(r"app\.ashbyhq\.com")
 
     def __init__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> None:
         self._http = http
@@ -107,7 +108,7 @@ class Ashby:
     def logo_urls(self, page: str) -> list[str]:
         start = _PAGE_DATA.search(page)
         if start is None:
-            raise PullFailed("Ashby answered with a page without its data")
+            raise PullFailed("Ashby answered with a page that is not a board's")
         try:
             data, _ = json.JSONDecoder().raw_decode(page, start.end())
         except ValueError as error:
@@ -117,7 +118,7 @@ class Ashby:
         if not isinstance(theme, dict):
             return []
         logos = [theme.get("logoSquareImageUrl"), theme.get("logoWordmarkImageUrl")]
-        return [logo for logo in logos if isinstance(logo, str) and logo]
+        return [logo for logo in dict.fromkeys(logos) if isinstance(logo, str) and logo]
 
 
 def _posting(job: dict[str, Any]) -> SnapshotPosting | None:

@@ -20,6 +20,7 @@ of class `logo`, or in the link of that class, by the board's layout; the same o
 
 import html
 import logging
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -41,10 +42,14 @@ API = "https://boards-api.greenhouse.io/v1/boards"
 # Where a board's public page is
 PAGES = "https://job-boards.greenhouse.io"
 
+# What is on every board's page, whatever it shows
+_BOARD_PAGE = '"boardConfiguration"'
+
 
 class Greenhouse:
     ats = ATS
     includes_descriptions = True
+    logo_hosts = re.compile(r"(s\d+-)?recruiting\.cdn\.greenhouse\.io")
 
     def __init__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> None:
         self._http = http
@@ -78,6 +83,8 @@ class Greenhouse:
         return f"{PAGES}/{quote(ats_board, safe='')}"
 
     def logo_urls(self, page: str) -> list[str]:
+        if _BOARD_PAGE not in page:
+            raise PullFailed("Greenhouse answered with a page that is not a board's")
         return logo_images.urls(page, "logo")
 
     async def _board_name(self, board: WatchedBoard) -> str | None:

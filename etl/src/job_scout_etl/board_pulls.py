@@ -18,6 +18,7 @@ is, which `logos` fetches after the pulls.
 """
 
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -89,13 +90,17 @@ class BoardAdapter(Protocol):
         """Every posting on the board. Raises `PullFailed`."""
         ...
 
+    # The hosts the ATS keeps its companies' logos on: an image anywhere else is never asked for
+    logo_hosts: re.Pattern[str]
+
     def page_url(self, ats_board: str) -> str:
         """The board's public page, which shows the company's logo."""
         ...
 
     def logo_urls(self, page: str) -> list[str]:
         """Where the images the board's page shows as the company's logo are, the best first;
-        none when it shows none. Raises `PullFailed` for a page it cannot read."""
+        none when it shows none. Raises `PullFailed` for a page that is not a board's, such as
+        a notice that the ATS is down, which says nothing of the logo."""
         ...
 
 
@@ -223,12 +228,11 @@ async def answer(
     retry_wait_seconds: float,
     params: dict[str, str] | None = None,
     max_bytes: int | None = None,
-    follow_redirects: bool = False,
 ) -> httpx2.Response:
     """The ATS's answer to the request, whatever its status, once retried while the ATS could
-    not answer it. A redirect is an answer: it is not followed unless asked. Raises `PullFailed`
-    when the ATS gave no answer, or one that could not be read, and `retries.TooLarge` when it
-    holds over `max_bytes`."""
+    not answer it. A redirect is an answer: it is not followed. Raises `PullFailed` when the
+    ATS gave no answer, or one that could not be read, and `retries.TooLarge` when it holds over
+    `max_bytes`."""
     try:
         return await retries.request(
             http,
@@ -238,7 +242,6 @@ async def answer(
             wait_seconds=retry_wait_seconds,
             max_bytes=max_bytes,
             params=params,
-            follow_redirects=follow_redirects,
         )
     except httpx2.TransportError as error:
         raise PullFailed(f"{ats} could not be reached: {type(error).__name__}") from error

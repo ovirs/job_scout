@@ -229,8 +229,9 @@ class WebappApi:
         return [LogoDue(ats=each["ats"], ats_board=each["ats_board"]) for each in answer]
 
     async def submit_logo_check(self, board: LogoDue, image: bytes | None) -> bool:
-        """Endpoint 9: the image the board's page shows as the logo, or None when it shows none.
-        Whether the company has a logo now: the webapp keeps only an image it accepts."""
+        """Endpoint 9: an image the board's page shows as the logo, or None when it shows none
+        that the webapp keeps. Whether it kept the image: with one it does not, nothing is
+        recorded."""
         answer = await self._call(
             "POST",
             "/api/etl/logos/checks",

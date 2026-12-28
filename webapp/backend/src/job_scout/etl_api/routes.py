@@ -181,18 +181,25 @@ async def etl_logos_due(session: Session, owner: Owner, ats: str) -> list[LogoDu
 
 @router.post("/logos/checks")
 async def submit_logo_check(body: LogoCheck, session: Session, owner: Owner) -> LogoChecked:
-    """Endpoint 9: the image a company's board page shows as its logo, or that it shows none,
-    in place of what the last check found; the next check is due 30 days later. Kept only when
-    its content is a PNG, JPEG, WebP or GIF of up to 512 KB: anything else, SVG included, counts
-    as no logo. Never sent for a page or an image that could not be fetched. Changes nothing
-    about the company's pulls. 409 when the board is not an active Watchlist entry."""
+    """Endpoint 9: an image a company's board page shows as its logo, or null, that it shows
+    none that can be kept. Either replaces what the last check found, and the next check is due
+    30 days later. Only a PNG, JPEG, WebP or GIF that can be read, of up to 512 KB, is kept:
+    for anything else, SVG included, `kept` is false and nothing is recorded, so that the page's
+    next image can be sent, or null once there is no other. Never null when the page or an image
+    could not be fetched. Changes nothing about the company's pulls. 409 when the board is not
+    an active Watchlist entry."""
     try:
         entry = await pulls.active_entry(
             session, owner_id=owner, ats=body.ats, ats_board=body.ats_board
         )
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
-    kept = await logos.record_check(session, entry, image=body.image, now=datetime.now(UTC))
+    now = datetime.now(UTC)
+    if body.image is None:
+        await logos.record_none(session, entry, now=now)
+        kept = False
+    else:
+        kept = await logos.keep(session, entry, image=body.image, now=now)
     await session.commit()
     return LogoChecked(kept=kept)
 

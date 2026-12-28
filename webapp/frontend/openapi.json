@@ -4720,7 +4720,7 @@
     "/api/etl/logos/checks": {
       "post": {
         "summary": "Submit Logo Check",
-        "description": "Endpoint 9: the image a company's board page shows as its logo, or that it shows none,\nin place of what the last check found; the next check is due 30 days later. Kept only when\nits content is a PNG, JPEG, WebP or GIF of up to 512 KB: anything else, SVG included, counts\nas no logo. Never sent for a page or an image that could not be fetched. Changes nothing\nabout the company's pulls. 409 when the board is not an active Watchlist entry.",
+        "description": "Endpoint 9: an image a company's board page shows as its logo, or null, that it shows\nnone that can be kept. Either replaces what the last check found, and the next check is due\n30 days later. Only a PNG, JPEG, WebP or GIF that can be read, of up to 512 KB, is kept:\nfor anything else, SVG included, `kept` is false and nothing is recorded, so that the page's\nnext image can be sent, or null once there is no other. Never null when the page or an image\ncould not be fetched. Changes nothing about the company's pulls. 409 when the board is not\nan active Watchlist entry.",
         "operationId": "submit_logo_check",
         "requestBody": {
           "content": {
