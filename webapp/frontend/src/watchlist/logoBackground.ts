@@ -9,9 +9,9 @@ const SIDE = 64 // pixels: enough to tell its colours
 const WHITE = 1 // relative luminance, as the contrast ratios of WCAG count it
 const NEAR_BLACK = 0.0065 // --surface in the dark theme
 
-/** A logo shows on a page when this share of what it draws has this much contrast with it. Thin dark blues
-    and greens are lost on black well before yellows and oranges are on white, so black asks for
-    more contrast. Set by looking at the logos of 57 real boards on both. */
+/** A logo shows on a page when this share of what it draws has this much contrast with it. Thin
+    dark blues and greens are lost on black well before yellows and oranges are on white, so black
+    asks for more. Set by looking at the logos of 57 real boards on both. */
 const ON_WHITE = { contrast: 1.6, share: 0.5 }
 const ON_BLACK = { contrast: 3, share: 0.65 }
 
