@@ -7,7 +7,7 @@ import { backgroundFor, type LogoBackground } from './logoBackground'
 export function CompanyLogo({ company }: { company: WatchlistCompanyRead }) {
   const { logo_url: url, company_name: name } = company
   const [broken, setBroken] = useState<string | null>(null) // another image may load
-  const [background, setBackground] = useState<LogoBackground>(null)
+  const [seen, setSeen] = useState<{ url: string; background: LogoBackground } | null>(null)
   if (url === null || url === broken) {
     return (
       <span className="company-logo" aria-hidden="true">
@@ -15,12 +15,13 @@ export function CompanyLogo({ company }: { company: WatchlistCompanyRead }) {
       </span>
     )
   }
+  const background = seen?.url === url ? seen.background : null // not the last image's
   return (
     <span className={`company-logo is-image${background ? ` on-${background}` : ''}`}>
       <img
         src={url}
         alt=""
-        onLoad={(event) => setBackground(backgroundFor(event.currentTarget))}
+        onLoad={(event) => setSeen({ url, background: backgroundFor(event.currentTarget) })}
         onError={() => setBroken(url)}
       />
     </span>

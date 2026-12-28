@@ -78,7 +78,7 @@ class PulledBoard:
 
 
 class BoardAdapter(Protocol):
-    """An ATS's Pipeline: how one board of it is read."""
+    """An ATS's Pipeline: how one board of it is read, and where its company's logo is."""
 
     # The ATS's name, as the webapp's known-ATS registry gives it
     ats: str
@@ -95,6 +95,12 @@ class BoardAdapter(Protocol):
 
     def page_url(self, ats_board: str) -> str:
         """The board's public page, which shows the company's logo."""
+        ...
+
+    def is_own_site(self, url: str) -> bool:
+        """Whether a board's page that redirects to `url` leads to the company's own site, the
+        company having no page on the ATS; not when the ATS may only be sending it elsewhere for
+        now, such as to a notice that it is down."""
         ...
 
     def logo_urls(self, page: str) -> list[str]:

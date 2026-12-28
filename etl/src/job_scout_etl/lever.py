@@ -91,6 +91,9 @@ class Lever:
     def page_url(self, ats_board: str) -> str:
         return f"{SITE}/{quote(ats_board, safe='')}"
 
+    def is_own_site(self, url: str) -> bool:
+        return False  # its boards' pages do not redirect
+
     def logo_urls(self, page: str) -> list[str]:
         if _SITE_PAGE not in page:
             raise PullFailed("Lever answered with a page that is not a site's")

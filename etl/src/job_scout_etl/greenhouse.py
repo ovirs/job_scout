@@ -22,7 +22,7 @@ import html
 import logging
 import re
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx2
 
@@ -81,6 +81,11 @@ class Greenhouse:
 
     def page_url(self, ats_board: str) -> str:
         return f"{PAGES}/{quote(ats_board, safe='')}"
+
+    def is_own_site(self, url: str) -> bool:
+        """A company can embed its board in its own site, and have its page here lead there."""
+        host = urlsplit(url).hostname
+        return host is not None and not f".{host}".endswith(".greenhouse.io")
 
     def logo_urls(self, page: str) -> list[str]:
         if _BOARD_PAGE not in page:

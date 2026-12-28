@@ -4,9 +4,10 @@ the webapp says which companies are due (Endpoint 8), and is told what each page
 
 A check comes to an image, the first on the page that the webapp keeps, or to there being none:
 the page shows none that it keeps, or the company has no page of its own on the ATS (a 404, or a
-redirect, as when it embeds the board in its own site). Anything else is a failed fetch, which is
-only logged: the webapp keeps the logo it has, and the company is due again on the next run. So
-nothing here is reported as a pull's outcome, and a company that fails never stops the others.
+redirect that the adapter knows to lead to the company's own site). Anything else is a failed
+fetch, which is only logged: the webapp keeps the logo it has, and the company is due again on
+the next run. So nothing here is reported as a pull's outcome, and a company that fails never
+stops the others, whatever its page holds.
 Once an ATS still answers 429 after the retries, the rest of its companies are left for the next
 run.
 """
@@ -99,14 +100,21 @@ async def _check(
 async def _logo_urls(
     http: httpx2.AsyncClient, adapter: BoardAdapter, board: LogoDue, *, wait: float
 ) -> list[str]:
+    """Where the page has the company's logo, the best first; nowhere when the company has no
+    page on the ATS. Raises `PullFailed`."""
     page_url = adapter.page_url(board.ats_board)
-    page = await board_pulls.answer(http, board.ats, "GET", page_url, retry_wait_seconds=wait)
-    if page.is_redirect or page.status_code in _NO_PAGE:
-        return []
-    if not page.is_success:
-        raise board_pulls.refused(board.ats, page)
     try:
-        return [urljoin(page_url, url) for url in adapter.logo_urls(page.text)]
+        page = await board_pulls.answer(http, board.ats, "GET", page_url, retry_wait_seconds=wait)
+        if page.status_code in _NO_PAGE:
+            return []
+        if page.is_redirect:
+            to = urljoin(page_url, page.headers["Location"])
+            if adapter.is_own_site(to):
+                return []
+            raise PullFailed(f"{board.ats} sent its page elsewhere: {to[:300]!r}")
+        if not page.is_success:
+            raise board_pulls.refused(board.ats, page)
+        return adapter.logo_urls(page.text)
     except PullFailed:
         raise
     except Exception as error:  # a page that cannot be read must not stop the others
@@ -124,18 +132,23 @@ async def _image(
     """The image, or None when it is too large to be kept. It is asked for only over HTTPS and
     from where the ATS keeps its logos, and no redirect is followed, so that a page cannot send
     the ETL anywhere else. Raises `PullFailed`."""
-    # Its host as written, with no user or port beside it
-    where = urlsplit(url)
-    if where.scheme != "https" or not adapter.logo_hosts.fullmatch(where.netloc):
-        raise _NotThere(f"The page has the logo where {board.ats} keeps none: {url[:300]}")
     try:
+        url = urljoin(adapter.page_url(board.ats_board), url)
+        where = urlsplit(url)
+        # Its host as written, with no user or port beside it
+        if where.scheme != "https" or not adapter.logo_hosts.fullmatch(where.netloc):
+            raise _NotThere(f"The page has the logo where {board.ats} keeps none: {url[:300]!r}")
         answer = await board_pulls.answer(
             http, board.ats, "GET", url, retry_wait_seconds=wait, max_bytes=MAX_IMAGE_BYTES
         )
     except retries.TooLarge:
         return None
-    except httpx2.InvalidURL as error:
-        raise _NotThere(f"The page has the logo at no URL: {url[:300]}") from error
+    except PullFailed:
+        raise
+    except Exception as error:  # the page can hold anything as a URL, one no request takes too
+        raise _NotThere(
+            f"The logo cannot be asked for ({type(error).__name__}): {url[:300]!r}"
+        ) from error
     if answer.is_success:
         return answer.content
     failure = board_pulls.refused(board.ats, answer)

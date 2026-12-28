@@ -179,7 +179,6 @@ def days_pass(settings: Settings, days: int) -> None:
         (f"{ASHBY}/acme", ashby_page(square=ASHBY_SQUARE, wordmark=ASHBY_WORDMARK), PNG),
         (f"{ASHBY}/acme", ashby_page(wordmark=ASHBY_WORDMARK), JPEG),
         (f"{ASHBY}/acme", ashby_page(), None),
-        (f"{ASHBY}/acme", ashby_page(organization=None), None),
         (f"{ASHBY}/acme", ashby_page(organization={"theme": None}), None),
         (f"{GREENHOUSE}/acme", greenhouse_page(GREENHOUSE_LOGO), PNG),
         (f"{GREENHOUSE}/acme", greenhouse_page_with_cover(GREENHOUSE_LOGO), PNG),
@@ -192,7 +191,6 @@ def days_pass(settings: Settings, days: int) -> None:
         "ashby-square",
         "ashby-wordmark",
         "ashby-none",
-        "ashby-no-organization",
         "ashby-no-theme",
         "greenhouse-header",
         "greenhouse-cover",
@@ -360,7 +358,7 @@ async def test_the_first_run_checks_every_company_and_the_next_none_for_30_days(
     assert await shown(user) == await shown(user, "hooli") == JPEG
 
 
-@pytest.mark.parametrize("status", [301, 302, 404, 410])
+@pytest.mark.parametrize("status", [301, 302, 307, 404, 410])
 async def test_a_company_with_no_page_of_its_own_on_the_ats_has_no_logo(
     etl: Etl, user: httpx2.AsyncClient, pages: FakePages, status: int
 ) -> None:
@@ -377,6 +375,68 @@ async def test_a_company_with_no_page_of_its_own_on_the_ats_has_no_logo(
 
 
 # When a logo cannot be fetched
+
+
+@pytest.mark.parametrize(
+    ("board", "to"),
+    [
+        (f"{LEVER}/acme", "/maintenance"),
+        (f"{LEVER}/acme", "https://status.test/"),
+        (f"{ASHBY}/acme", "https://status.test/"),
+        (f"{GREENHOUSE}/acme", "/maintenance"),
+        (f"{GREENHOUSE}/acme", "https://status.greenhouse.io/"),
+        (f"{GREENHOUSE}/acme", "https://[broken/"),
+    ],
+)
+async def test_a_page_redirected_anywhere_but_the_companys_own_site_says_nothing_of_the_logo(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    pages: FakePages,
+    webapp_settings: Settings,
+    board: str,
+    to: str,
+) -> None:
+    await support(user, "greenhouse", "ashby", "lever")
+    await watch(user, f"https://{board}")
+    shows = {
+        LEVER: (SQUARE, lever_page(SQUARE)),
+        ASHBY: (ASHBY_SQUARE, ashby_page(square=ASHBY_SQUARE)),
+        GREENHOUSE: (GREENHOUSE_LOGO, greenhouse_page(GREENHOUSE_LOGO)),
+    }
+    image, page = shows[board.split("/")[0]]
+    pages.page(board, page)
+    pages.image(image, PNG)
+    await fetch(etl)
+    days_pass(webapp_settings, 30)
+    pages.image(image, JPEG)
+    pages.answer_next(f"https://{board}", httpx2.Response(302, headers={"Location": to}))
+
+    assert await fetch(etl) == LogosFetched(checked=0, logos=0, failed=1, left=0)
+    assert await shown(user) == PNG
+
+    assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=0, left=0)
+    assert await shown(user) == JPEG
+
+
+@pytest.mark.parametrize(
+    "url",
+    [f"https://{ASHBY_IMAGES}/\ud83d", f"https://{ASHBY_IMAGES}/\x00", "https://[broken/logo"],
+    ids=["half-a-character", "control-character", "broken-host"],
+)
+async def test_a_url_no_request_can_be_made_to_stops_neither_the_next_image_nor_company(
+    etl: Etl, user: httpx2.AsyncClient, acme: FakePages, url: str
+) -> None:
+    await watch(user, "https://jobs.ashbyhq.com/globex")
+    await watch(user, "https://jobs.ashbyhq.com/hooli")
+    acme.page(f"{ASHBY}/globex", ashby_page(square=url))
+    acme.page(f"{ASHBY}/hooli", ashby_page(square=url, wordmark=ASHBY_WORDMARK))
+    acme.image(ASHBY_WORDMARK, JPEG)
+
+    assert await fetch(etl) == LogosFetched(checked=2, logos=2, failed=1, left=0)
+    assert await shown(user) == PNG
+    assert await shown(user, "hooli") == JPEG
+    # The one with no other image is due again
+    assert await fetch(etl) == LogosFetched(checked=0, logos=0, failed=1, left=0)
 
 
 def unavailable() -> list[Answer]:
@@ -474,6 +534,12 @@ async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
             "<script>window.__appData = {broken</script>",
         ),
         (
+            f"{ASHBY}/acme",
+            ashby_page(square=ASHBY_SQUARE),
+            ASHBY_SQUARE,
+            '<script>window.__appData = {"organization": null};</script>',
+        ),
+        (
             f"{GREENHOUSE}/acme",
             greenhouse_page(GREENHOUSE_LOGO),
             GREENHOUSE_LOGO,
@@ -481,7 +547,7 @@ async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
         ),
         (f"{LEVER}/acme", lever_page(SQUARE), SQUARE, MAINTENANCE),
     ],
-    ids=["ashby", "ashby-not-json", "greenhouse", "lever"],
+    ids=["ashby", "ashby-not-json", "ashby-no-company", "greenhouse", "lever"],
 )
 async def test_a_page_that_is_not_the_boards_is_not_taken_for_one_without_a_logo(
     etl: Etl,

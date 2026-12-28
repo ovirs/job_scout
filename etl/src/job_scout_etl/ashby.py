@@ -105,6 +105,9 @@ class Ashby:
     def page_url(self, ats_board: str) -> str:
         return f"{PAGES}/{quote(ats_board, safe='')}"
 
+    def is_own_site(self, url: str) -> bool:
+        return False  # its boards' pages do not redirect
+
     def logo_urls(self, page: str) -> list[str]:
         start = _PAGE_DATA.search(page)
         if start is None:
@@ -114,7 +117,9 @@ class Ashby:
         except ValueError as error:
             raise PullFailed("Ashby answered with a page whose data is not JSON") from error
         organization = data.get("organization")
-        theme = organization.get("theme") if isinstance(organization, dict) else None
+        if not isinstance(organization, dict):  # as on Ashby's page for a board it has not
+            raise PullFailed("Ashby answered with a page that names no company")
+        theme = organization.get("theme")
         if not isinstance(theme, dict):
             return []
         logos = [theme.get("logoSquareImageUrl"), theme.get("logoWordmarkImageUrl")]
