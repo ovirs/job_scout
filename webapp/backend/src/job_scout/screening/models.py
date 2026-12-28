@@ -39,6 +39,10 @@ class ScreeningRun(Base, LlmRun):
     # being still good: a Focus check that loosened thresholds called for, or its own first
     # request answered
     focus_only: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Whether it asked the Focuses alone, its title and location scores being an earlier run's,
+    # which `focus_only` does not tell from its own; null before it starts, and on a run from
+    # before this was kept
+    focuses_alone: Mapped[bool | None]
 
     # Once done: its Screening Scores (a `ScreeningScores`), and what they came to
     screening_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

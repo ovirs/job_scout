@@ -35,6 +35,9 @@ class EvaluationBriefRead(BaseModel):
     disqualified_but_recommended: bool
     violated_deal_breakers: list[ViolatedDealBreakerRead]
     outdated: bool  # the posting's text changed since
+    # Whether it quotes a name the company no longer has: renaming it on the Watchlist outdates
+    # no Evaluation
+    quotes_former_company: bool
 
     @classmethod
     def of(cls, run: Evaluation, posting: JobPosting) -> "EvaluationBriefRead":
@@ -58,6 +61,7 @@ class EvaluationBriefRead(BaseModel):
                 if verdict.verdict == "violated"
             ],
             outdated=bool(evaluations.outdated(run, posting)),
+            quotes_former_company=evaluations.quotes_former_company(result, posting),
         )
 
 
@@ -181,6 +185,3 @@ class JobPostingDetailRead(JobPostingRead):
     # Where the browser gets the logo of its company on the Watchlist, by the posting's board;
     # null for a Manual Entry, and when the company is not on it or has no logo
     company_logo_url: str | None
-    # Whether its extraction or Evaluation is under way or about to be, so that what is read here
-    # is to change by itself; not while a wait (see `waits_for`) or a step switched off holds it
-    work_coming: bool

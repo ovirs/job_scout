@@ -510,6 +510,10 @@ async def gather(session: AsyncSession, run: ScreeningRun) -> Inputs | llm_runs.
         else None
     )
     run.focus_only = scored is not None
+    if scored is None:
+        run.focuses_alone = False
+    elif run.focuses_alone is None:  # else tried again, on the scores it had or gave itself
+        run.focuses_alone = True
     run_id, started_at = run.id, run.started_at
     assert started_at is not None  # marked running
     context = llm_runs.call_context("screening", run, posting)
@@ -606,11 +610,15 @@ async def of_posting(session: AsyncSession, posting: JobPosting) -> PostingScree
 
 
 def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> bool:
-    """Whether the run took the title and location scores of an earlier one, and asked only the
-    Focuses. `focus_only` alone does not say: it is set too on a run whose own first request was
-    answered (see `keep_first`). That request is never made twice for what a posting is
-    screened on, so a run took its scores from another when one of those just before it
-    (`earlier` has the latest first), on the same, was answered."""
+    """Whether the run asked the Focuses alone, or is to once it starts. A run from before that
+    was recorded does not say, `focus_only` being set too on one whose own first request was
+    answered (see `keep_first`). That request is never made twice for what a posting is screened
+    on, so it is taken for one when a run just before it (`earlier` has the latest first), on the
+    same, was answered."""
+    if run.focuses_alone is not None:
+        return run.focuses_alone
+    if run.started_at is None:
+        return run.focus_only
 
     def on_the_same(other: ScreeningRun) -> bool:
         if other.screening_version is not None and run.screening_version is not None:

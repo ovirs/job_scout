@@ -243,6 +243,21 @@ def checked_result(run: Evaluation) -> CheckedResult | None:
     return None if run.result is None else CheckedResult.model_validate(run.result)
 
 
+def quotes_former_company(result: CheckedResult, posting: JobPosting) -> bool:
+    """Whether a quote of the company's name is of one the posting no longer has."""
+    text = PostingText.of(posting)
+    checked: list[CheckedVerdict | CheckedFlag] = [
+        *result.deal_breaker_verdicts,
+        *result.red_flags,
+        *result.green_flags,
+    ]
+    return any(
+        match.field == "company" and not text.has_at(match, quote)
+        for each in checked
+        for quote, match in zip(each.evidence, each.evidence_matches, strict=True)
+    )
+
+
 async def history(
     session: AsyncSession, *, owner_id: uuid.UUID, job_posting_id: int
 ) -> list[Evaluation]:

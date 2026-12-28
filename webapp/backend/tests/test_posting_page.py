@@ -11,6 +11,7 @@ import httpx
 import pytest
 from board_helpers import ingested, pulled
 from clipping_helpers import save_manual_entry
+from test_evaluations import a_result
 from test_logos import PNG, kept, statements  # noqa: F401  # a fixture
 from test_pipeline_extraction import posting
 from test_screened_out import evaluated_anyway
@@ -28,7 +29,6 @@ from test_screening_thresholds import (
     screened,
     switch,
 )
-from test_stage_switches import switch as switch_stage
 from test_watchlist import watched, watchlist
 from test_watchlist_view import sql
 
@@ -55,64 +55,6 @@ async def detail(api: httpx.AsyncClient, posting_id: int) -> dict[str, Any]:  # 
 
 def given_to_another_owner(settings: Settings, table: str, row_id: int) -> None:
     sql(settings, f"UPDATE {table} SET owner_id = %s WHERE id = %s", uuid.uuid4(), row_id)
-
-
-# Whether more of its work is coming
-
-
-async def test_work_is_coming_from_its_screening_until_its_evaluation_ends(
-    api: httpx.AsyncClient,  # noqa: F811
-    run_queued_tasks: RunTasks,
-    fake_llm: FakeLlm,
-) -> None:
-    seen: list[bool] = []
-
-    async def look(_: object) -> None:
-        seen.append((await detail(api, (await posting(api, "p1"))["id"]))["work_coming"])
-
-    fake_llm.pipeline_extraction.while_answering(look)
-    fake_llm.evaluation.while_answering(look)
-    # Its facts will never come, and nothing is left to wait for all the same
-    fake_llm.pipeline_extraction.respond_with(Failure("rejected", "No facts"))
-    await ingested(api, pulled("p1"))
-    await run_queued_tasks()
-
-    await look(None)
-    assert seen == [True, True, False]
-    after = await detail(api, (await posting(api, "p1"))["id"])
-    assert (after["extracted_fields"], after["evaluation_status"]) == (None, "done")
-
-
-async def test_no_work_is_coming_while_a_stage_switched_off_holds_it(
-    api: httpx.AsyncClient,  # noqa: F811
-    run_queued_tasks: RunTasks,
-) -> None:
-    await switch_stage(api, False, "extraction")
-    await ingested(api, pulled("p1"))
-    await run_queued_tasks()
-    posting_id = (await posting(api, "p1"))["id"]
-    held = await detail(api, posting_id)
-    assert (held["screened_in"], held["work_coming"]) == (True, False)
-
-    await switch_stage(api, True, "extraction")
-
-    assert (await detail(api, posting_id))["work_coming"] is True
-
-
-async def test_no_work_is_coming_for_a_screened_out_posting_evaluated_once(
-    api: httpx.AsyncClient,  # noqa: F811
-    run_queued_tasks: RunTasks,
-    fake_decisions: FakeDecisions,  # noqa: F811
-) -> None:
-    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.1)}})
-    assert (await detail(api, ids[NEAR]))["work_coming"] is False
-
-    queued = await api.post(f"/api/job-postings/{ids[NEAR]}/evaluations", json={})
-    assert queued.is_success, queued.text
-
-    assert (await detail(api, ids[NEAR]))["work_coming"] is True
-    await run_queued_tasks()
-    assert (await detail(api, ids[NEAR]))["work_coming"] is False
 
 
 # Its Screening runs
@@ -219,6 +161,50 @@ async def test_a_failed_focus_only_run_stays_one_once_its_check_is_confirmed_aga
         ("failed", True),
         ("done", False),
     ]
+
+
+async def test_a_full_run_that_failed_on_its_focuses_is_never_taken_for_a_focus_only_one(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {}})
+    # Everything is asked again, though the model, the text and the rules end up as they were
+    await switch(api, D1)
+    await switch(api, D2)
+    fake_decisions.respond_with(
+        {"title": noul(0.55)}, Failure("rejected", "Google rejected the request")
+    )
+    await run_queued_tasks()
+    assert (await save(api, title=0.6)).status_code == 204
+    fake_decisions.respond_with({})
+    assert len(await confirm(api, title=0.5)) == 1
+    await run_queued_tasks()
+
+    runs = (await screenings(api, ids[NEAR]))["runs"]
+
+    assert [(run["status"], run["focus_only"]) for run in runs] == [
+        ("done", True),
+        ("failed", False),
+        ("done", False),
+    ]
+
+
+async def test_a_run_from_before_it_was_recorded_is_told_by_the_runs_before_it(
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+    run_queued_tasks: RunTasks,
+    fake_decisions: FakeDecisions,  # noqa: F811
+) -> None:
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    await confirm(api, title=0.4)
+    await run_queued_tasks()
+    recorded = await screenings(api, ids[NEAR])
+
+    sql(settings, "UPDATE screening_runs SET focuses_alone = NULL")
+
+    assert [run["focus_only"] for run in recorded["runs"]] == [True, False]
+    assert await screenings(api, ids[NEAR]) == recorded
 
 
 async def test_a_posting_asked_everything_again_is_no_focus_only_run(
@@ -402,3 +388,38 @@ async def test_a_posting_names_the_evaluation_its_text_is_judged_against(
 
     [second, _] = await runs()
     assert (await detail(api, acme["id"]))["evaluation"]["id"] == second
+
+
+@pytest.mark.parametrize(
+    ("before", "quote", "after", "former"),
+    [
+        ("Acme", "Company: Acme", "Globex", True),
+        ("Acme", "Company: Acme", "CME Group", True),  # the end of the quote, at its place
+        ("Acme", "Acme", "Acme Robotics", False),
+        ("O’Reilly", "Company: O'Reilly", "O’Reilly", False),
+    ],
+)
+async def test_an_evaluation_says_when_it_quotes_a_name_the_company_no_longer_has(
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+    fake_llm: FakeLlm,
+    before: str,
+    quote: str,
+    after: str,
+    former: bool,
+) -> None:
+    [entry] = await watchlist(api)
+    address = f"/api/watchlist/{entry['id']}"
+    assert (await api.patch(address, json={"company_name": before})).is_success
+    fake_llm.evaluation.respond_with(
+        a_result(green_flags=[{"point": "Known.", "evidence": [quote]}])
+    )
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    evaluated = await posting(api, "p1")
+    assert evaluated["evaluation"]["quotes_former_company"] is False
+
+    assert (await api.patch(address, json={"company_name": after})).is_success
+
+    renamed = (await detail(api, evaluated["id"]))["evaluation"]
+    assert (renamed["quotes_former_company"], renamed["outdated"]) == (former, False)

@@ -163,11 +163,7 @@ async def read(session: AsyncSession, posting: JobPosting) -> JobPostingDetailRe
             session, owner_id=posting.owner_id, ats=posting.ats, ats_board=posting.ats_board
         )
     )
-    return JobPostingDetailRead(
-        **dict(found),
-        company_logo_url=logo_url,
-        work_coming=await pipeline_extraction.is_coming(session, posting),
-    )
+    return JobPostingDetailRead(**dict(found), company_logo_url=logo_url)
 
 
 def read_of(entry: Entry) -> JobPostingRead:

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { EvaluationRead, EvidenceMatch, JobPostingDetailRead } from '../api/types.gen'
 import { type Highlight, Highlighted, passageAt, quoteKey } from '../Highlighted'
-import { highlightsOf, textOf } from './evaluations'
+import { placedHighlights } from './evaluations'
 
 // Where the page is one column, as in index.css: a finding and the description are then never in
 // view together
@@ -27,8 +27,7 @@ export function useEvidence(
   current: EvaluationRead | undefined,
 ): Evidence {
   const [pick, setPick] = useState<Pick | null>(null)
-  const highlights =
-    current && textOf(posting, current) === 'judged' ? highlightsOf(current, posting.company) : []
+  const highlights = current ? placedHighlights(posting, current) : []
   // A quote of an earlier Evaluation, or of a text changed since, is no longer picked
   const picked =
     (pick?.evaluation === current?.id && highlights.find((each) => each.key === pick?.key)) || null

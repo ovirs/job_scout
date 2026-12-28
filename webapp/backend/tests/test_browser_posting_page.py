@@ -2,6 +2,7 @@
 it, on a desktop and on a phone. What it reads is tested through the API."""
 
 import asyncio
+import contextlib
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 from board_helpers import ingested, pulled
 from clipping_helpers import PASTED_TEXT, save_manual_entry, submit_and_extract
 from conftest import DEFAULT_CHOICE
-from playwright.async_api import Locator, Page, Route, ViewportSize, expect
+from playwright.async_api import Error, Locator, Page, Route, ViewportSize, expect
 from test_browser_logos import ICON, loaded, logo
 from test_evaluations import a_result, a_verdict, add_deal_breaker
 from test_logos import kept
@@ -468,49 +469,67 @@ async def test_the_evaluation_shows_by_itself_on_a_page_opened_during_the_extrac
     await expect(page.get_by_role("region", name="Evaluation")).to_contain_text("Score 5/10")
     await expect(page.get_by_text("No salary stated")).to_be_visible()
 
-    # Nothing more is coming, so the page asks for nothing more
-    asked: list[str] = []
-    page.on("request", lambda request: asked.append(request.url))
-    await pass_time(page, 30)
-    assert not [each for each in asked if "/api/job-postings/" in each]
+
+async def test_a_look_begun_before_an_action_does_not_undo_what_it_shows(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    run_queued_tasks: RunTasks,
+) -> None:
+    await page.clock.install()
+    await ingested(api, pulled("p1"))
+    await run_queued_tasks()
+    posting_id = (await posting(api, "p1"))["id"]
+    await page.goto(f"/#/job-postings/{posting_id}")
+    close = page.get_by_role("button", name="Close posting")
+    await expect(close).to_be_visible()
+    read, acted = asyncio.Event(), asyncio.Event()
+
+    async def answer_late(route: Route) -> None:
+        before = await route.fetch()
+        read.set()
+        await acted.wait()
+        # Given up on by then, so there may be no one to answer
+        with contextlib.suppress(Error):
+            await route.fulfill(response=before)
+
+    await page.route(f"**/api/job-postings/{posting_id}", answer_late)
+    await page.clock.run_for(10_000)
+    await asyncio.wait_for(read.wait(), 5)
+
+    await close.click()
+    await expect(page.get_by_role("button", name="Reopen")).to_be_visible()
+    acted.set()
+
+    await asyncio.sleep(0.5)
+    await expect(page.get_by_role("button", name="Reopen")).to_be_visible()
 
 
 # Its Screening
 
 
-async def test_a_posting_read_before_its_screening_ended_is_read_again(
+async def test_what_changes_while_the_page_is_idle_shows_by_itself(
     page: Page,
     api: httpx.AsyncClient,  # noqa: F811
     run_queued_tasks: RunTasks,
     fake_decisions: FakeDecisions,  # noqa: F811
 ) -> None:
-    fake_decisions.respond_with({"title": noul(0.1)})
-    await ingested(api, pulled("p1"))
-    posting_id = (await posting(api, "p1"))["id"]
-    held = 0
+    await page.clock.install()
+    ids = await screened(api, run_queued_tasks, fake_decisions, {NEAR: {"title": noul(0.45)}})
+    await page.goto(f"/#/job-postings/{ids[NEAR]}")
+    screening = await unfold(page, "Screening")
+    await expect(screening.locator("summary").first).to_contain_text("Screened out")
+    await expect(screening).to_contain_text("Screening history (1)")
 
-    async def answer_late(route: Route) -> None:
-        nonlocal held
-        held += 1
-        if held > 1:
-            return await route.continue_()
-        before = await route.fetch()
-        await run_queued_tasks()
-        async with page.expect_response("**/screenings"):
-            hold.set()
-        await route.fulfill(response=before)
+    # No run is under way as the page looks, only due
+    await confirm(api, title=0.4)
+    await pass_time(page, 11)
+    await expect(screening.locator("summary").first).to_contain_text("Focus check pending")
+    await run_queued_tasks()
+    await pass_time(page, 12)
 
-    async def after_the_run(route: Route) -> None:
-        await hold.wait()
-        await route.continue_()
-
-    hold = asyncio.Event()
-    await page.route(f"**/api/job-postings/{posting_id}", answer_late)
-    await page.route("**/screenings", after_the_run)
-
-    await page.goto(f"/#/job-postings/{posting_id}")
-
-    await expect(fold(page, "Screening").locator("summary").first).to_contain_text("Screened out")
+    await expect(screening.locator("summary").first).to_contain_text("Screened in")
+    await expect(screening).to_contain_text("Screening history (2)")
+    await expect(page.get_by_role("region", name="Evaluation")).to_contain_text("Score 5/10")
 
 
 async def test_scores_of_another_model_are_not_said_to_fail_todays_thresholds(
@@ -525,7 +544,7 @@ async def test_scores_of_another_model_are_not_said_to_fail_todays_thresholds(
     ids = await screened(api, run_queued_tasks, fake_decisions, answers)
     await page.goto(f"/#/job-postings/{ids[NEAR]}")
     screening = await unfold(page, "Screening")
-    await expect(screening).to_contain_text("It did not pass its Screening: location.")
+    await expect(screening).to_contain_text("It did not pass its Screening.")
 
     await switch(api, D2)
     await page.reload()

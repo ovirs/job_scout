@@ -88,11 +88,10 @@ function outcomeOf(
   if (posting.screened_in) {
     return { label: 'Screened in', tone: 'good', why: 'It passed its Screening.' }
   }
-  // By today's thresholds, which do not say what another model's scores failed
-  const failed = areComparable(screenings)
-    ? posting.screening_failed.map((each) => QUESTIONS[each.question].toLowerCase())
-    : null
-  if (failed?.length === 0 && posting.description.trim() === '') {
+  // The questions failed are by today's thresholds: they say nothing of outdated scores
+  const passedAll =
+    areComparable(screenings) && !screenings!.outdated && posting.screening_failed.length === 0
+  if (passedAll && posting.description.trim() === '') {
     return {
       label: 'No description',
       tone: 'warn',
@@ -104,7 +103,7 @@ function outcomeOf(
   return {
     label: 'Screened out',
     tone: 'warn',
-    why: `It did not pass its Screening${failed?.length ? `: ${failed.join(', ')}` : ''}.`,
+    why: 'It did not pass its Screening.',
   }
 }
 

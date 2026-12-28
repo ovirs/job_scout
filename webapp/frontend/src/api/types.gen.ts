@@ -1402,6 +1402,10 @@ export type EvaluationBriefRead = {
      * Outdated
      */
     outdated: boolean;
+    /**
+     * Quotes Former Company
+     */
+    quotes_former_company: boolean;
 };
 
 /**
@@ -1844,10 +1848,6 @@ export type JobPostingDetailRead = {
      * Company Logo Url
      */
     company_logo_url: string | null;
-    /**
-     * Work Coming
-     */
-    work_coming: boolean;
 };
 
 /**

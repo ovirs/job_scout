@@ -1,16 +1,12 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { useEffect } from 'react'
 import { age } from '../age'
 import { ApplicationAction } from '../ApplicationPage'
 import {
   closeJobPostingMutation,
   getJobPostingOptions,
-  getJobPostingQueryKey,
   listEvaluationsOptions,
   listEvaluationsQueryKey,
-  listJobPostingsQueryKey,
   listPostingScreeningsOptions,
-  listPostingScreeningsQueryKey,
   reopenJobPostingMutation,
 } from '../api/@tanstack/react-query.gen'
 import type {
@@ -22,6 +18,7 @@ import type {
 import { Badge } from '../Badge'
 import { ExtractedFacts, salaryText, WORKPLACE_TYPES } from '../ExtractedFacts'
 import { PostingNotes } from '../Notes'
+import { showChanged } from '../postingCache'
 import { TriageButtons } from '../TriageButtons'
 import { Loading } from '../Waiting'
 import { WAITING_REFRESH_MS } from '../WaitBanner'
@@ -34,13 +31,17 @@ import { Findings } from './Findings'
 import { Fold } from './Fold'
 import { Screening } from './Screening'
 
+/**
+ * What the page shows changes by itself: the posting is screened, read, evaluated, edited by its
+ * company or closed. Whether more is to come takes the whole of its automatic work to tell, so
+ * the page does not try to: while it is open it looks again every `WAITING_REFRESH_MS`, and
+ * every second during an Evaluation. So its three reads, made apart, never differ for long.
+ */
 export function JobPostingPage({ id }: { id: number }) {
   const queryClient = useQueryClient()
   const path = { job_posting_id: id }
   const posting = useQuery({
     ...getJobPostingOptions({ path }),
-    // Poll while its Evaluation is under way, which its extraction may be with, and more slowly
-    // while a step of its work waits or is still to come, or it is being screened
     refetchInterval: (query) => {
       const found = query.state.data
       if (!found) return false
@@ -49,38 +50,27 @@ export function JobPostingPage({ id }: { id: number }) {
       const evaluations = queryClient.getQueryData<EvaluationRead[]>(
         listEvaluationsQueryKey({ path }),
       )
-      if (evaluations && isApart(found, evaluations)) return 1000
-      const screenings = queryClient.getQueryData<PostingScreeningsRead>(
-        listPostingScreeningsQueryKey({ path }),
-      )
-      const more = found.waits_for || found.work_coming || isScreening(screenings)
-      return more ? WAITING_REFRESH_MS : false
+      return evaluations && isApart(found, evaluations) ? 1000 : WAITING_REFRESH_MS
     },
   })
   const status = posting.data?.evaluation_status
-  const waits = Boolean(posting.data?.waits_for)
   const runs = useQuery({
     ...listEvaluationsOptions({ path }),
-    // Poll while the latest Evaluation is under way, and not stuck, or is not yet as the posting
-    // says; more slowly while the posting's work waits
     refetchInterval: (query) => {
       const found = query.state.data ?? []
       const latest = latestOf(found)
       const underWay = latest?.status === 'queued' || latest?.status === 'running'
       if (underWay && !latest.stuck) return 1000
+      // Not yet as the posting says
       if (status && status !== 'waiting' && status !== latest?.status) return 1000
-      if (posting.data && query.state.data && isApart(posting.data, found)) return 1000
-      return waits ? WAITING_REFRESH_MS : false
+      const apart = posting.data && query.state.data && isApart(posting.data, found)
+      return apart ? 1000 : WAITING_REFRESH_MS
     },
   })
   const screenings = useQuery({
     ...listPostingScreeningsOptions({ path }),
-    refetchInterval: (query) =>
-      posting.data?.waits_for === 'screening' || isScreening(query.state.data)
-        ? WAITING_REFRESH_MS
-        : false,
+    refetchInterval: WAITING_REFRESH_MS,
   })
-  useRefreshOnceScreened(id, posting.data !== undefined, screenings.data)
 
   // What was loaded stays when a later look at it fails, and the posting stays readable when
   // only what stands beside it could not be loaded
@@ -106,29 +96,6 @@ function loaded<T>(query: UseQueryResult<T, unknown>): T | null | undefined {
 /** Whether the posting and its Evaluations, which are read apart, are of different moments. */
 function isApart(posting: JobPostingDetailRead, runs: EvaluationRead[]): boolean {
   return posting.evaluation?.id !== currentOf(runs)?.id
-}
-
-function isScreening(screenings: PostingScreeningsRead | undefined): boolean {
-  const status = screenings?.runs[0]?.status
-  return status === 'queued' || status === 'running' || status === 'waiting'
-}
-
-/** Look at the posting again whenever its latest Screening run has ended. On opening the page
- * too: the run may have ended after the posting was read, whichever arrived first. So not
- * before the posting `isLoaded`: until then the look would only join the one under way. */
-function useRefreshOnceScreened(
-  id: number,
-  isLoaded: boolean,
-  screenings: PostingScreeningsRead | undefined,
-) {
-  const queryClient = useQueryClient()
-  const latest = screenings?.runs[0]
-  const ended = latest !== undefined && !isScreening(screenings) ? latest.id : null
-  useEffect(() => {
-    if (ended === null || !isLoaded) return
-    const queryKey = getJobPostingQueryKey({ path: { job_posting_id: id } })
-    void queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, id, isLoaded, ended])
 }
 
 function JobPostingView({
@@ -237,10 +204,7 @@ function Salary({ facts }: { facts: ExtractedFields | null }) {
 /** A Manual Entry is closed only by the user, and closing never deletes it. */
 function CloseOrReopen({ posting }: { posting: JobPostingDetailRead }) {
   const queryClient = useQueryClient()
-  const onSuccess = async (changed: JobPostingDetailRead) => {
-    queryClient.setQueryData(getJobPostingQueryKey({ path: { job_posting_id: changed.id } }), changed)
-    await queryClient.invalidateQueries({ queryKey: listJobPostingsQueryKey() })
-  }
+  const onSuccess = (changed: JobPostingDetailRead) => showChanged(queryClient, changed)
   const close = useMutation({ ...closeJobPostingMutation(), onSuccess })
   const reopen = useMutation({ ...reopenJobPostingMutation(), onSuccess })
   const path = { job_posting_id: posting.id }

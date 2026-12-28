@@ -98,6 +98,13 @@ class PostingText:
                     )
         return None
 
+    def has_at(self, match: EvidenceMatch, quote: str) -> bool:
+        """Whether the quote is still where it was found, in a field that may have changed."""
+        text: str | None = getattr(self, match.field)
+        there, _ = _normalise((text or "")[match.start : match.end])
+        needle, _ = _normalise(quote)
+        return there in (needle, _without_label(needle, match.field))
+
 
 def _without_label(needle: str, field: PostingField) -> str | None:
     """The normalised quote after the field's own label, if it starts with that label."""

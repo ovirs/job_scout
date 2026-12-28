@@ -46,7 +46,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import procrastinate
-from sqlalchemy import ColumnElement, and_, exists, false, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from job_scout import queue
@@ -156,33 +156,6 @@ async def due(
     for in_first_run, posting_id in found:
         postings[in_first_run].add(posting_id)
     return postings
-
-
-async def is_coming(session: AsyncSession, posting: JobPosting) -> bool:
-    """Whether the posting's extraction or Evaluation is queued or running, or a look is to queue
-    it: not while a step switched off, or a wait, holds it."""
-    off = await switches.switched_off(session, owner_id=posting.owner_id)
-    due = [
-        needs
-        for run_type, needs in (
-            (PipelineExtraction, _needs_extraction()),
-            (Evaluation, _needs_evaluation()),
-        )
-        if not off & HELD_BY[run_type]
-    ]
-    looked_for = and_(_due_work(), or_(false(), *due))
-    if "screening" in off:
-        looked_for = and_(looked_for, job_postings.screened_in_on_its_text())
-    on_the_queue = [
-        exists().where(
-            run_type.job_posting_id == JobPosting.id, run_type.status.in_(("queued", "running"))
-        )
-        for run_type in (PipelineExtraction, Evaluation)
-    ]
-    found = await session.scalar(
-        select(JobPosting.id).where(JobPosting.id == posting.id, or_(looked_for, *on_the_queue))
-    )
-    return found is not None
 
 
 async def not_screened_in(session: AsyncSession, *, owner_id: uuid.UUID) -> set[int]:
