@@ -19,6 +19,7 @@ import { refusal } from '../refusal'
 import { Loading, Working } from '../Waiting'
 import { latestOf, textOf, verdictKey } from './evaluations'
 import { type Evidence, Quotes } from './Evidence'
+import { Stale } from './Stale'
 
 /**
  * What the Evaluation says to do about the posting: the state of its latest run with what the
@@ -28,12 +29,14 @@ import { type Evidence, Quotes } from './Evidence'
 export function Decision({
   posting,
   runs,
+  isStale,
   current,
   evidence,
 }: {
   posting: JobPostingDetailRead
   // The latest first; undefined while they load, null when they could not be loaded
   runs: EvaluationRead[] | null | undefined
+  isStale: boolean // whether they could not be refreshed since
   current: EvaluationRead | undefined
   evidence: Evidence
 }) {
@@ -48,6 +51,7 @@ export function Decision({
           </>
         )}
       </div>
+      {isStale && <Stale what="the Evaluations" />}
       {runs === undefined && <Loading label="Loading the Evaluations…" />}
       {runs === null && <p role="alert">Could not load the posting's Evaluations.</p>}
       {runs && (
@@ -190,7 +194,8 @@ function isScreenedOut(posting: JobPostingDetailRead): boolean {
   return posting.screened_in === false && !posting.evaluate_anyway
 }
 
-/** Overrules the posting's Screening for good, unlike the other ways to evaluate it. */
+/** Overrules the posting's Screening for good, unlike the other ways to evaluate it. It may
+ * start nothing: what was done on the current text is kept. */
 function EvaluateAnyway({
   posting,
   onSuccess,
@@ -202,8 +207,10 @@ function EvaluateAnyway({
   return (
     <div className="evaluate-anyway">
       <p>
-        <strong>Screened out.</strong> Evaluate anyway overrules that for good: the posting is
-        read and evaluated now, on your default models, and again whenever it changes.
+        <strong>Screened out.</strong> Evaluate anyway overrules that for good: the posting goes
+        on as if it had screened in. Whatever was not done yet on its current text starts now, on
+        your default models. If its text changes, it is read and evaluated again, while it is
+        open and you have neither triaged it nor applied.
       </p>
       <button
         type="button"

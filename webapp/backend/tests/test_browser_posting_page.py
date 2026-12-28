@@ -504,6 +504,38 @@ async def test_a_look_begun_before_an_action_does_not_undo_what_it_shows(
     await expect(page.get_by_role("button", name="Reopen")).to_be_visible()
 
 
+async def test_what_could_not_be_refreshed_is_said_to_be_out_of_date_until_it_is(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    judged: int,
+    fake_llm: FakeLlm,
+    run_queued_tasks: RunTasks,
+) -> None:
+    await page.clock.install()
+    await page.goto(f"/#/job-postings/{judged}")
+    evaluation = page.get_by_role("region", name="Evaluation")
+    screening = await unfold(page, "Screening")
+    await expect(evaluation).to_contain_text("Score 7/10")
+    await expect(screening).to_contain_text("Scores against today's thresholds")
+    stale = page.get_by_text("so what shows may be out of date")
+    await expect(stale).to_have_count(0)
+
+    reads = f"**/api/job-postings/{judged}"
+    for read in (f"{reads}/evaluations", f"{reads}/screenings", reads):
+        await page.route(read, lambda route: route.abort())
+    await pass_time(page, 25)  # each look is tried a few times before it counts as failed
+
+    await expect(evaluation).to_contain_text("Could not refresh the Evaluations")
+    await expect(screening).to_contain_text("Could not refresh today's thresholds")
+    # Over the page, under Evaluation, and in each section with what it could not refresh
+    await expect(stale).to_have_count(5)
+    await expect(text_of(page)).to_contain_text(PIPELINES)
+
+    await page.unroute_all()
+    await pass_time(page, 25)
+    await expect(stale).to_have_count(0)
+
+
 # Its Screening
 
 
@@ -596,6 +628,7 @@ async def test_a_screened_out_posting_names_what_was_not_asked_and_is_evaluated_
 
     evaluation = page.get_by_role("region", name="Evaluation")
     await expect(evaluation.get_by_role("button", name="Evaluate", exact=True)).to_be_hidden()
+    await expect(evaluation).to_contain_text("Whatever was not done yet on its current text")
     await evaluation.get_by_role("button", name="Evaluate anyway").click()
     await expect(evaluation).to_contain_text("Screened out, and sent on with Evaluate anyway.")
     await expect(evaluation.get_by_role("button", name="Evaluate anyway")).to_have_count(0)

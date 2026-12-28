@@ -4,6 +4,7 @@ import { Badge } from '../Badge'
 import { RecommendationBadge, ScoreBadge } from '../EvaluationBadges'
 import { modelLabel } from '../ModelChoiceFields'
 import { Fold } from './Fold'
+import { Stale } from './Stale'
 
 const STATUSES: Record<EvaluationRead['status'], string> = {
   queued: 'Queued',
@@ -15,9 +16,16 @@ const STATUSES: Record<EvaluationRead['status'], string> = {
 }
 
 /** Every run, the latest first, with what it was made with, so runs can be compared. */
-export function EvaluationHistory({ runs }: { runs: EvaluationRead[] }) {
+export function EvaluationHistory({
+  runs,
+  isStale,
+}: {
+  runs: EvaluationRead[]
+  isStale: boolean // whether they could not be refreshed since
+}) {
   return (
     <Fold title="Evaluation history" glance={<span className="hint">{runs.length}</span>}>
+      {isStale && <Stale what="the Evaluations" />}
       <ol className="runs">
         {runs.map((run) => (
           <li key={run.id}>

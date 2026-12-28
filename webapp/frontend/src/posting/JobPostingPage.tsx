@@ -30,6 +30,7 @@ import { type Evidence, Reader, useEvidence } from './Evidence'
 import { Findings } from './Findings'
 import { Fold } from './Fold'
 import { Screening } from './Screening'
+import { Stale } from './Stale'
 
 /**
  * What the page shows changes by itself: the posting is screened, read, evaluated, edited by its
@@ -80,6 +81,11 @@ export function JobPostingPage({ id }: { id: number }) {
         posting={posting.data}
         runs={loaded(runs)}
         screenings={loaded(screenings)}
+        stale={{
+          posting: posting.isRefetchError,
+          runs: runs.isRefetchError,
+          screenings: screenings.isRefetchError,
+        }}
       />
     )
   }
@@ -102,10 +108,13 @@ function JobPostingView({
   posting,
   runs,
   screenings,
+  stale,
 }: {
   posting: JobPostingDetailRead
   runs: EvaluationRead[] | null | undefined
   screenings: PostingScreeningsRead | null | undefined
+  // Which of them were loaded, but could not be refreshed since
+  stale: { posting: boolean; runs: boolean; screenings: boolean }
 }) {
   const current = runs ? currentOf(runs) : undefined
   const evidence = useEvidence(posting, current)
@@ -125,6 +134,7 @@ function JobPostingView({
         )}
         <CloseOrReopen posting={posting} />
       </div>
+      {stale.posting && <Stale what="the posting" />}
       <div className="posting-columns">
         <Identity posting={posting} evidence={evidence} />
         <aside aria-label="Your decision">
@@ -132,13 +142,19 @@ function JobPostingView({
             <TriageButtons posting={posting} />
             <ApplicationAction posting={posting} />
           </div>
-          <Decision posting={posting} runs={runs} current={current} evidence={evidence} />
+          <Decision
+            posting={posting}
+            runs={runs}
+            isStale={stale.runs}
+            current={current}
+            evidence={evidence}
+          />
           <PostingNotes
             postingId={posting.id}
             applicationId={posting.application?.id ?? null}
             defaultOpen={posting.triage !== null}
           />
-          <Screening posting={posting} screenings={screenings} />
+          <Screening posting={posting} screenings={screenings} isStale={stale.screenings} />
           <Fold title="Facts">
             {posting.extracted_fields ? (
               <ExtractedFacts facts={posting.extracted_fields} withWorkplace />
@@ -146,8 +162,15 @@ function JobPostingView({
               <p>Nothing has been read out of the description yet.</p>
             )}
           </Fold>
-          {current && <Findings posting={posting} evaluation={current} evidence={evidence} />}
-          {runs && runs.length > 0 && <EvaluationHistory runs={runs} />}
+          {current && (
+            <Findings
+              posting={posting}
+              evaluation={current}
+              isStale={stale.runs}
+              evidence={evidence}
+            />
+          )}
+          {runs && runs.length > 0 && <EvaluationHistory runs={runs} isStale={stale.runs} />}
         </aside>
         <Reader evidence={evidence}>
           {posting.description.trim() === '' ? (

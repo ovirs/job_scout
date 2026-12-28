@@ -11,6 +11,7 @@ import { QUESTIONS } from '../ScreeningScoreBadge'
 import { Loading } from '../Waiting'
 import { When } from './EvaluationHistory'
 import { Fold } from './Fold'
+import { Stale } from './Stale'
 import { needsText, passes, scoreText } from './scores'
 
 /** How the posting was screened: what it came to, its scores against today's thresholds, and
@@ -18,10 +19,12 @@ import { needsText, passes, scoreText } from './scores'
 export function Screening({
   posting,
   screenings,
+  isStale,
 }: {
   posting: JobPostingDetailRead
   // Undefined while they load, null when they could not be loaded
   screenings: PostingScreeningsRead | null | undefined
+  isStale: boolean // whether they could not be refreshed since
 }) {
   const outcome = outcomeOf(posting, screenings)
   return (
@@ -37,6 +40,7 @@ export function Screening({
         </span>
       }
     >
+      {isStale && <Stale what="today's thresholds and the Screening history" />}
       <p>{outcome.why}</p>
       {posting.evaluate_anyway && (
         <p>You sent it on with Evaluate anyway, which holds whatever its Screening.</p>

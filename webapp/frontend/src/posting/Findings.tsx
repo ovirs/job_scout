@@ -8,16 +8,19 @@ import { Badge } from '../Badge'
 import { flagKey, textOf, verdictKey } from './evaluations'
 import { type Evidence, Quotes } from './Evidence'
 import { Fold } from './Fold'
+import { Stale } from './Stale'
 
 /** What the Evaluation found, but for the violated Deal Breakers, which stand beside its
  * recommendation: what is left to check, the flags and the Deal Breakers that are clear. */
 export function Findings({
   posting,
   evaluation,
+  isStale,
   evidence,
 }: {
   posting: JobPostingDetailRead
   evaluation: EvaluationRead
+  isStale: boolean // whether it could not be refreshed since
   evidence: Evidence
 }) {
   const { to_check: toCheck, red_flags: red, green_flags: green } = evaluation
@@ -37,6 +40,7 @@ export function Findings({
         </span>
       }
     >
+      {isStale && <Stale what="the Evaluations" />}
       {textOf(posting, evaluation) === 'changed' && (
         <p className="hint">
           Its quotes are not highlighted, since the posting no longer reads as it did.
