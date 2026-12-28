@@ -122,6 +122,18 @@ async def versions(session: AsyncSession, entries: Iterable[WatchlistEntry]) -> 
     return {entry_id: version for entry_id, version in rows if version is not None}
 
 
+async def url_of_board(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str, ats_board: str
+) -> str | None:
+    """Where the browser gets the logo of the company with this board, without loading the image;
+    None when it has none, or is not on the owner's Watchlist."""
+    entry = await watchlist.entry_of_board(session, owner_id=owner_id, ats=ats, ats_board=ats_board)
+    if entry is None:
+        return None
+    version = (await versions(session, [entry])).get(entry.id)
+    return None if version is None else url(entry.id, version)
+
+
 async def of(session: AsyncSession, entry: WatchlistEntry) -> Logo | None:
     stored = await session.get(WatchlistLogo, entry.id)
     if stored is None or not (stored.image and stored.content_type and stored.version):

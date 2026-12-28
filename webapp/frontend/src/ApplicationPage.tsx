@@ -107,6 +107,7 @@ export function ApplicationAction({ posting }: { posting: JobPostingRead }) {
     <div className="actions">
       <button
         type="button"
+        className="primary"
         disabled={start.isPending}
         aria-busy={start.isPending}
         onClick={() => start.mutate({ path: { job_posting_id: posting.id } })}

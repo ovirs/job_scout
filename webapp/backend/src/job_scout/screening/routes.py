@@ -3,11 +3,13 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException
 
+from job_scout.job_postings.routes import job_posting_or_404
 from job_scout.routing import Owner, Session, TaskQueue
 from job_scout.screening import domain as screening
 from job_scout.screening import tuning
 from job_scout.screening.schemas import (
     DiscoveryThresholdsSave,
+    PostingScreeningsRead,
     PostingThresholdsBody,
     PostingThresholdsSave,
     ScreeningModelSave,
@@ -25,6 +27,17 @@ async def get_screening(session: Session, owner: Owner) -> ScreeningRead:
     and how many open Pipeline postings wait to be screened. Without a Google key they are
     stored unscreened, with no keyword rule in its place."""
     return ScreeningRead.of(await screening.backlog(session, owner_id=owner))
+
+
+@router.get("/job-postings/{job_posting_id}/screenings")
+async def list_posting_screenings(
+    job_posting_id: int, session: Session, owner: Owner
+) -> PostingScreeningsRead:
+    """Every Screening run of the posting, the latest first, each with what it came to then, and
+    today's thresholds, which may differ from those that decided it. None for a Manual Entry,
+    which is never screened."""
+    posting = await job_posting_or_404(session, owner, job_posting_id)
+    return PostingScreeningsRead.of(await screening.of_posting(session, posting))
 
 
 @router.post("/screening/thresholds-preview")

@@ -18,21 +18,34 @@ const NOT_STATED = <span className="missing">Not stated</span>
 
 /**
  * The facts the LLM found in a posting, exactly as found: what the posting does not state
- * shows as not stated. The workplace type is left to the envelope, where the user corrects it.
+ * shows as not stated. The workplace type is left out unless `withWorkplace`, for where the user
+ * corrects it in the envelope.
  */
-export function ExtractedFacts({ facts }: { facts: ExtractedFields }) {
+export function ExtractedFacts({
+  facts,
+  withWorkplace = false,
+}: {
+  facts: ExtractedFields
+  withWorkplace?: boolean
+}) {
   return (
     <dl className="facts">
       <dt>Salary</dt>
       <dd>
         {facts.salary_ranges.length === 0
           ? NOT_STATED
-          : facts.salary_ranges.map((range, index) => <div key={index}>{salary(range)}</div>)}
+          : facts.salary_ranges.map((range, index) => <div key={index}>{salaryText(range)}</div>)}
       </dd>
       <dt>Seniority</dt>
       <dd>{facts.seniority.length === 0 ? NOT_STATED : facts.seniority.map(capitalise).join(', ')}</dd>
       <dt>Employment type</dt>
       <dd>{facts.employment_type ? EMPLOYMENT_TYPES[facts.employment_type] : NOT_STATED}</dd>
+      {withWorkplace && (
+        <>
+          <dt>Workplace type</dt>
+          <dd>{facts.workplace_type ? WORKPLACE_TYPES[facts.workplace_type] : NOT_STATED}</dd>
+        </>
+      )}
       <dt>Location restriction</dt>
       <dd>{facts.location_restriction ?? NOT_STATED}</dd>
       <dt>Required technologies</dt>
@@ -79,7 +92,7 @@ const PERIODS: Record<SalaryRange['period'], string> = {
   hour: 'an hour',
 }
 
-function salary({ minimum, maximum, currency, period, applies_to }: SalaryRange): string {
+export function salaryText({ minimum, maximum, currency, period, applies_to }: SalaryRange): string {
   const amount = (value: number) => value.toLocaleString()
   const bounds =
     minimum !== null && maximum !== null

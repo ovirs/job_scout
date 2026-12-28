@@ -78,6 +78,12 @@ Below them, whatever the month, it shows what Discovery found for its requests, 
 
 Prompts live in `webapp/backend/src/job_scout/prompts/`, one file per step, each starting with a `version:` header that every LLM-produced record stores. Bump the version whenever you change a prompt's text.
 
+## A posting's page
+
+A Job Posting's page puts its description first, with what you decide it by beside it: your Triage and Application, then the current Evaluation's recommendation, summary and violated Deal Breakers, then folded sections for its Notes, Screening, Facts, Flags & Deal Breakers and Evaluation history. The description stays in view as you go through them. Click a quote to see its passage highlighted there; one from the title, the company or the location, and every quote on a narrow screen, opens over the page instead. Once the posting's text has changed since it was evaluated, its quotes are no longer highlighted.
+
+**Screening** shows the latest scores, one for each Focus asked, against today's thresholds, and every Screening run with what it came to at the time (`GET /api/job-postings/{id}/screenings`). The thresholds of the time are not recorded, so a run's outcome can differ from what today's would make of its scores. The company's logo comes from the [Watchlist](#watchlist-and-the-known-atss) company with the posting's board (`company_logo_url` of `GET /api/job-postings/{id}`).
+
 ## Screening Rules
 
 The Screening Rules page, under **About you**, is where you state once what you want, for Discovery to search for and for Screening to check every pulled Job Posting against:

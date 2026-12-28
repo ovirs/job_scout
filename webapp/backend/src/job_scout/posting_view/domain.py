@@ -24,7 +24,7 @@ from job_scout.evaluations.prompt import Recommendation
 from job_scout.job_postings import domain as job_postings
 from job_scout.job_postings.models import JobPosting
 from job_scout.pipeline_extraction import domain as pipeline_extraction
-from job_scout.posting_view.schemas import JobPostingRead, WaitingStep
+from job_scout.posting_view.schemas import JobPostingDetailRead, JobPostingRead, WaitingStep
 from job_scout.screening import domain as screening
 from job_scout.screening.questions import ScreeningScores
 from job_scout.settings import screening as screening_settings
@@ -32,6 +32,7 @@ from job_scout.settings.screening import PostingThresholds, ScreeningQuestion
 from job_scout.triage import domain as triage
 from job_scout.triage.models import Triage
 from job_scout.waits import domain as waits
+from job_scout.watchlist import logos
 
 ListName = Literal[
     "inbox", "screened-out", "skip", "not-evaluated", "shortlist", "later", "ignored"
@@ -152,9 +153,17 @@ async def reads(
     return [read_of(entry) for entry in found]
 
 
-async def read(session: AsyncSession, posting: JobPosting) -> JobPostingRead:
-    """The posting as the API returns it."""
-    return (await reads(session, owner_id=posting.owner_id, postings=[posting]))[0]
+async def read(session: AsyncSession, posting: JobPosting) -> JobPostingDetailRead:
+    """The posting by itself, as the API returns it."""
+    [found] = await reads(session, owner_id=posting.owner_id, postings=[posting])
+    logo_url = (
+        None
+        if posting.ats is None or posting.ats_board is None
+        else await logos.url_of_board(
+            session, owner_id=posting.owner_id, ats=posting.ats, ats_board=posting.ats_board
+        )
+    )
+    return JobPostingDetailRead(**dict(found), company_logo_url=logo_url)
 
 
 def read_of(entry: Entry) -> JobPostingRead:

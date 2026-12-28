@@ -8,14 +8,16 @@ from job_scout.job_postings.models import JobPosting
 
 # A route may build its response from the posting view, above it (see the import contract)
 from job_scout.posting_view import domain as posting_view
-from job_scout.posting_view.schemas import JobPostingRead
+from job_scout.posting_view.schemas import JobPostingDetailRead
 from job_scout.routing import Owner, Session
 
 router = APIRouter(prefix="/api")
 
 
 @router.post("/job-postings/{job_posting_id}/close")
-async def close_job_posting(job_posting_id: int, session: Session, owner: Owner) -> JobPostingRead:
+async def close_job_posting(
+    job_posting_id: int, session: Session, owner: Owner
+) -> JobPostingDetailRead:
     """Close a posting, keeping it: a Manual Entry is closed only by the user."""
     posting = await job_posting_or_404(session, owner, job_posting_id)
     job_postings.close(posting)
@@ -24,7 +26,9 @@ async def close_job_posting(job_posting_id: int, session: Session, owner: Owner)
 
 
 @router.post("/job-postings/{job_posting_id}/reopen")
-async def reopen_job_posting(job_posting_id: int, session: Session, owner: Owner) -> JobPostingRead:
+async def reopen_job_posting(
+    job_posting_id: int, session: Session, owner: Owner
+) -> JobPostingDetailRead:
     posting = await job_posting_or_404(session, owner, job_posting_id)
     job_postings.reopen(posting)
     await session.commit()

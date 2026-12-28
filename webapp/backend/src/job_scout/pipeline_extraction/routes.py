@@ -17,7 +17,7 @@ from job_scout.pipeline_extraction import domain as pipeline_extraction
 from job_scout.pipeline_extraction.models import PipelineExtraction
 from job_scout.pipeline_extraction.tasks import PIPELINE_EXTRACTION
 from job_scout.posting_view import domain as posting_view
-from job_scout.posting_view.schemas import JobPostingRead
+from job_scout.posting_view.schemas import JobPostingDetailRead
 from job_scout.routing import Lister, Owner, Session, TaskQueue
 from job_scout.settings.routes import SET_UP, run_choice_refusals
 
@@ -36,7 +36,7 @@ BUSY_RETRY_SECONDS = 0.1
 @router.post("/job-postings/{job_posting_id}/evaluate-anyway", dependencies=[SET_UP])
 async def evaluate_anyway(
     job_posting_id: int, session: Session, task_queue: TaskQueue, lister: Lister, owner: Owner
-) -> JobPostingRead:
+) -> JobPostingDetailRead:
     """Evaluate a Pipeline posting whatever its Screening: from now on, through every later
     Screening and edit, it goes on to its extraction and Evaluation as if it screened in.
     Its extraction and Evaluation of its current text are queued at once, as work the user
@@ -63,7 +63,7 @@ async def evaluate_now(
     lister: Lister,
     owner: Owner,
     body: LlmRunStart | None = None,
-) -> JobPostingRead:
+) -> JobPostingDetailRead:
     """Evaluate a posting whose automatic work waits, for a Monthly Cap say, without waiting:
     what is left of its extraction and Evaluation of its current text is queued at once, as work
     the user started, which no wait holds; the Evaluation on the given model choice, else its
@@ -103,7 +103,7 @@ async def _start(
     extraction: PipelineExtraction | None,
     evaluation: Evaluation | None,
     chosen: ModelChoice | None = None,
-) -> JobPostingRead:
+) -> JobPostingDetailRead:
     """Commit and enqueue the posting's new runs, the Evaluation on the model choice if given,
     and return the posting."""
     with run_choice_refusals():

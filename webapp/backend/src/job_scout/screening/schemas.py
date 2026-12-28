@@ -1,8 +1,13 @@
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from job_scout.screening.domain import Backlog
+from job_scout.llm_runs.models import RunStatus
+from job_scout.llm_runs.schemas import LlmRunFailureRead
+from job_scout.screening.domain import Backlog, PostingScreenings
+from job_scout.screening.models import ScreeningRun
+from job_scout.screening.questions import ScreeningScores
 from job_scout.screening.tuning import Preview
 from job_scout.settings.screening import (
     MODELS,
@@ -82,6 +87,72 @@ class ScreeningRead(BaseModel):
             has_rules=backlog.has_rules,
             waiting=backlog.waiting,
             unscreened=backlog.unscreened,
+        )
+
+
+class ScreeningRunRead(BaseModel):
+    """One Screening run of a posting, as it was recorded. The thresholds that decided it were
+    not, so nothing here says them."""
+
+    id: int
+    status: RunStatus
+    failure: LlmRunFailureRead | None  # why it failed
+    queued_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    model: str | None  # the one that answered, else the one it was queued with
+    # Whether it asked the Focuses alone, its title and location scores being an earlier run's
+    focus_only: bool
+    # Once done
+    scores: ScreeningScores | None
+    matched_target_title: str | None  # null too when the title matched no Target Title
+    # What it came to then; null for a run whose posting, Screening Rules or model changed
+    # while it ran, which decided nothing
+    screened_in: bool | None
+
+    @classmethod
+    def of(cls, run: ScreeningRun, *, focus_only: bool) -> "ScreeningRunRead":
+        return cls(
+            id=run.id,
+            status=run.status,
+            failure=LlmRunFailureRead.of(run),
+            queued_at=run.queued_at,
+            started_at=run.started_at,
+            finished_at=run.finished_at,
+            model=run.model or run.requested_model,
+            focus_only=focus_only,
+            scores=None
+            if run.screening_scores is None
+            else ScreeningScores.model_validate(run.screening_scores),
+            matched_target_title=run.matched_target_title,
+            screened_in=run.screened_in,
+        )
+
+
+class PostingScreeningsRead(BaseModel):
+    """Every Screening run of a posting, the latest first, and the thresholds now, which the
+    scores the posting has are compared with."""
+
+    model: str  # that screens now
+    thresholds: PostingThresholdsBody  # for the scores of that model
+    # The model that gave the scores the posting has, null while it has none: today's
+    # thresholds mean nothing for those of another
+    scores_model: str | None
+    # Whether the posting's text, the Screening Rules or the model changed since those scores
+    outdated: bool
+    runs: list[ScreeningRunRead]
+
+    @classmethod
+    def of(cls, found: PostingScreenings) -> "PostingScreeningsRead":
+        return cls(
+            model=found.settings.model,
+            thresholds=PostingThresholdsBody.model_validate(found.settings.posting),
+            scores_model=found.scores_model,
+            outdated=found.outdated,
+            runs=[
+                ScreeningRunRead.of(run, focus_only=run.id in found.focuses_alone)
+                for run in found.runs
+            ],
         )
 
 

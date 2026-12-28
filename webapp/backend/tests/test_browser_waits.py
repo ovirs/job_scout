@@ -54,6 +54,7 @@ async def test_the_banner_names_the_provider_the_reason_and_postings_and_work_re
     await expect(page.get_by_text("Automatic work on this posting waits")).to_be_hidden(
         timeout=RECOVERY_SHOWN_MS
     )
+    await page.get_by_text("Run it again, or on another model").click()
     await expect(page.get_by_role("button", name="Run the Evaluation again")).to_be_visible()
 
 

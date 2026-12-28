@@ -11,6 +11,12 @@ export type Highlight = {
   match: EvidenceMatch
 }
 
+/** The words of a field's text at a quote's position. Positions count whole characters, where
+ * a string's own count an emoji as two. */
+export function passageAt(text: string, { start, end }: EvidenceMatch): string {
+  return Array.from(text).slice(start, end).join('')
+}
+
 // Where quotes overlap, the more serious one gives the colour
 const PRECEDENCE: HighlightKind[] = ['violated', 'red', 'unknown', 'green', 'clear']
 
@@ -27,8 +33,9 @@ export function Highlighted({
   highlights: Highlight[]
   active: string | null
 }) {
-  return segments(text, highlights).map(({ start, end, covering }) => {
-    const part = text.slice(start, end)
+  const characters = Array.from(text)
+  return segments(characters.length, highlights).map(({ start, end, covering }) => {
+    const part = characters.slice(start, end).join('')
     if (covering.length === 0) return part
     const kind = PRECEDENCE.find((kind) => covering.some((h) => h.kind === kind))
     const keys = covering.map((h) => h.key)
@@ -36,7 +43,6 @@ export function Highlighted({
       <mark
         key={start}
         className={`${kind}${active !== null && keys.includes(active) ? ' active' : ''}`}
-        data-quotes={keys.join(' ')}
         title={covering.map((h) => h.label).join('\n')}
       >
         {part}
@@ -45,9 +51,9 @@ export function Highlighted({
   })
 }
 
-function segments(text: string, highlights: Highlight[]) {
-  const clamp = (at: number) => Math.min(Math.max(at, 0), text.length)
-  const cuts = new Set([0, text.length])
+function segments(length: number, highlights: Highlight[]) {
+  const clamp = (at: number) => Math.min(Math.max(at, 0), length)
+  const cuts = new Set([0, length])
   for (const { match } of highlights) {
     cuts.add(clamp(match.start))
     cuts.add(clamp(match.end))
@@ -63,11 +69,4 @@ function segments(text: string, highlights: Highlight[]) {
 /** The key of one passage among those a verdict or flag rests on. */
 export function quoteKey(quoteOf: string, index: number): string {
   return `${quoteOf}-${index}`
-}
-
-/** Scroll to the first place a quote is highlighted. */
-export function scrollToQuote(key: string) {
-  document
-    .querySelector(`mark[data-quotes~="${key}"]`)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }

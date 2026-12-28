@@ -568,6 +568,64 @@ async def _store(
     return posting, verdict
 
 
+@dataclass(frozen=True)
+class PostingScreenings:
+    """The Screening runs of one posting, the latest first, beside the settings now. A run keeps
+    what it came to by the thresholds it was judged by, which were never recorded: today's are
+    only for the scores the posting has, and only while the same model gave them."""
+
+    settings: ScreeningSettings
+    scores_model: str | None  # that gave the scores the posting has; None before any
+    outdated: bool  # whether what those scores are of changed since: it is to be screened again
+    runs: list[ScreeningRun]
+    # The runs that asked the Focuses alone, by id (see `_asked_focuses_alone`)
+    focuses_alone: set[int]
+
+
+async def of_posting(session: AsyncSession, posting: JobPosting) -> PostingScreenings:
+    settings = await screening_settings.read(session, owner_id=posting.owner_id)
+    found = await session.scalars(
+        select(ScreeningRun)
+        .where(ScreeningRun.owner_id == posting.owner_id, ScreeningRun.job_posting_id == posting.id)
+        .order_by(ScreeningRun.id.desc())
+    )
+    runs = list(found)
+    has_scores = posting.screening_scores is not None
+    return PostingScreenings(
+        settings=settings,
+        scores_model=posting.screened_model if has_scores else None,
+        outdated=has_scores and posting.screened_content_hash != posting.content_hash,
+        runs=runs,
+        focuses_alone={
+            run.id
+            for position, run in enumerate(runs)
+            if _asked_focuses_alone(run, runs[position + 1 :])
+        },
+    )
+
+
+def _asked_focuses_alone(run: ScreeningRun, earlier: Sequence[ScreeningRun]) -> bool:
+    """Whether the run took the title and location scores of an earlier one, and asked only the
+    Focuses. `focus_only` alone does not say: it is set too on a run whose own first request was
+    answered (see `keep_first`). That request is never made twice for what a posting is
+    screened on, so a run took its scores from another when an earlier one on the same was
+    answered."""
+
+    def on_the_same(other: ScreeningRun) -> bool:
+        if other.screening_version is not None:
+            return other.screening_version == run.screening_version
+        # From before it was kept, or a failed one it was taken off (see the model)
+        return (other.content_hash, other.rules_hash, other.requested_model) == (
+            run.content_hash,
+            run.rules_hash,
+            run.requested_model,
+        )
+
+    return run.focus_only and any(
+        on_the_same(each) and (each.status == "done" or each.focus_only) for each in earlier
+    )
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 

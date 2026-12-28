@@ -27,6 +27,7 @@ class ViolatedDealBreakerRead(BaseModel):
 class EvaluationBriefRead(BaseModel):
     """What a list row shows of a posting's current (latest done) Evaluation."""
 
+    id: int
     score: int
     recommendation: Recommendation  # skip whenever a Deal Breaker is violated
     llm_recommendation: Recommendation  # the LLM's own
@@ -41,6 +42,7 @@ class EvaluationBriefRead(BaseModel):
         assert result is not None and run.recommendation and run.llm_recommendation
         texts = evaluations.deal_breaker_texts(run.deal_breaker_set_version)
         return cls(
+            id=run.id,
             score=result.score,
             recommendation=run.recommendation,
             llm_recommendation=run.llm_recommendation,
@@ -171,3 +173,11 @@ class JobPostingRead(BaseModel):
             triage=None if triage is None else TriageRead.of(triage),
             application=None if application is None else ApplicationBriefRead.of(application),
         )
+
+
+class JobPostingDetailRead(JobPostingRead):
+    """A posting by itself, as its own page shows it."""
+
+    # Where the browser gets the logo of its company on the Watchlist, by the posting's board;
+    # null for a Manual Entry, and when the company is not on it or has no logo
+    company_logo_url: str | None

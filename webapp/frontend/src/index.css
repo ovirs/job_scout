@@ -141,7 +141,8 @@ button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-button[type='submit'] {
+button[type='submit'],
+button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
@@ -866,10 +867,6 @@ textarea.document {
 
 .technologies li {
   margin-bottom: 0;
-}
-
-.evaluation > h3:first-child {
-  margin-top: 0;
 }
 
 .disqualified {
@@ -2182,5 +2179,341 @@ ul.scores {
 
   .activity-definitions .facts dd {
     margin-bottom: 0.5rem;
+  }
+}
+
+/* ============================================================================================
+   A job posting: its description to read, and beside it what the user decides it by. One column
+   from the width in posting/Evidence.tsx down.
+   ============================================================================================ */
+
+.posting {
+  overflow-wrap: anywhere;
+}
+
+.posting .badge {
+  white-space: normal;
+}
+
+.posting-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+}
+
+.posting-top > .hint {
+  margin-right: auto;
+}
+
+/* The description takes the height the taller column leaves it, for it to stay in view in */
+.posting-columns {
+  display: grid;
+  grid-template: auto 1fr / minmax(0, 1fr) minmax(21rem, 38%);
+  column-gap: 2rem;
+  align-items: start;
+}
+
+.posting-columns > aside {
+  grid-area: 1 / 2 / span 2;
+  align-self: stretch;
+  min-width: 0;
+  padding-left: 1.5rem;
+  border-left: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.posting-identity > h2 {
+  margin: 0.5rem 0;
+}
+
+.posting-company {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  font-weight: 600;
+}
+
+.posting-company > .company-logo {
+  width: 4rem;
+  height: 2.15rem;
+}
+
+.posting-envelope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.posting-envelope > li {
+  margin: 0;
+}
+
+.posting-envelope > li + li {
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
+}
+
+.reader {
+  position: sticky;
+  top: 1rem;
+  min-width: 0;
+  margin-top: 1rem;
+}
+
+.reader-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-head > h3 {
+  margin: 0;
+}
+
+.reader-picked:not(:empty) {
+  max-height: 15vh;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--accent-soft);
+  font-size: 0.875rem;
+}
+
+/* Tall enough to read in a low window too. Clear of the floating button at the foot */
+.reader-text {
+  box-sizing: border-box;
+  max-height: max(16rem, calc(100dvh - 16rem));
+  margin-left: -0.25rem; /* room for the outline of a quote */
+  overflow-y: auto;
+  padding: 1rem 0.75rem 1rem 0.25rem;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.reader-text:focus-visible {
+  outline-offset: -2px;
+}
+
+.posting-actions {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.posting-actions > p {
+  margin: 0;
+}
+
+.decision {
+  margin-bottom: 1.25rem;
+}
+
+.decision > .badges > h3 {
+  margin: 0 0.25rem 0 0;
+}
+
+.decision > .disqualified {
+  margin-top: 0.75rem;
+}
+
+.disqualified > p {
+  margin: 0.25rem 0;
+}
+
+.disqualified > ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.run-options > .model-picker {
+  margin-bottom: 0.75rem;
+}
+
+.evaluate-anyway {
+  margin: 0.75rem 0;
+}
+
+.fold {
+  margin: 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Its title and what it says while folded share the line, after the marker */
+.fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.fold > summary::before {
+  content: '›' / '';
+  width: 0.75rem;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary > h3 {
+  margin: 0;
+  color: var(--text);
+}
+
+.fold-body > :first-child {
+  margin-top: 0;
+}
+
+.fold-body > .facts {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+}
+
+.posting :is(.flags, .verdicts) {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.posting :is(.flags, .verdicts) details {
+  margin: 0;
+}
+
+.posting .flags summary {
+  color: inherit;
+}
+
+.posting button.quote[aria-pressed='true'] {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+
+.runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runs > li {
+  margin: 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.runs > li:first-child {
+  border-top: none;
+}
+
+.runs p {
+  margin: 0.25rem 0 0;
+}
+
+.screening-scores {
+  display: table;
+  margin: 0.5rem 0;
+}
+
+.screening-scores > caption {
+  padding-bottom: 0.25rem;
+  color: var(--muted);
+  text-align: left;
+}
+
+.screening-scores :is(th, td) {
+  padding: 0.3rem 0.5rem 0.3rem 0;
+}
+
+.screening-scores :is(thead th, td) {
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.screening-scores th .hint {
+  display: block;
+  font-weight: 400;
+}
+
+.screening-scores .pass {
+  color: var(--good);
+}
+
+.screening-scores .fail {
+  color: var(--bad);
+}
+
+.passage blockquote {
+  max-height: 18dvh;
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  overflow: auto;
+  background: var(--accent-soft);
+}
+
+.passage {
+  overflow-wrap: anywhere;
+}
+
+.passage-label {
+  margin-top: 0;
+  font-weight: 600;
+}
+
+.passage > h3 {
+  margin-top: 1rem;
+}
+
+.passage-field {
+  max-height: 42dvh;
+  overflow-y: auto;
+}
+
+@media (max-width: 66rem) {
+  .posting-columns {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.5rem;
+  }
+
+  .posting-columns > aside {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .reader {
+    position: static;
+    margin-top: 0;
+  }
+
+  .reader-text {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 48rem) {
+  .posting-envelope {
+    flex-direction: column;
+  }
+
+  .posting-envelope > li + li {
+    padding-left: 0;
+    border-left: none;
   }
 }

@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import type { WatchlistCompanyRead } from '../api/types.gen'
 import { backgroundFor, type LogoBackground } from './logoBackground'
 
 /** The company's logo, or its initials when it has none or the image does not load, in a box of
     one size either way. The box shows only behind a logo that the page would hide. It stands beside the name, so it says nothing to a screen reader. */
-export function CompanyLogo({ company }: { company: WatchlistCompanyRead }) {
-  const { logo_url: url, company_name: name } = company
+export function CompanyLogo({ url, name }: { url: string | null; name: string }) {
   const [broken, setBroken] = useState<string | null>(null) // another image may load
   const [seen, setSeen] = useState<{ url: string; background: LogoBackground } | null>(null)
   if (url === null || url === broken) {

@@ -42,7 +42,7 @@ export function CompanyView({
   return (
     <article>
       <header className="company-header">
-        <CompanyLogo company={company} />
+        <CompanyLogo url={company.logo_url} name={company.company_name} />
         <h3>{company.company_name}</h3>
         <span className="badges">
           <Badge>{company.ats_label}</Badge>
