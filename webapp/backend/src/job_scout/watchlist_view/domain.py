@@ -41,6 +41,7 @@ from job_scout.posting_view.schemas import ScreeningFailureRead
 from job_scout.screening.questions import ScreeningScores
 from job_scout.settings import screening as screening_settings
 from job_scout.watchlist import domain as watchlist
+from job_scout.watchlist import logos
 from job_scout.watchlist.models import WatchlistEntry
 from job_scout.watchlist.schemas import WatchlistEntryRead
 from job_scout.watchlist_view.schemas import (
@@ -304,9 +305,10 @@ async def _reads(session: AsyncSession, rows: Any) -> list[WatchlistCompanyRead]
         )
     }
     found_by = await watchlist.found_by(session, entries.values())
+    logo_versions = await logos.versions(session, entries.values())
     return [
         WatchlistCompanyRead(
-            **dict(WatchlistEntryRead.of(entries[row.id], found_by)),
+            **dict(WatchlistEntryRead.of(entries[row.id], found_by, logo_versions)),
             filter=row.filter,
             stats=CompanyStats.model_validate(row, from_attributes=True),
             evaluating=row.evaluating,

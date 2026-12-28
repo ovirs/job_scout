@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from job_scout.ats_registry.registry import BY_NAME
 from job_scout.searches.models import Search
-from job_scout.watchlist import gate
+from job_scout.watchlist import gate, logos
 from job_scout.watchlist.gate import BoardDecision, BoardScores, Rule
 from job_scout.watchlist.models import Origin, PullStatus, Status, WatchlistEntry
 
@@ -67,10 +67,15 @@ class WatchlistEntryRead(BaseModel):
     last_pull_status: PullStatus | None
     # Why it failed, what the ATS said when it put it off, or why the board was not checked
     last_pull_error: str | None
+    # Where its logo is, another URL once the image changed; null when it has none
+    logo_url: str | None
 
     @classmethod
-    def of(cls, entry: WatchlistEntry, found_by: dict[int, Search]) -> "WatchlistEntryRead":
-        """The entry; `found_by` holds the Search that found it, by id, if one did."""
+    def of(
+        cls, entry: WatchlistEntry, found_by: dict[int, Search], logo_versions: dict[int, str]
+    ) -> "WatchlistEntryRead":
+        """The entry; `found_by` holds the Search that found it, by id, if one did, and
+        `logo_versions` the version of its logo, by the entry's id, if it has one."""
         search = (
             None
             if entry.discovered_by_search_id is None
@@ -98,4 +103,7 @@ class WatchlistEntryRead(BaseModel):
             last_pull_at=entry.last_pull_at,
             last_pull_status=entry.last_pull_status,
             last_pull_error=entry.last_pull_error,
+            logo_url=None
+            if (version := logo_versions.get(entry.id)) is None
+            else logos.url(entry.id, version),
         )

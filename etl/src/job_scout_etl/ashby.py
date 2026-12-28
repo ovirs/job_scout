@@ -13,8 +13,13 @@ Ashby gives the pay (see `compensation`). A job without a title or without its d
 is left out, and so is never stored with less than it has; the snapshot is then not complete,
 so no posting closes for it. Ashby does not name the company, so the Watchlist entry keeps
 its name.
+
+The company's logo is in the data the board's page, `https://jobs.ashbyhq.com/{name}`, is drawn
+from (`window.__appData`), in its organization's `theme`: a square one
+(`logoSquareImageUrl`), a wordmark (`logoWordmarkImageUrl`), both or neither.
 """
 
+import json
 import logging
 import re
 from typing import Any, Literal
@@ -23,7 +28,7 @@ from urllib.parse import quote, urlsplit
 import httpx2
 
 from job_scout_etl import board_pulls, compensation, plain_text, unstorable
-from job_scout_etl.board_pulls import PulledBoard
+from job_scout_etl.board_pulls import PulledBoard, PullFailed
 from job_scout_etl.webapp_api import SnapshotPosting, WatchedBoard
 
 log = logging.getLogger(__name__)
@@ -34,6 +39,12 @@ ATS = "ashby"
 _LABEL = "Ashby"
 
 API = "https://api.ashbyhq.com/posting-api/job-board"
+
+# Where a board's public page is
+PAGES = "https://jobs.ashbyhq.com"
+
+# What comes before the data a board's page is drawn from, a JSON object
+_PAGE_DATA = re.compile(r"window\.__appData\s*=\s*(?=\{)")
 
 # Ashby's way of working, by the Envelope's
 _WORKPLACE_TYPES: dict[str, Literal["onsite", "remote", "hybrid"]] = {
@@ -89,6 +100,24 @@ class Ashby:
         # A job left out may be one stored already: the board is then not all there. An
         # unlisted job is not on the board at all
         return PulledBoard(postings=kept, board_name=None, complete=len(kept) == len(postings))
+
+    def page_url(self, ats_board: str) -> str:
+        return f"{PAGES}/{quote(ats_board, safe='')}"
+
+    def logo_urls(self, page: str) -> list[str]:
+        start = _PAGE_DATA.search(page)
+        if start is None:
+            raise PullFailed("Ashby answered with a page without its data")
+        try:
+            data, _ = json.JSONDecoder().raw_decode(page, start.end())
+        except ValueError as error:
+            raise PullFailed("Ashby answered with a page whose data is not JSON") from error
+        organization = data.get("organization")
+        theme = organization.get("theme") if isinstance(organization, dict) else None
+        if not isinstance(theme, dict):
+            return []
+        logos = [theme.get("logoSquareImageUrl"), theme.get("logoWordmarkImageUrl")]
+        return [logo for logo in logos if isinstance(logo, str) and logo]
 
 
 def _posting(job: dict[str, Any]) -> SnapshotPosting | None:

@@ -3870,6 +3870,81 @@
         }
       }
     },
+    "/api/watchlist/{entry_id}/logo": {
+      "get": {
+        "summary": "Get Watchlist Logo",
+        "description": "The company's logo, an image. Asked for by its current version (`v`), as the entry's\n`logo_url` does, the browser may keep it for good; by any other, or none, it may not. 404\nwhen it has none.",
+        "operationId": "get_watchlist_logo",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entry Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/searches": {
       "get": {
         "summary": "List Searches",
@@ -4574,6 +4649,99 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/etl/logos/due": {
+      "get": {
+        "summary": "Etl Logos Due",
+        "description": "Endpoint 8: the boards on `ats` whose company's logo is to be looked for: those of the\nWatchlist entries to pull never checked for one, or last checked 30 or more days ago. Not\none Discovery found whose board has not passed its check yet.",
+        "operationId": "etl_logos_due",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ats",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ats"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LogoDue"
+                  },
+                  "title": "Response Etl Logos Due"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/etl/logos/checks": {
+      "post": {
+        "summary": "Submit Logo Check",
+        "description": "Endpoint 9: the image a company's board page shows as its logo, or that it shows none,\nin place of what the last check found; the next check is due 30 days later. Kept only when\nits content is a PNG, JPEG, WebP or GIF of up to 512 KB: anything else, SVG included, counts\nas no logo. Never sent for a page or an image that could not be fetched. Changes nothing\nabout the company's pulls. 409 when the board is not an active Watchlist entry.",
+        "operationId": "submit_logo_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoChecked"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -8728,6 +8896,75 @@
         "title": "LlmUsageRead",
         "description": "This calendar month's tokens in UTC, from its start, and their cost, per Provider,\nmodel and step."
       },
+      "LogoCheck": {
+        "properties": {
+          "ats": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Ats"
+          },
+          "ats_board": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Ats Board"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "base64",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ats",
+          "ats_board",
+          "image"
+        ],
+        "title": "LogoCheck",
+        "description": "What looking for a company's logo on its board page found."
+      },
+      "LogoChecked": {
+        "properties": {
+          "kept": {
+            "type": "boolean",
+            "title": "Kept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kept"
+        ],
+        "title": "LogoChecked"
+      },
+      "LogoDue": {
+        "properties": {
+          "ats": {
+            "type": "string",
+            "title": "Ats"
+          },
+          "ats_board": {
+            "type": "string",
+            "title": "Ats Board"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ats",
+          "ats_board"
+        ],
+        "title": "LogoDue",
+        "description": "A board on whose page a company's logo is to be looked for."
+      },
       "Look": {
         "type": "string",
         "enum": [
@@ -11787,6 +12024,17 @@
             ],
             "title": "Last Pull Error"
           },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
           "filter": {
             "type": "string",
             "enum": [
@@ -11822,6 +12070,7 @@
           "last_pull_at",
           "last_pull_status",
           "last_pull_error",
+          "logo_url",
           "filter",
           "stats"
         ],
@@ -11951,6 +12200,17 @@
               }
             ],
             "title": "Last Pull Error"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
           }
         },
         "type": "object",
@@ -11970,7 +12230,8 @@
           "board_decision",
           "last_pull_at",
           "last_pull_status",
-          "last_pull_error"
+          "last_pull_error",
+          "logo_url"
         ],
         "title": "WatchlistEntryRead"
       },

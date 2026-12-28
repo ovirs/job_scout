@@ -1962,6 +1962,52 @@ export type LlmUsageRead = {
     tokens: Array<TokensUsedRead>;
 };
 
+/**
+ * LogoCheck
+ *
+ * What looking for a company's logo on its board page found.
+ */
+export type LogoCheck = {
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+    /**
+     * Image
+     */
+    image: string | null;
+};
+
+/**
+ * LogoChecked
+ */
+export type LogoChecked = {
+    /**
+     * Kept
+     */
+    kept: boolean;
+};
+
+/**
+ * LogoDue
+ *
+ * A board on whose page a company's logo is to be looked for.
+ */
+export type LogoDue = {
+    /**
+     * Ats
+     */
+    ats: string;
+    /**
+     * Ats Board
+     */
+    ats_board: string;
+};
+
 export type Look = 'queue_screening' | 'queue_pipeline_work';
 
 /**
@@ -3712,6 +3758,10 @@ export type WatchlistCompanyRead = {
      */
     last_pull_error: string | null;
     /**
+     * Logo Url
+     */
+    logo_url: string | null;
+    /**
      * Filter
      */
     filter: 'with_matches' | 'none_screened_in' | 'nothing_active' | 'needs_attention' | 'rejected';
@@ -3780,6 +3830,10 @@ export type WatchlistEntryRead = {
      * Last Pull Error
      */
     last_pull_error: string | null;
+    /**
+     * Logo Url
+     */
+    logo_url: string | null;
 };
 
 /**
@@ -6392,6 +6446,41 @@ export type AddRejectedCompanyAnywayResponses = {
 
 export type AddRejectedCompanyAnywayResponse = AddRejectedCompanyAnywayResponses[keyof AddRejectedCompanyAnywayResponses];
 
+export type GetWatchlistLogoData = {
+    body?: never;
+    path: {
+        /**
+         * Entry Id
+         */
+        entry_id: number;
+    };
+    query?: {
+        /**
+         * V
+         */
+        v?: string | null;
+    };
+    url: '/api/watchlist/{entry_id}/logo';
+};
+
+export type GetWatchlistLogoErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetWatchlistLogoError = GetWatchlistLogoErrors[keyof GetWatchlistLogoErrors];
+
+export type GetWatchlistLogoResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type GetWatchlistLogoResponse = GetWatchlistLogoResponses[keyof GetWatchlistLogoResponses];
+
 export type ListSearchesData = {
     body?: never;
     path?: never;
@@ -6831,6 +6920,63 @@ export type ReportPullOutcomeResponses = {
 };
 
 export type ReportPullOutcomeResponse = ReportPullOutcomeResponses[keyof ReportPullOutcomeResponses];
+
+export type EtlLogosDueData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Ats
+         */
+        ats: string;
+    };
+    url: '/api/etl/logos/due';
+};
+
+export type EtlLogosDueErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EtlLogosDueError = EtlLogosDueErrors[keyof EtlLogosDueErrors];
+
+export type EtlLogosDueResponses = {
+    /**
+     * Response Etl Logos Due
+     *
+     * Successful Response
+     */
+    200: Array<LogoDue>;
+};
+
+export type EtlLogosDueResponse = EtlLogosDueResponses[keyof EtlLogosDueResponses];
+
+export type SubmitLogoCheckData = {
+    body: LogoCheck;
+    path?: never;
+    query?: never;
+    url: '/api/etl/logos/checks';
+};
+
+export type SubmitLogoCheckErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SubmitLogoCheckError = SubmitLogoCheckErrors[keyof SubmitLogoCheckErrors];
+
+export type SubmitLogoCheckResponses = {
+    /**
+     * Successful Response
+     */
+    200: LogoChecked;
+};
+
+export type SubmitLogoCheckResponse = SubmitLogoCheckResponses[keyof SubmitLogoCheckResponses];
 
 export type EtlSearchesData = {
     body: DueAsk;

@@ -9,6 +9,7 @@ import {
 import type { WatchlistCompanyRead } from '../api/types.gen'
 import { Badge } from '../Badge'
 import { refusal } from '../refusal'
+import { CompanyLogo } from './CompanyLogo'
 import { CompanyPostings } from './CompanyPostings'
 import { StateBadges } from './StateBadges'
 import { useRefresh } from './useRefresh'
@@ -41,6 +42,7 @@ export function CompanyView({
   return (
     <article>
       <header className="company-header">
+        <CompanyLogo company={company} />
         <h3>{company.company_name}</h3>
         <span className="badges">
           <Badge>{company.ats_label}</Badge>

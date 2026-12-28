@@ -1490,6 +1490,51 @@ ul.scores {
   border-bottom: none;
 }
 
+.company-name {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* As wide for an icon as for a wordmark, so that the names stay in line */
+.company-logo {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* no larger for a tall image */
+  place-items: center;
+  width: 3.25rem;
+  height: 1.75rem;
+  overflow: hidden;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* A logo is drawn for a light page or for a dark one, and does not say which: on this grey both
+   show, whichever the app's own theme is */
+.company-logo.is-image {
+  padding: 0.2rem 0.3rem;
+  background: #85858f;
+  border-color: transparent;
+}
+
+.company-logo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.company-header > .company-logo {
+  width: 5rem;
+  height: 2.7rem;
+  font-size: 1.1rem;
+}
+
 .zero {
   color: var(--muted);
 }

@@ -21,6 +21,9 @@ longer has. So a site that lists none is checked on Lever's job site,
 broken board; a 200 submits the empty snapshot as complete. Any other answer, a redirect
 included, confirms neither, and fails the pull too: an empty complete snapshot is sent only
 for a site Lever shows.
+
+The company's logo is on that job site: the image in the header's link of class
+`main-header-logo`; without it, the `og:image`, which is a banner made for sharing.
 """
 
 import html
@@ -32,7 +35,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from job_scout_etl import board_pulls, compensation, plain_text, unstorable
+from job_scout_etl import board_pulls, compensation, logo_images, plain_text, unstorable
 from job_scout_etl.board_pulls import PulledBoard, PullFailed, RateLimited
 from job_scout_etl.webapp_api import SnapshotPosting, WatchedBoard
 
@@ -80,6 +83,12 @@ class Lever:
         self._http = http
         self._retry_wait_seconds = retry_wait_seconds
 
+    def page_url(self, ats_board: str) -> str:
+        return f"{SITE}/{quote(ats_board, safe='')}"
+
+    def logo_urls(self, page: str) -> list[str]:
+        return logo_images.urls(page, "main-header-logo")
+
     async def pull(self, board: WatchedBoard) -> PulledBoard:
         site = quote(board.ats_board, safe="")
         answer = await board_pulls.get_json(
@@ -95,7 +104,7 @@ class Lever:
         if not all(isinstance(job, dict) for job in jobs):
             raise board_pulls.unknown_shape(_LABEL, "a posting that is not an object")
         if not jobs:
-            await self._check_site(board.ats_board, f"{SITE}/{site}")
+            await self._check_site(board.ats_board, self.page_url(board.ats_board))
             return PulledBoard(postings=[], board_name=None, complete=True)
         postings = [_posting(job) for job in jobs]
         kept = [posting for posting in postings if posting is not None]

@@ -50,6 +50,8 @@ ETL_CALLS = [
             "error": "Timed out",
         },
     ),
+    ("GET", "/api/etl/logos/due?ats=lever", None),
+    ("POST", "/api/etl/logos/checks", {"ats": "lever", "ats_board": "acme", "image": None}),
 ]
 
 

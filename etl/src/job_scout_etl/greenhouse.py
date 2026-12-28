@@ -12,6 +12,10 @@ not complete, so no posting closes for it, nor when the board lists fewer jobs t
 count (`meta.total`). The board's name for the company is
 its jobs' `company_name`; only for a board never pulled yet whose jobs give none is the
 board itself asked (`GET /v1/boards/{token}`), and failing to get it fails nothing.
+
+The company's logo is on the board's page, `https://job-boards.greenhouse.io/{token}`: the image
+of class `logo`, or in the link of that class, by the board's layout; the same one is the
+`og:image`. A company that embeds the board in its own site has that page redirect there.
 """
 
 import html
@@ -21,7 +25,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from job_scout_etl import board_pulls, plain_text, unstorable
+from job_scout_etl import board_pulls, logo_images, plain_text, unstorable
 from job_scout_etl.board_pulls import PulledBoard, PullFailed
 from job_scout_etl.webapp_api import SnapshotPosting, WatchedBoard
 
@@ -33,6 +37,9 @@ ATS = "greenhouse"
 _LABEL = "Greenhouse"
 
 API = "https://boards-api.greenhouse.io/v1/boards"
+
+# Where a board's public page is
+PAGES = "https://job-boards.greenhouse.io"
 
 
 class Greenhouse:
@@ -66,6 +73,12 @@ class Greenhouse:
         # A job left out may be one stored already: the board is then not all there
         complete = len(kept) == len(jobs) and not _counts_more(answer.get("meta"), len(jobs))
         return PulledBoard(postings=kept, board_name=board_name, complete=complete)
+
+    def page_url(self, ats_board: str) -> str:
+        return f"{PAGES}/{quote(ats_board, safe='')}"
+
+    def logo_urls(self, page: str) -> list[str]:
+        return logo_images.urls(page, "logo")
 
     async def _board_name(self, board: WatchedBoard) -> str | None:
         """The board's own name for the company, or None when Greenhouse gives none."""

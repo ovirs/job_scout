@@ -27,6 +27,10 @@ class Answered:
         return self.limit is not None and self.count >= self.limit
 
 
+class TooLarge(Exception):
+    """The answer holds more than the caller reads. It is not read further, nor retried."""
+
+
 class AllowanceUsed(Exception):
     """No attempt was made: as many requests were answered as the limit allows."""
 
@@ -39,17 +43,19 @@ async def request(
     attempts: int,
     wait_seconds: float,
     answered: Answered | None = None,
+    max_bytes: int | None = None,
     **kwargs: Any,
 ) -> httpx2.Response:
     """Make the call, up to `attempts` times while it goes unanswered: the first retry waits
     `wait_seconds`, and each later one twice as long as the one before. Returns the last
     answer, whatever its status, or raises the last attempt's transport error. Counts the
     answers in `answered`, when given, and raises `AllowanceUsed` instead of making an attempt
-    past its limit."""
+    past its limit. With `max_bytes`, raises `TooLarge` for a successful answer that holds
+    more."""
     answered = answered or Answered()
     for attempt in range(attempts - 1):
         try:
-            response = await _attempt(http, method, url, answered, kwargs)
+            response = await _attempt(http, method, url, answered, max_bytes, kwargs)
         except httpx2.TransportError:
             pass  # no answer: retried
         else:
@@ -58,11 +64,16 @@ async def request(
         if answered.used_up:
             raise AllowanceUsed  # with no attempt left, without waiting for one
         await asyncio.sleep(wait_seconds * 2**attempt)
-    return await _attempt(http, method, url, answered, kwargs)
+    return await _attempt(http, method, url, answered, max_bytes, kwargs)
 
 
 async def _attempt(
-    http: httpx2.AsyncClient, method: str, url: str, answered: Answered, kwargs: dict[str, Any]
+    http: httpx2.AsyncClient,
+    method: str,
+    url: str,
+    answered: Answered,
+    max_bytes: int | None,
+    kwargs: dict[str, Any],
 ) -> httpx2.Response:
     """One attempt, its answer read in full. An answer counts from its headers on, so one that
     then breaks off, or cannot be read, is an answer too."""
@@ -70,5 +81,14 @@ async def _attempt(
         raise AllowanceUsed
     async with http.stream(method, url, **kwargs) as response:
         answered.count += 1
-        await response.aread()
-    return response
+        if max_bytes is None or not response.is_success:
+            await response.aread()
+            return response
+        content = bytearray()
+        async for chunk in response.aiter_bytes():
+            content += chunk
+            if len(content) > max_bytes:
+                raise TooLarge(f"The answer is over {max_bytes} bytes")
+        return httpx2.Response(
+            response.status_code, content=bytes(content), request=response.request
+        )
