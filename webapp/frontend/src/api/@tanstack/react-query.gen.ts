@@ -2428,7 +2428,7 @@ export const etlWatchlistOptions = (options?: Options<EtlWatchlistData>) => quer
  * Submit Board Snapshot
  *
  * Endpoint 2: every posting one pull read from a board, as JSON, gzip-compressed
- * (`Content-Encoding: gzip`) or not, up to 50 MB uncompressed (413 past it). All are
+ * (`Content-Encoding: gzip`) or not, up to 150 MB uncompressed (413 past it). All are
  * stored, unscreened; those stored already are updated when their text changed, and
  * reopened when closed. A `complete` snapshot closes the open postings it does not
  * contain, except that a board with 5 or more open closes on an empty one only from the

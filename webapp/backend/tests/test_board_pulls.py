@@ -516,20 +516,33 @@ async def test_a_body_that_is_not_the_gzip_it_claims_is_refused(api: httpx.Async
     assert await board_postings(api) == {}
 
 
-async def test_a_snapshot_is_accepted_up_to_50_mb_uncompressed_and_refused_past_it(
+async def test_a_snapshot_is_accepted_up_to_150_mb_uncompressed_and_refused_past_it(
     api: httpx.AsyncClient,
 ) -> None:
     body = json.dumps(snapshot(pulled("p1"))).encode()
 
-    assert (await submit_gzipped(api, body.ljust(50 * MB))).status_code == 200
-    over = await submit_gzipped(api, body.ljust(50 * MB + 1))
+    assert (await submit_gzipped(api, body.ljust(150 * MB))).status_code == 200
+    over = await submit_gzipped(api, body.ljust(150 * MB + 1))
 
     assert over.status_code == 413
-    assert "50 MB" in over.json()["detail"]
+    assert "150 MB" in over.json()["detail"]
+
+
+async def test_a_snapshot_past_the_limit_is_refused_without_decompressing_the_rest(
+    api: httpx.AsyncClient,
+) -> None:
+    compressed = bytearray(gzip.compress(b" " * (160 * MB)))
+    compressed[-8] ^= 0xFF  # its checksum is wrong, which only shows once all is decompressed
+
+    refused = await api.post(
+        SNAPSHOTS, content=bytes(compressed), headers={"Content-Encoding": "gzip", **ETL}
+    )
+
+    assert refused.status_code == 413
 
 
 async def test_the_credential_is_checked_before_the_body_is_read(api: httpx.AsyncClient) -> None:
-    refused = await submit_gzipped(api, b" " * (50 * MB + 1), headers={})
+    refused = await submit_gzipped(api, b" " * (150 * MB + 1), headers={})
 
     assert refused.status_code == 401
 
