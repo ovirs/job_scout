@@ -4,6 +4,7 @@ import { ApplicationAction } from '../ApplicationPage'
 import {
   closeJobPostingMutation,
   getJobPostingOptions,
+  getPostingCostsOptions,
   listEvaluationsOptions,
   listEvaluationsQueryKey,
   listPostingScreeningsOptions,
@@ -13,6 +14,7 @@ import type {
   EvaluationRead,
   ExtractedFields,
   JobPostingDetailRead,
+  PostingCostsRead,
   ScreeningRunRead,
 } from '../api/types.gen'
 import { Badge } from '../Badge'
@@ -23,6 +25,7 @@ import { TriageButtons } from '../TriageButtons'
 import { Loading } from '../Waiting'
 import { WAITING_REFRESH_MS } from '../WaitBanner'
 import { CompanyLogo } from '../watchlist/CompanyLogo'
+import { Costs } from './Costs'
 import { Decision } from './Decision'
 import { EvaluationHistory } from './EvaluationHistory'
 import { currentOf, latestOf } from './evaluations'
@@ -36,7 +39,7 @@ import { Stale } from './Stale'
  * What the page shows changes by itself: the posting is screened, read, evaluated, edited by its
  * company or closed. Whether more is to come takes the whole of its automatic work to tell, so
  * the page does not try to: while it is open it looks again every `WAITING_REFRESH_MS`, and
- * every second during an Evaluation. So its three reads, made apart, never differ for long.
+ * every second during an Evaluation. So its reads, made apart, never differ for long.
  */
 export function JobPostingPage({ id }: { id: number }) {
   const queryClient = useQueryClient()
@@ -72,6 +75,10 @@ export function JobPostingPage({ id }: { id: number }) {
     ...listPostingScreeningsOptions({ path }),
     refetchInterval: WAITING_REFRESH_MS,
   })
+  const costs = useQuery({
+    ...getPostingCostsOptions({ path }),
+    refetchInterval: WAITING_REFRESH_MS,
+  })
 
   // What was loaded stays when a later look at it fails, and the posting stays readable when
   // only what stands beside it could not be loaded
@@ -81,10 +88,12 @@ export function JobPostingPage({ id }: { id: number }) {
         posting={posting.data}
         runs={loaded(runs)}
         screenings={loaded(screenings)}
+        costs={loaded(costs)}
         stale={{
           posting: posting.isRefetchError,
           runs: runs.isRefetchError,
           screenings: screenings.isRefetchError,
+          costs: costs.isRefetchError,
         }}
       />
     )
@@ -108,13 +117,15 @@ function JobPostingView({
   posting,
   runs,
   screenings,
+  costs,
   stale,
 }: {
   posting: JobPostingDetailRead
   runs: EvaluationRead[] | null | undefined
   screenings: ScreeningRunRead[] | null | undefined
+  costs: PostingCostsRead | null | undefined
   // Which of them were loaded, but could not be refreshed since
-  stale: { posting: boolean; runs: boolean; screenings: boolean }
+  stale: { posting: boolean; runs: boolean; screenings: boolean; costs: boolean }
 }) {
   const current = runs ? currentOf(runs) : undefined
   const evidence = useEvidence(posting, current)
@@ -154,7 +165,6 @@ function JobPostingView({
             applicationId={posting.application?.id ?? null}
             defaultOpen={posting.triage !== null}
           />
-          <Screening posting={posting} runs={screenings} stale={stale} />
           <Fold title="Facts">
             {posting.extracted_fields ? (
               <ExtractedFacts facts={posting.extracted_fields} withWorkplace />
@@ -170,6 +180,8 @@ function JobPostingView({
               evidence={evidence}
             />
           )}
+          <Costs costs={costs} isStale={stale.costs} />
+          <Screening posting={posting} runs={screenings} stale={stale} />
           {runs && runs.length > 0 && <EvaluationHistory runs={runs} isStale={stale.runs} />}
         </aside>
         <Reader evidence={evidence}>

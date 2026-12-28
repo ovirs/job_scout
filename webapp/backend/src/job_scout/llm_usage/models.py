@@ -54,6 +54,9 @@ class LlmCall(Base):
     # Not a foreign key: recording a call never waits for a lock someone holds on the
     # posting, as the user starting an Application does while the LLM answers
     job_posting_id: Mapped[int | None] = mapped_column(index=True)
+    # The Clipping it read, which is no posting yet; not a foreign key, for the same reason.
+    # Null too on a call from before it was kept that several Clippings could have made
+    clipping_id: Mapped[int | None] = mapped_column(index=True)
     # The Watchlist entry whose board it checked, for a board check alone; not a foreign key,
     # for the same reason
     watchlist_entry_id: Mapped[int | None]

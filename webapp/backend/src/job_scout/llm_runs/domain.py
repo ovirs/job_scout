@@ -601,6 +601,7 @@ def call_context(step: CallStep, run: LlmRun, posting: JobPosting | None) -> Cal
         automatic=run.automatic,
         first_run=_in_first_run(run, posting),
         watchlist_entry_id=None if board is None else board.watchlist_entry_id,
+        clipping_id=run.clipping_id,
     )
 
 

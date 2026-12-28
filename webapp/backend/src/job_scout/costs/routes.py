@@ -5,7 +5,9 @@ from fastapi import APIRouter, HTTPException, Query
 
 from job_scout.costs import domain as costs
 from job_scout.costs.discovery_results import discovery_results
-from job_scout.costs.schemas import CostsRead, DiscoveryResultsRead
+from job_scout.costs.posting_costs import posting_costs
+from job_scout.costs.schemas import CostsRead, DiscoveryResultsRead, PostingCostsRead
+from job_scout.job_postings.routes import job_posting_or_404
 from job_scout.routing import Owner, Session
 
 router = APIRouter(prefix="/api")
@@ -39,3 +41,16 @@ async def get_discovery_results(session: Session, owner: Owner) -> DiscoveryResu
     those have at least one posting screened in. A company is credited to the Search Run that
     found it first; one Discovery rejected does not count."""
     return DiscoveryResultsRead.of(await discovery_results(session, owner_id=owner))
+
+
+@router.get("/job-postings/{job_posting_id}/costs")
+async def get_posting_costs(
+    job_posting_id: int, session: Session, owner: Owner
+) -> PostingCostsRead:
+    """What the app spent on a posting in dollars, in all and per step, with each LLM call a
+    Provider answered, the newest first: those that read the Clipping a Manual Entry was confirmed
+    from too. A cost still unknown is counted apart. A step with no calls is left out."""
+    posting = await job_posting_or_404(session, owner, job_posting_id)
+    return PostingCostsRead.of(
+        await posting_costs(session, owner_id=owner, job_posting_id=posting.id)
+    )

@@ -1,13 +1,14 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
 from job_scout.costs.discovery_results import DiscoveryResults, Found, Yield
 from job_scout.costs.domain import Costs
+from job_scout.costs.posting_costs import PostingCosts
 from job_scout.discovery.caps import Usage
 from job_scout.discovery.models import RunKind
 from job_scout.llm.interface import Provider
-from job_scout.llm_usage.models import CallStep
+from job_scout.llm_usage.models import CallOutcome, CallStep, LlmCall
 from job_scout.llm_usage.schemas import SpentRead
 from job_scout.search_providers.key_check import SEARCH_PROVIDER_NAMES
 from job_scout.search_providers.models import SearchProvider
@@ -174,5 +175,48 @@ class DiscoveryResultsRead(BaseModel):
             kinds=[
                 KindYieldRead(kind=kind, **vars(YieldRead.of(found)))
                 for kind, found in results.kinds
+            ],
+        )
+
+
+class PostingCallRead(BaseModel):
+    """One LLM call about a posting, which is not a run: a run may make several."""
+
+    id: int
+    called_at: datetime
+    provider: Provider
+    model: str  # as the Provider reported it
+    effort: str | None  # null for the Provider's default, or for a model that takes none
+    outcome: CallOutcome
+    cost: float | None  # in dollars; null while unknown, its model having no price
+
+    @classmethod
+    def of(cls, call: LlmCall) -> "PostingCallRead":
+        return cls.model_validate(call, from_attributes=True)
+
+
+class PostingStepCostRead(BaseModel):
+    step: CallStep
+    subtotal: SpentRead
+    calls: list[PostingCallRead]  # the newest first
+
+
+class PostingCostsRead(BaseModel):
+    """What the app spent on a posting. A step with no calls is left out."""
+
+    total: SpentRead
+    steps: list[PostingStepCostRead]  # in the order a posting goes through them
+
+    @classmethod
+    def of(cls, costs: PostingCosts) -> "PostingCostsRead":
+        return cls(
+            total=SpentRead.of(costs.total),
+            steps=[
+                PostingStepCostRead(
+                    step=each.step,
+                    subtotal=SpentRead.of(each.subtotal),
+                    calls=[PostingCallRead.of(call) for call in each.calls],
+                )
+                for each in costs.steps
             ],
         )
