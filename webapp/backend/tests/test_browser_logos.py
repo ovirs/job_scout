@@ -113,16 +113,18 @@ async def test_a_logo_that_does_not_load_gives_way_to_the_initials(
 async def test_icons_wordmarks_and_initials_fit_the_same_box(
     page: Page, api: httpx.AsyncClient
 ) -> None:
-    await watched(api, "https://jobs.lever.co/hooli")
-    await kept(api, ICON, ats_board="acme-robotics")
+    # Each a name of one word: one that wraps makes its row taller, whatever its logo
+    for board in ("hooli", "initech"):
+        await watched(api, f"https://jobs.lever.co/{board}")
+    await kept(api, ICON, ats_board="initech")
     await kept(api, WORDMARK, ats_board="globex")
     await page.goto("/#/watchlist")
-    for company in ("Acme Robotics", "Globex"):
+    for company in ("Initech", "Globex"):
         for place in (row(page, company), await opened_company(page, company)):
             await loaded(place)
             await whole(place)
 
-    companies = [row(page, name) for name in ("Acme Robotics", "Globex", "Hooli")]
+    companies = [row(page, name) for name in ("Initech", "Globex", "Hooli")]
     boxes = [await logo(each).bounding_box() for each in companies]
     rows = [await each.bounding_box() for each in companies]
 
