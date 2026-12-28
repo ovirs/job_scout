@@ -209,7 +209,9 @@ def may_be_in_list(name: ListName) -> ColumnElement[bool]:
     match name:
         case "inbox" | "skip":
             evaluated = exists().where(
-                Evaluation.job_posting_id == JobPosting.id, Evaluation.status == "done"
+                Evaluation.job_posting_id == JobPosting.id,
+                Evaluation.owner_id == JobPosting.owner_id,
+                Evaluation.status == "done",
             )
             return and_(~its_triage, open_, evaluated)
         case "screened-out":

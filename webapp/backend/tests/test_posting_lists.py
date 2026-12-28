@@ -22,7 +22,7 @@ from job_scout.triage.models import Triage, TriageValue
 
 LISTS: tuple[ListName, ...] = get_args(ListName)
 SORTS: tuple[Sort | None, ...] = (None, *get_args(Sort))
-FAILING: tuple[ScreeningQuestion | None, ...] = (None, *get_args(ScreeningQuestion))
+FAILING: tuple[ScreeningQuestion | None, ...] = (None, "title", "location", "focus")
 SEEN = datetime(2026, 12, 1, tzinfo=UTC)
 
 
@@ -46,7 +46,13 @@ SCREENED_IN = {**PIPELINE, "screened_in": True, "screening_scores": scored(0.9, 
 FAILED_TITLE = {**PIPELINE, "screened_in": False, "screening_scores": scored(0.45, 0.9)}
 FAILED_BOTH = {**PIPELINE, "screened_in": False, "screening_scores": scored(0.1, 0.1)}
 FAILED_FOCUS = {**PIPELINE, "screened_in": False, "screening_scores": scored(0.9, 0.9, 0.1)}
-EVALUATE_ANYWAY = {**FAILED_TITLE, "evaluate_anyway": True}
+# Fails every question, so that each list has postings that fail each
+EVALUATE_ANYWAY = {
+    **PIPELINE,
+    "screened_in": False,
+    "screening_scores": scored(0.1, 0.1, 0.1),
+    "evaluate_anyway": True,
+}
 ORIGINS = [
     MANUAL_ENTRY,
     UNSCREENED,
@@ -187,7 +193,7 @@ async def test_a_list_is_what_it_would_be_with_every_posting_loaded(
             posting_view.read_of(entry).model_dump(mode="json")
             for entry in posting_view.listing(entries, name, sort, failing)
         ]
-        assert expected or failing, "the postings cover the list"
+        assert expected, "the postings cover the list, whatever they are filtered by"
         assert await listed(client, list=name, sort=sort, failing=failing) == expected
 
 
