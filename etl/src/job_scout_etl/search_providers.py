@@ -426,7 +426,9 @@ async def _ask(
         ) from error
     if not response.is_success:
         detail = _without_key(response.text, key).strip()[:_DETAIL_LENGTH]
-        raise SearchFailed(f"{provider} answered {response.status_code}: {detail}")
+        raise SearchFailed(
+            f"{provider} answered {response.status_code}" + (f": {detail}" if detail else "")
+        )
     try:
         answer = response.json()
     except ValueError as error:
@@ -437,6 +439,9 @@ async def _ask(
 
 
 def _without_key(text: str, key: SecretStr) -> str:
+    """The text with the key left out. NULs go first: UTF-16 that does not say so is read with
+    one between every two characters, and the webapp drops them, which would restore the key."""
+    text = text.replace("\x00", "")
     secret = key.get_secret_value()
     return text.replace(secret, _KEY_SHOWN_AS) if secret else text
 

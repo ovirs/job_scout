@@ -22,6 +22,9 @@ from job_scout.etl_api.schemas import (
     DueAsk,
     EtlSearches,
     EtlWatchlistEntry,
+    LogoCheck,
+    LogoChecked,
+    LogoDue,
     PullOutcome,
     SearchFailure,
     SearchResults,
@@ -32,7 +35,7 @@ from job_scout.etl_api.schemas import (
 from job_scout.routing import Owner, Session, TaskQueue
 from job_scout.searches import domain as searches
 from job_scout.watchlist import domain as watchlist
-from job_scout.watchlist import pulls
+from job_scout.watchlist import logos, pulls
 
 _bearer = HTTPBearer(auto_error=False, description="The ETL's service credential")
 
@@ -165,6 +168,40 @@ async def report_pull_outcome(body: PullOutcome, session: Session, owner: Owner)
     except pulls.NotWatched as refused:
         raise HTTPException(status_code=409, detail=str(refused)) from refused
     await session.commit()
+
+
+@router.get("/logos/due")
+async def etl_logos_due(session: Session, owner: Owner, ats: str) -> list[LogoDue]:
+    """Endpoint 8: the boards on `ats` whose company's logo is to be looked for: those of the
+    Watchlist entries to pull never checked for one, or last checked 30 or more days ago. Not
+    one Discovery found whose board has not passed its check yet."""
+    entries = await logos.due(session, owner_id=owner, ats=ats, now=datetime.now(UTC))
+    return [LogoDue.of(entry) for entry in entries]
+
+
+@router.post("/logos/checks")
+async def submit_logo_check(body: LogoCheck, session: Session, owner: Owner) -> LogoChecked:
+    """Endpoint 9: an image a company's board page shows as its logo, or null, that it shows
+    none that can be kept. Either replaces what the last check found, and the next check is due
+    30 days later. Only a PNG, JPEG, WebP or GIF that can be read, of up to 512 KB, is kept:
+    for anything else, SVG included, `kept` is false and nothing is recorded, so that the page's
+    next image can be sent, or null once there is no other. Never null when the page or an image
+    could not be fetched. Changes nothing about the company's pulls. 409 when the board is not
+    an active Watchlist entry."""
+    try:
+        entry = await pulls.active_entry(
+            session, owner_id=owner, ats=body.ats, ats_board=body.ats_board
+        )
+    except pulls.NotWatched as refused:
+        raise HTTPException(status_code=409, detail=str(refused)) from refused
+    now = datetime.now(UTC)
+    if body.image is None:
+        await logos.record_none(session, entry, now=now)
+        kept = False
+    else:
+        kept = await logos.keep(session, entry, image=body.image, now=now)
+    await session.commit()
+    return LogoChecked(kept=kept)
 
 
 @router.post("/searches/due")

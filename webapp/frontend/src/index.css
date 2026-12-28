@@ -1490,6 +1490,63 @@ ul.scores {
   border-bottom: none;
 }
 
+.company-name {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* As wide for an icon as for a wordmark, so that the names stay in line */
+.company-logo {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* no larger for a tall image */
+  place-items: center;
+  width: 3.25rem;
+  height: 1.75rem;
+  overflow: hidden;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.company-logo.is-image {
+  background: none;
+  border-color: transparent;
+}
+
+/* Only behind a logo that the page would hide: see logoBackground.ts */
+@media (prefers-color-scheme: dark) {
+  .company-logo.on-light {
+    padding: 0.15rem 0.3rem;
+    background: #ffffff;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  .company-logo.on-dark {
+    padding: 0.15rem 0.3rem;
+    background: #18181b;
+  }
+}
+
+.company-logo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.company-header > .company-logo {
+  width: 5rem;
+  height: 2.7rem;
+  font-size: 1.1rem;
+}
+
 .zero {
   color: var(--muted);
 }

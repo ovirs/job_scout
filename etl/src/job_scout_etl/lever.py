@@ -21,18 +21,22 @@ longer has. So a site that lists none is checked on Lever's job site,
 broken board; a 200 submits the empty snapshot as complete. Any other answer, a redirect
 included, confirms neither, and fails the pull too: an empty complete snapshot is sent only
 for a site Lever shows.
+
+The company's logo is on that job site: the image in the header's link of class
+`main-header-logo`; without it, the `og:image`, which is a banner made for sharing.
 """
 
 import html
 import logging
 import math
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx2
 
-from job_scout_etl import board_pulls, compensation, plain_text, unstorable
+from job_scout_etl import board_pulls, compensation, logo_images, plain_text, unstorable
 from job_scout_etl.board_pulls import PulledBoard, PullFailed, RateLimited
 from job_scout_etl.webapp_api import SnapshotPosting, WatchedBoard
 
@@ -47,6 +51,9 @@ API = "https://api.lever.co/v0/postings"
 
 # Lever's job site, where a site it has shows its postings
 SITE = "https://jobs.lever.co"
+
+# What is on every site's page there, whatever it shows
+_SITE_PAGE = 'class="main-header'
 
 # Lever's way of working, by the Envelope's
 _WORKPLACE_TYPES: dict[str, Literal["onsite", "remote", "hybrid"]] = {
@@ -75,10 +82,22 @@ _FOUND, _GONE = 200, 404
 class Lever:
     ats = ATS
     includes_descriptions = True
+    logo_hosts = re.compile(r"lever-client-logos\.s3([.-][a-z]{2}-[a-z]+-\d)?\.amazonaws\.com")
 
     def __init__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> None:
         self._http = http
         self._retry_wait_seconds = retry_wait_seconds
+
+    def page_url(self, ats_board: str) -> str:
+        return f"{SITE}/{quote(ats_board, safe='')}"
+
+    def is_own_site(self, url: str) -> bool:
+        return False  # its boards' pages do not redirect
+
+    def logo_urls(self, page: str) -> list[str]:
+        if _SITE_PAGE not in page:
+            raise PullFailed("Lever answered with a page that is not a site's")
+        return logo_images.urls(page, "main-header-logo")
 
     async def pull(self, board: WatchedBoard) -> PulledBoard:
         site = quote(board.ats_board, safe="")
@@ -95,7 +114,7 @@ class Lever:
         if not all(isinstance(job, dict) for job in jobs):
             raise board_pulls.unknown_shape(_LABEL, "a posting that is not an object")
         if not jobs:
-            await self._check_site(board.ats_board, f"{SITE}/{site}")
+            await self._check_site(board.ats_board, self.page_url(board.ats_board))
             return PulledBoard(postings=[], board_name=None, complete=True)
         postings = [_posting(job) for job in jobs]
         kept = [posting for posting in postings if posting is not None]

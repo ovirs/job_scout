@@ -8,6 +8,7 @@ other error answer (a refusal, such as a 401 or a 422, or a 5xx that retrying ca
 such as a 501) is not retried. A board snapshot is sent gzip-compressed.
 """
 
+import base64
 import gzip
 import json as jsonlib
 from collections.abc import AsyncIterator, Sequence
@@ -105,6 +106,14 @@ class WatchedBoard:
     ats_board: str
     verified: bool  # whether a pull of it has succeeded yet
     company_name: str
+
+
+@dataclass(frozen=True)
+class LogoDue:
+    """A board on whose page the company's logo is to be looked for."""
+
+    ats: str
+    ats_board: str
 
 
 @dataclass(frozen=True)
@@ -213,6 +222,27 @@ class WebappApi:
                 "error": unstorable.left_out_of(error).strip() or outcome,
             },
         )
+
+    async def logos_due(self, ats: str) -> list[LogoDue]:
+        """Endpoint 8: the boards on `ats` whose company's logo is to be looked for."""
+        answer = await self._call("GET", "/api/etl/logos/due", params={"ats": ats})
+        return [LogoDue(ats=each["ats"], ats_board=each["ats_board"]) for each in answer]
+
+    async def submit_logo_check(self, board: LogoDue, image: bytes | None) -> bool:
+        """Endpoint 9: an image the board's page shows as the logo, or None when it shows none
+        that the webapp keeps. Whether it kept the image: with one it does not, nothing is
+        recorded."""
+        answer = await self._call(
+            "POST",
+            "/api/etl/logos/checks",
+            json={
+                "ats": board.ats,
+                "ats_board": board.ats_board,
+                "image": None if image is None else base64.b64encode(image).decode(),
+            },
+        )
+        kept: bool = answer["kept"]
+        return kept
 
     async def due(self, batch_id: str) -> Due:
         """Endpoint 4: the search providers in use with their keys, and the Search Runs that

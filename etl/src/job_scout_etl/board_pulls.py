@@ -13,10 +13,12 @@ not answer (see `retries`) and fails the pull on any other error answer, or on o
 unanswered after the last attempt. One the ATS answered 429 to the last time is rate
 limited, which the webapp records without counting it towards a broken board. An adapter
 that needs an answer of any status (such as a 404) asks through `answer`, which retries the
-same way.
+same way. An adapter also knows its boards' public pages, and where on one the company's logo
+is, which `logos` fetches after the pulls.
 """
 
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -76,7 +78,7 @@ class PulledBoard:
 
 
 class BoardAdapter(Protocol):
-    """An ATS's Pipeline: how one board of it is read."""
+    """An ATS's Pipeline: how one board of it is read, and where its company's logo is."""
 
     # The ATS's name, as the webapp's known-ATS registry gives it
     ats: str
@@ -86,6 +88,25 @@ class BoardAdapter(Protocol):
 
     async def pull(self, board: WatchedBoard) -> PulledBoard:
         """Every posting on the board. Raises `PullFailed`."""
+        ...
+
+    # The hosts the ATS keeps its companies' logos on: an image anywhere else is never asked for
+    logo_hosts: re.Pattern[str]
+
+    def page_url(self, ats_board: str) -> str:
+        """The board's public page, which shows the company's logo."""
+        ...
+
+    def is_own_site(self, url: str) -> bool:
+        """Whether a board's page that redirects to `url` leads to the company's own site, the
+        company having no page on the ATS; not when the ATS may only be sending it elsewhere for
+        now, such as to a notice that it is down."""
+        ...
+
+    def logo_urls(self, page: str) -> list[str]:
+        """Where the images the board's page shows as the company's logo are, the best first;
+        none when it shows none. Raises `PullFailed` for a page that is not a board's, such as
+        a notice that the ATS is down, which says nothing of the logo."""
         ...
 
 
@@ -197,9 +218,7 @@ async def get_json(
         http, ats, "GET", url, retry_wait_seconds=retry_wait_seconds, params=params
     )
     if not response.is_success:
-        detail = response.text.strip()[:_DETAIL_LENGTH]
-        failed = RateLimited if response.status_code == 429 else PullFailed
-        raise failed(f"{ats} answered {response.status_code}" + (f": {detail}" if detail else ""))
+        raise refused(ats, response)
     try:
         return response.json()
     except ValueError as error:
@@ -214,10 +233,12 @@ async def answer(
     *,
     retry_wait_seconds: float,
     params: dict[str, str] | None = None,
+    max_bytes: int | None = None,
 ) -> httpx2.Response:
     """The ATS's answer to the request, whatever its status, once retried while the ATS could
     not answer it. A redirect is an answer: it is not followed. Raises `PullFailed` when the
-    ATS gave no answer, or one that could not be read."""
+    ATS gave no answer, or one that could not be read, and `retries.TooLarge` when it holds over
+    `max_bytes`."""
     try:
         return await retries.request(
             http,
@@ -225,12 +246,20 @@ async def answer(
             url,
             attempts=ATTEMPTS,
             wait_seconds=retry_wait_seconds,
+            max_bytes=max_bytes,
             params=params,
         )
     except httpx2.TransportError as error:
         raise PullFailed(f"{ats} could not be reached: {type(error).__name__}") from error
     except httpx2.RequestError as error:  # an answer that could not be read: not retried
         raise PullFailed(f"{ats}'s answer could not be read: {type(error).__name__}") from error
+
+
+def refused(ats: str, response: httpx2.Response) -> PullFailed:
+    """The failure an error answer is: `RateLimited` for a 429."""
+    detail = response.text.strip()[:_DETAIL_LENGTH]
+    failed = RateLimited if response.status_code == 429 else PullFailed
+    return failed(f"{ats} answered {response.status_code}" + (f": {detail}" if detail else ""))
 
 
 def unknown_shape(ats: str, what: str) -> PullFailed:

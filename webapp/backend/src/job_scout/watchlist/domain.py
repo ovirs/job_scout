@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import Select, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -263,9 +263,7 @@ async def add_anyway(
     return found
 
 
-async def to_pull(
-    session: AsyncSession, *, owner_id: uuid.UUID, ats: str | None = None
-) -> list[WatchlistEntry]:
+def pulled(owner_id: uuid.UUID, ats: str | None = None) -> Select[WatchlistEntry]:
     """The entries the Pipelines pull: active ones, neither removed, rejected nor broken;
     only those on `ats` when given."""
     query = select(WatchlistEntry).where(
@@ -275,8 +273,14 @@ async def to_pull(
     )
     if ats is not None:
         query = query.where(WatchlistEntry.ats == ats)
-    found = await session.scalars(query.order_by(WatchlistEntry.id))
-    return list(found)
+    return query.order_by(WatchlistEntry.id)
+
+
+async def to_pull(
+    session: AsyncSession, *, owner_id: uuid.UUID, ats: str | None = None
+) -> list[WatchlistEntry]:
+    """The entries `pulled` selects."""
+    return list(await session.scalars(pulled(owner_id, ats)))
 
 
 async def rename(session: AsyncSession, entry: WatchlistEntry, company_name: str) -> None:

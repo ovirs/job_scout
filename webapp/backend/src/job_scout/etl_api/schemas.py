@@ -1,6 +1,14 @@
+import base64
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    Base64Bytes,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    model_validator,
+)
 
 from job_scout.discovery import caps, runs
 from job_scout.discovery import domain as discovery
@@ -140,6 +148,37 @@ class SnapshotIngested(BaseModel):
             reopened=stored.reopened,
             closed=ingested.closed,
         )
+
+
+class LogoDue(BaseModel):
+    """A board on whose page a company's logo is to be looked for."""
+
+    ats: str
+    ats_board: str
+
+    @classmethod
+    def of(cls, entry: WatchlistEntry) -> "LogoDue":
+        return cls(ats=entry.ats, ats_board=entry.ats_board)
+
+
+def _strictly_base64(value: Any) -> Any:
+    """Refuse text that is not Base64, which `Base64Bytes` reads as the bytes it can find."""
+    if isinstance(value, str):
+        base64.b64decode(value, validate=True)
+    return value
+
+
+class LogoCheck(BaseModel):
+    """What looking for a company's logo on its board page found."""
+
+    ats: _Identifier
+    ats_board: _Identifier
+    # As the page gave it, in Base64; null when it shows none that can be kept
+    image: Annotated[Base64Bytes | None, BeforeValidator(_strictly_base64)]
+
+
+class LogoChecked(BaseModel):
+    kept: bool  # whether the image was kept as the company's logo
 
 
 class PullOutcome(BaseModel):

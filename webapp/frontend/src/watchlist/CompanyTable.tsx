@@ -1,5 +1,6 @@
 import { Fragment } from 'react'
 import type { WatchlistCompanyRead } from '../api/types.gen'
+import { CompanyLogo } from './CompanyLogo'
 import { StateBadges } from './StateBadges'
 import { COLUMNS, companies, count, firstOrder, PAGE_SIZES, type Sort, type View } from './view'
 
@@ -69,10 +70,15 @@ function Row({
   return (
     <tr className={open ? 'open' : undefined} onClick={onOpen}>
       <th scope="row">
-        <button type="button" aria-current={open || undefined}>
-          {company.company_name}
-        </button>{' '}
-        <StateBadges company={company} />
+        <div className="company-name">
+          <CompanyLogo company={company} />
+          <div>
+            <button type="button" aria-current={open || undefined}>
+              {company.company_name}
+            </button>{' '}
+            <StateBadges company={company} />
+          </div>
+        </div>
       </th>
       {company.status === 'rejected_by_discovery' ? (
         <td colSpan={3} className="hint">

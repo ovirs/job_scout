@@ -12,16 +12,21 @@ not complete, so no posting closes for it, nor when the board lists fewer jobs t
 count (`meta.total`). The board's name for the company is
 its jobs' `company_name`; only for a board never pulled yet whose jobs give none is the
 board itself asked (`GET /v1/boards/{token}`), and failing to get it fails nothing.
+
+The company's logo is on the board's page, `https://job-boards.greenhouse.io/{token}`: the image
+of class `logo`, or in the link of that class, by the board's layout; the same one is the
+`og:image`. A company that embeds the board in its own site has that page redirect there.
 """
 
 import html
 import logging
+import re
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx2
 
-from job_scout_etl import board_pulls, plain_text, unstorable
+from job_scout_etl import board_pulls, logo_images, plain_text, unstorable
 from job_scout_etl.board_pulls import PulledBoard, PullFailed
 from job_scout_etl.webapp_api import SnapshotPosting, WatchedBoard
 
@@ -34,10 +39,17 @@ _LABEL = "Greenhouse"
 
 API = "https://boards-api.greenhouse.io/v1/boards"
 
+# Where a board's public page is
+PAGES = "https://job-boards.greenhouse.io"
+
+# What is on every board's page, whatever it shows
+_BOARD_PAGE = '"boardConfiguration"'
+
 
 class Greenhouse:
     ats = ATS
     includes_descriptions = True
+    logo_hosts = re.compile(r"(s\d+-)?recruiting\.cdn\.greenhouse\.io")
 
     def __init__(self, http: httpx2.AsyncClient, *, retry_wait_seconds: float) -> None:
         self._http = http
@@ -66,6 +78,19 @@ class Greenhouse:
         # A job left out may be one stored already: the board is then not all there
         complete = len(kept) == len(jobs) and not _counts_more(answer.get("meta"), len(jobs))
         return PulledBoard(postings=kept, board_name=board_name, complete=complete)
+
+    def page_url(self, ats_board: str) -> str:
+        return f"{PAGES}/{quote(ats_board, safe='')}"
+
+    def is_own_site(self, url: str) -> bool:
+        """A company can embed its board in its own site, and have its page here lead there."""
+        host = urlsplit(url).hostname
+        return host is not None and not f".{host}".endswith(".greenhouse.io")
+
+    def logo_urls(self, page: str) -> list[str]:
+        if _BOARD_PAGE not in page:
+            raise PullFailed("Greenhouse answered with a page that is not a board's")
+        return logo_images.urls(page, "logo")
 
     async def _board_name(self, board: WatchedBoard) -> str | None:
         """The board's own name for the company, or None when Greenhouse gives none."""

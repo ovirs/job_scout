@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, false, func
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -72,3 +72,26 @@ class WatchlistEntry(Base):
     # still waits for its board's check no longer has a say
     last_pull_id: Mapped[str | None]
     deleted_at: Mapped[datetime | None]
+
+
+class WatchlistLogo(Base):
+    """What the last check of a company's logo found: the image, or that there is none. In a
+    table of its own, so that reading the Watchlist never loads the images. An entry with no
+    row was never checked."""
+
+    __tablename__ = "watchlist_logos"
+    __table_args__ = (
+        CheckConstraint(
+            "(image IS NULL) = (content_type IS NULL) AND (image IS NULL) = (version IS NULL)",
+            name="logo_complete",
+        ),
+    )
+
+    watchlist_entry_id: Mapped[int] = mapped_column(
+        ForeignKey("watchlist_entries.id"), primary_key=True
+    )
+    checked_at: Mapped[datetime]
+    # All three null when the company has no logo that can be kept
+    image: Mapped[bytes | None]
+    content_type: Mapped[str | None]  # by the image's content
+    version: Mapped[str | None]  # a hash of the image's content
