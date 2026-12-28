@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 # Answers that mean the other side could not handle the call, rather than refused it
 RETRIED_STATUSES = frozenset({429, 500, 502, 503, 504})
 
-# The most read of an error answer's text
+# The longest text of an error answer that is kept
 _ERROR_TEXT_BYTES = 64 * 1024
 
 
@@ -104,24 +104,33 @@ async def _attempt(
 
 async def _error_answer(response: httpx2.Response) -> httpx2.Response:
     """An answer that is no success. Its status is the answer from the moment it is there, and
-    its text only says more about it: as much is kept as arrives and can be read, and it is
-    text in UTF-8 whatever its headers say, so that nothing about it can hide the status."""
-    text = bytearray()
-    try:
-        async for chunk in response.aiter_bytes():
-            text += chunk
-            if len(text) >= _ERROR_TEXT_BYTES:
-                break
-    except Exception as error:  # whatever it is, the status is there
-        log.info("The text of a %d answer broke off: %r", response.status_code, error)
+    nothing about its text can hide it. The text only says more, so it is there whole and in the
+    encoding its headers say, or not at all: a caller that must keep a secret out of it could
+    not find one that was cut short or garbled."""
+    text = await _error_text(response)
     headers = httpx2.Headers(response.headers)
     for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
         headers.pop(name, None)  # those of the content as it was sent
     answer = httpx2.Response(
-        response.status_code,
-        headers=headers,
-        content=bytes(text[:_ERROR_TEXT_BYTES]),
-        request=response.request,
+        response.status_code, headers=headers, content=text, request=response.request
     )
-    answer.encoding = "utf-8"
+    try:
+        _ = answer.text
+    except Exception:  # each encoding fails in its own way
+        return httpx2.Response(response.status_code, headers=headers, request=response.request)
     return answer
+
+
+async def _error_text(response: httpx2.Response) -> bytes:
+    """The whole text of an error answer, or nothing when it does not all arrive, is not
+    compressed as it says or is over `_ERROR_TEXT_BYTES`."""
+    text = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            text += chunk
+            if len(text) > _ERROR_TEXT_BYTES:
+                return b""
+    except Exception as error:  # whatever it is, the status is there
+        log.info("A %d answer broke off: %s", response.status_code, type(error).__name__)
+        return b""
+    return bytes(text)

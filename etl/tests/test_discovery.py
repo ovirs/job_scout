@@ -1036,6 +1036,16 @@ async def test_an_answer_of_an_unknown_shape_fails_only_its_search(
     assert discovered == tasks.Discovered(searches=2, failed=1)
 
 
+@pytest.mark.parametrize(
+    ("encoding", "content_type"),
+    [
+        ("utf-8", "text/plain; charset=utf-8"),
+        ("utf-16", "text/plain; charset=utf-16"),
+        ("utf-16-le", "text/plain"),
+        ("utf-16-be", "text/plain; charset=utf-8"),
+    ],
+    ids=["utf-8", "utf-16", "utf-16-unsaid", "utf-16-said-to-be-utf-8"],
+)
 @pytest.mark.parametrize("provider", ["serper", "brave"])
 async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_and_log(
     etl: Etl,
@@ -1043,6 +1053,8 @@ async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_an
     serper: FakeSerper,
     brave: FakeBrave,
     provider: str,
+    encoding: str,
+    content_type: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     await support(user, "greenhouse")
@@ -1051,7 +1063,11 @@ async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_an
     fake = serper if provider == "serper" else brave
     fake.answer_next(
         query("remote", "job-boards.greenhouse.io"),
-        httpx2.Response(403, text=f"Invalid API key {key}: check your key {key}"),
+        httpx2.Response(
+            403,
+            content=f"Invalid API key {key}: check your key {key}".encode(encoding),
+            headers={"Content-Type": content_type},
+        ),
     )
 
     with caplog.at_level(logging.WARNING):
@@ -1066,8 +1082,43 @@ async def test_a_key_a_provider_echoes_in_its_error_is_kept_out_of_the_report_an
             " (on job-boards.greenhouse.io)",
         )
     }
-    assert key not in caplog.text
+    assert key not in caplog.text.replace("\x00", "")
     assert "[key]" in caplog.text
+
+
+class CutInTheKey(httpx2.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"Invalid API key sk-live-0123"
+        raise httpx2.ReadTimeout("Timed out")
+
+
+@pytest.mark.parametrize("provider", ["serper", "brave"])
+async def test_an_error_that_breaks_off_within_the_key_shows_no_part_of_it(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    serper: FakeSerper,
+    brave: FakeBrave,
+    provider: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await support(user, "greenhouse")
+    await searches_for(user, "remote")
+    fake = serper if provider == "serper" else brave
+    fake.answer_next(
+        query("remote", "job-boards.greenhouse.io"), httpx2.Response(403, stream=CutInTheKey())
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await save_keys(user, **{provider: "sk-live-0123456789abcdef"})
+        await discover(etl)
+
+    assert await last_runs(user) == {
+        "remote": (
+            "failed",
+            f"{provider.capitalize()} answered 403 (on job-boards.greenhouse.io)",
+        )
+    }
+    assert "sk-live" not in caplog.text
 
 
 @pytest.mark.parametrize("provider", ["serper", "brave"])
