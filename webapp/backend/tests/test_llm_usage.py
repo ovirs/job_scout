@@ -76,7 +76,7 @@ async def test_a_clipping_extraction_is_recorded_with_its_model_choice_and_token
     client: httpx.AsyncClient, settings: Settings, run_queued_tasks: RunTasks
 ) -> None:
     before = datetime.now(UTC)
-    await client.post(
+    submitted = await client.post(
         "/api/clippings", json={"pasted_text": PASTED_TEXT, "model_choice": OPUS_HIGH}
     )
     await run_queued_tasks()
@@ -84,6 +84,7 @@ async def test_a_clipping_extraction_is_recorded_with_its_model_choice_and_token
     (call,) = calls(settings)
     assert before <= call.pop("called_at") <= datetime.now(UTC)
     del call["id"]
+    clipping_id = submitted.json()["id"]
     assert call == {
         "owner_id": LOCAL_USER_ID,
         "provider": "anthropic",
@@ -92,6 +93,7 @@ async def test_a_clipping_extraction_is_recorded_with_its_model_choice_and_token
         "step": "extraction",
         "outcome": "ok",
         "job_posting_id": None,  # a Clipping is not a Job Posting
+        "clipping_id": clipping_id,
         "watchlist_entry_id": None,
         "automatic": False,
         "first_run": False,

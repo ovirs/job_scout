@@ -314,6 +314,8 @@ export type BoardScores = {
     it_services_threshold: number;
 };
 
+export type CallOutcome = 'ok' | 'error' | 'rate_limited' | 'refusal' | 'malformed' | 'rejected' | 'account';
+
 export type CallStep = Step | 'screening' | 'board_check';
 
 /**
@@ -2480,6 +2482,36 @@ export type PaidTierSave = {
 };
 
 /**
+ * PostingCallRead
+ *
+ * One LLM call about a posting, which is not a run: a run may make several.
+ */
+export type PostingCallRead = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Called At
+     */
+    called_at: string;
+    provider: Provider;
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Effort
+     */
+    effort: string | null;
+    outcome: CallOutcome;
+    /**
+     * Cost
+     */
+    cost: number | null;
+};
+
+/**
  * PostingCopyRead
  *
  * The posting as it was when the Application first moved to Applied.
@@ -2509,6 +2541,31 @@ export type PostingCopyRead = {
      * Copied At
      */
     copied_at: string;
+};
+
+/**
+ * PostingCostsRead
+ *
+ * What the app spent on a posting. A step with no calls is left out.
+ */
+export type PostingCostsRead = {
+    total: SpentRead;
+    /**
+     * Steps
+     */
+    steps: Array<PostingStepCostRead>;
+};
+
+/**
+ * PostingStepCostRead
+ */
+export type PostingStepCostRead = {
+    step: CallStep;
+    subtotal: SpentRead;
+    /**
+     * Calls
+     */
+    calls: Array<PostingCallRead>;
 };
 
 /**
@@ -6246,6 +6303,36 @@ export type GetDiscoveryResultsResponses = {
 };
 
 export type GetDiscoveryResultsResponse = GetDiscoveryResultsResponses[keyof GetDiscoveryResultsResponses];
+
+export type GetPostingCostsData = {
+    body?: never;
+    path: {
+        /**
+         * Job Posting Id
+         */
+        job_posting_id: number;
+    };
+    query?: never;
+    url: '/api/job-postings/{job_posting_id}/costs';
+};
+
+export type GetPostingCostsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetPostingCostsError = GetPostingCostsErrors[keyof GetPostingCostsErrors];
+
+export type GetPostingCostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PostingCostsRead;
+};
+
+export type GetPostingCostsResponse = GetPostingCostsResponses[keyof GetPostingCostsResponses];
 
 export type ListWaitsData = {
     body?: never;

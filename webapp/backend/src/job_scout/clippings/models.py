@@ -41,3 +41,7 @@ class Clipping(Base, LlmRun):
     # Once confirmed: the Manual Entry it became
     job_posting_id: Mapped[int | None] = mapped_column(ForeignKey("job_postings.id"), unique=True)
     job_posting: Mapped[JobPosting | None] = relationship(lazy="raise")
+
+    @property
+    def clipping_id(self) -> int:
+        return self.id

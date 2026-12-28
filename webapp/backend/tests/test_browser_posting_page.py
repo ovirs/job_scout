@@ -14,6 +14,7 @@ from clipping_helpers import PASTED_TEXT, save_manual_entry, submit_and_extract
 from conftest import DEFAULT_CHOICE
 from playwright.async_api import Error, Locator, Page, Route, ViewportSize, expect
 from test_browser_logos import ICON, loaded, logo
+from test_costs import called
 from test_evaluations import a_result, a_verdict, add_deal_breaker
 from test_logos import kept
 from test_model_prices import PRICED
@@ -33,6 +34,7 @@ from test_screening_thresholds import (
 )
 from test_watchlist import watchlist
 
+from job_scout.config import Settings
 from job_scout.llm import Failure
 from job_scout.llm.fake import NO_FACTS, FakeDecisions, FakeLlm, FakeModelLister
 
@@ -120,7 +122,12 @@ async def judged(
 
 def fold(page: Page, name: str) -> Locator:
     """A folded section of the page, by its title."""
-    return page.locator("details.fold").filter(has=page.get_by_role("heading", name=name))
+    heading = page.get_by_role("heading", name=name, level=3, exact=True)
+    return page.locator("details.fold").filter(has=heading)
+
+
+# Every folded section, in its order
+SECTIONS = ("Notes", "Facts", "Flags & Deal Breakers", "Cost", "Screening", "Evaluation history")
 
 
 async def unfold(page: Page, name: str) -> Locator:
@@ -233,16 +240,7 @@ async def test_on_a_phone_the_page_is_one_column_and_a_quote_opens_over_it(
         page.get_by_role("heading", name="Data Engineer"),
         page.get_by_role("group", name="Triage"),
         page.get_by_role("region", name="Evaluation"),
-        *[
-            fold(page, name)
-            for name in (
-                "Notes",
-                "Screening",
-                "Facts",
-                "Flags & Deal Breakers",
-                "Evaluation history",
-            )
-        ],
+        *[fold(page, name) for name in SECTIONS],
         text_of(page),
     ]
     await expect(in_order[-2]).to_be_visible()
@@ -260,6 +258,14 @@ async def test_on_a_phone_the_page_is_one_column_and_a_quote_opens_over_it(
     await fits_across(page)
     await page.keyboard.press("Escape")
     await expect(quote).to_be_focused()
+
+
+async def test_on_a_desktop_the_sections_are_in_the_same_order(page: Page, judged: int) -> None:
+    await page.set_viewport_size(DESKTOP)
+    await page.goto(f"/#/job-postings/{judged}")
+
+    await expect(fold(page, "Evaluation history")).to_be_visible()
+    await expect(page.locator("details.fold h3")).to_have_text(list(SECTIONS))
 
 
 async def test_quotes_are_not_highlighted_in_a_text_changed_since(
@@ -430,7 +436,7 @@ async def test_the_posting_stays_readable_when_what_stands_beside_it_fails_to_lo
     page: Page, judged: int
 ) -> None:
     await page.clock.install()
-    for read in ("evaluations", "screenings", "notes"):
+    for read in ("evaluations", "screenings", "costs", "notes"):
         await page.route(f"**/api/job-postings/{judged}/{read}", lambda route: route.abort())
     await page.goto(f"/#/job-postings/{judged}")
     await expect(text_of(page)).to_contain_text(PIPELINES)
@@ -442,6 +448,7 @@ async def test_the_posting_stays_readable_when_what_stands_beside_it_fails_to_lo
     await expect(screening).to_contain_text("Screened in")
     await expect(screening).to_contain_text("Could not load the Screening history.")
     await expect(screening).to_contain_text("Scores against today's thresholds")
+    await expect(await unfold(page, "Cost")).to_contain_text("Could not load the costs.")
     await expect(await unfold(page, "Notes")).to_contain_text("Could not load the notes.")
     await expect(text_of(page)).to_contain_text(PIPELINES)
 
@@ -515,13 +522,14 @@ async def test_what_could_not_be_refreshed_is_said_to_be_out_of_date_until_it_is
     await page.goto(f"/#/job-postings/{judged}")
     evaluation = page.get_by_role("region", name="Evaluation")
     screening = await unfold(page, "Screening")
+    cost = await unfold(page, "Cost")
     await expect(evaluation).to_contain_text("Score 7/10")
     await expect(screening).to_contain_text("Scores against today's thresholds")
     stale = page.get_by_text("so what shows may be out of date")
     await expect(stale).to_have_count(0)
 
     reads = f"**/api/job-postings/{judged}"
-    for read in (f"{reads}/evaluations", f"{reads}/screenings", reads):
+    for read in (f"{reads}/evaluations", f"{reads}/screenings", f"{reads}/costs", reads):
         await page.route(read, lambda route: route.abort())
     await pass_time(page, 25)  # each look is tried a few times before it counts as failed
 
@@ -530,13 +538,83 @@ async def test_what_could_not_be_refreshed_is_said_to_be_out_of_date_until_it_is
         "Could not refresh its Screening and today's thresholds"
     )
     await expect(screening).to_contain_text("Could not refresh the Screening history")
+    await expect(cost).to_contain_text("Could not refresh the costs")
+    await expect(cost).to_contain_text("Evaluation $0.0174 · 1 call")  # as it was loaded
     # Over the page, under Evaluation, and in each section with what it could not refresh
-    await expect(stale).to_have_count(6)
+    await expect(stale).to_have_count(7)
     await expect(text_of(page)).to_contain_text(PIPELINES)
 
     await page.unroute_all()
     await pass_time(page, 25)
     await expect(stale).to_have_count(0)
+
+
+# What it cost
+
+
+@pytest.mark.parametrize("size", [DESKTOP, PHONE])
+async def test_its_cost_is_told_folded_and_call_by_call_under_each_step(
+    page: Page, settings: Settings, judged: int, size: ViewportSize
+) -> None:
+    long_name = "a-model-with-quite-a-long-name-" * 4
+    for at, cost, fields in (
+        ("2026-06-03T10:00Z", 0.1, {"outcome": "malformed", "effort": "medium"}),
+        ("2026-06-02T10:00Z", None, {"provider": "openai", "model": long_name}),
+        ("2026-06-04T10:00Z", 1.5, {"step": "cover_letter"}),
+    ):
+        called(settings, at, cost, job_posting_id=judged, **fields)
+    await page.set_viewport_size(size)
+    await page.goto(f"/#/job-postings/{judged}")
+
+    cost_fold = fold(page, "Cost")
+    # Reading and evaluating it cost $0.0174 each; Screening is on Google's free tier
+    await expect(cost_fold.locator("summary")).to_have_text("Cost$1.6348 + 1 unknown")
+    await expect(cost_fold.get_by_role("list")).to_have_count(0)
+
+    await unfold(page, "Cost")
+    await expect(cost_fold.locator("h4")).to_have_text(
+        [
+            re.compile(r"^Screening \$0\.00 · \d calls?$"),
+            "Extraction $0.0174 · 1 call",
+            "Evaluation $0.1174 + 1 unknown · 3 calls",
+            "Cover Letter $1.50 · 1 call",
+        ]
+    )
+    screened = cost_fold.get_by_role("list", name="Screening calls").get_by_role("listitem")
+    await expect(screened.first).to_contain_text("$0.00")
+    await expect(screened.first).not_to_contain_text("effort")
+    evaluated = cost_fold.get_by_role("list", name="Evaluation calls").get_by_role("listitem")
+    await expect(evaluated).to_have_count(3)
+    await expect(evaluated.nth(0)).to_contain_text("$0.0174")
+    await expect(evaluated.nth(0)).not_to_contain_text("Failed")
+    await expect(evaluated.nth(1)).to_contain_text("$0.10")
+    await expect(evaluated.nth(1)).to_contain_text("Failed")
+    await expect(evaluated.nth(1)).to_contain_text("Anthropic a-model, effort medium")
+    await expect(evaluated.nth(2)).to_contain_text("unknown")
+    await expect(evaluated.nth(2)).not_to_contain_text("$")
+    await expect(cost_fold).to_contain_text("Only recorded calls count")
+    await fits_across(page)
+
+
+async def test_no_recorded_calls_are_told_from_a_cost_of_nothing_and_a_new_one_shows_by_itself(
+    page: Page,
+    api: httpx.AsyncClient,  # noqa: F811
+    settings: Settings,
+) -> None:
+    await page.clock.install()
+    await ingested(api, pulled("p1"))
+    posting_id = (await posting(api, "p1"))["id"]
+    await page.goto(f"/#/job-postings/{posting_id}")
+
+    cost = await unfold(page, "Cost")
+    await expect(cost.locator("summary")).to_have_text("CostNo recorded calls")
+    await expect(cost).to_contain_text("No LLM calls are recorded for this posting.")
+    await expect(cost).not_to_contain_text("$")
+
+    called(settings, "2026-06-03T10:00Z", 0, step="screening", job_posting_id=posting_id)
+    await pass_time(page, 11)
+    await expect(cost.locator("summary")).to_have_text("Cost$0.00")
+    await expect(cost).not_to_contain_text("No LLM calls")
 
 
 # Its Screening

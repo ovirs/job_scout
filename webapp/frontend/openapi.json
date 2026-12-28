@@ -3061,6 +3061,46 @@
         }
       }
     },
+    "/api/job-postings/{job_posting_id}/costs": {
+      "get": {
+        "summary": "Get Posting Costs",
+        "description": "What the app spent on a posting in dollars, in all and per step, with each LLM call a\nProvider answered, the newest first: those that read the Clipping a Manual Entry was confirmed\nfrom too. A cost still unknown is counted apart. A step with no calls is left out.",
+        "operationId": "get_posting_costs",
+        "parameters": [
+          {
+            "name": "job_posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Posting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingCostsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/waits": {
       "get": {
         "summary": "List Waits",
@@ -5520,6 +5560,25 @@
         ],
         "title": "BoardScores",
         "description": "What the screening model gave a board, from 0 to 1, and the thresholds that decided on\nit, which Settings held as its check began. A score that reaches its threshold rejects."
+      },
+      "CallOutcome": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "ok"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "error",
+              "rate_limited",
+              "refusal",
+              "malformed",
+              "rejected",
+              "account"
+            ]
+          }
+        ]
       },
       "CallStep": {
         "anyOf": [
@@ -10058,6 +10117,63 @@
         ],
         "title": "PaidTierSave"
       },
+      "PostingCallRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "called_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Called At"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CallOutcome"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "called_at",
+          "provider",
+          "model",
+          "effort",
+          "outcome",
+          "cost"
+        ],
+        "title": "PostingCallRead",
+        "description": "One LLM call about a posting, which is not a run: a run may make several."
+      },
       "PostingCopyRead": {
         "properties": {
           "title": {
@@ -10111,6 +10227,51 @@
         ],
         "title": "PostingCopyRead",
         "description": "The posting as it was when the Application first moved to Applied."
+      },
+      "PostingCostsRead": {
+        "properties": {
+          "total": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PostingStepCostRead"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "steps"
+        ],
+        "title": "PostingCostsRead",
+        "description": "What the app spent on a posting. A step with no calls is left out."
+      },
+      "PostingStepCostRead": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/CallStep"
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/SpentRead"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/PostingCallRead"
+            },
+            "type": "array",
+            "title": "Calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "subtotal",
+          "calls"
+        ],
+        "title": "PostingStepCostRead"
       },
       "PostingTabCounts": {
         "properties": {

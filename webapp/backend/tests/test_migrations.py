@@ -1,5 +1,6 @@
 """Data migrations keep what the user sees of the data already stored."""
 
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -9,10 +10,12 @@ import pytest
 from board_helpers import board_postings, ingested, pulled
 from clipping_helpers import PASTED_TEXT, save_manual_entry
 from test_applications import move
+from test_costs import called
 from test_cover_letter_drafts import delete_draft, generated_application, save_draft
 from test_cover_letters import RunTasks, cover_letter
 from test_discovery import a_search, filed, leads, result, run_sql
 from test_etl_api import ETL, report_adapters
+from test_llm_usage import calls
 from test_screening_rules import NYC, REMOTE_US, STAFF, location, saved, set_frequency, title
 from test_searches import ask_due, search_run
 from test_watchlist import paste, watched, watchlist
@@ -21,6 +24,7 @@ from job_scout import migrations
 from job_scout.config import Settings
 from job_scout.llm.fake import FakeLlm
 from job_scout.llm_runs import domain as llm_runs
+from job_scout.owners import LOCAL_USER_ID
 
 
 async def an_application_sent_then_its_draft_deleted(
@@ -540,3 +544,61 @@ async def test_lowercasing_ashby_boards_is_refused_while_two_job_postings_are_on
         migrations.upgrade(settings.database_url)
 
     assert stored_boards(settings, "job_postings") == before
+
+
+async def test_past_calls_get_the_only_clipping_that_could_have_made_them(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    ids = {
+        name: (await client.post("/api/clippings", json={"pasted_text": PASTED_TEXT})).json()["id"]
+        for name in ("alone", "retried", "overlapping", "being read", "another owner's")
+    }
+    another_owner = uuid.uuid4()
+    for name, created_at, queued_at, finished_at in (
+        ("alone", "09:00", "09:00", "09:10"),
+        # Its first try was at 10:01; the retry put its queued_at off
+        ("retried", "10:00", "10:30", "10:40"),
+        ("overlapping", "10:20", "10:20", "10:35"),
+        ("being read", "12:00", "12:00", None),
+        ("another owner's", "09:00", "09:00", "11:00"),
+    ):
+        run_sql(
+            settings,
+            "UPDATE clippings SET created_at = %(created_at)s, queued_at = %(queued_at)s,"
+            " finished_at = %(finished_at)s, owner_id = %(owner_id)s WHERE id = %(id)s",
+            id=ids[name],
+            created_at=f"2026-12-01T{created_at}Z",
+            queued_at=f"2026-12-01T{queued_at}Z",
+            finished_at=None if finished_at is None else f"2026-12-01T{finished_at}Z",
+            owner_id=another_owner if name == "another owner's" else LOCAL_USER_ID,
+        )
+    expected: dict[str, str | None] = {
+        "08:59": None,  # before any
+        "09:00": "alone",
+        "09:10": "alone",
+        "09:11": None,  # between two
+        "10:01": "retried",
+        "10:30": None,  # either of two
+        "10:36": "retried",
+        "15:00": "being read",
+    }
+    for at in expected:
+        called(settings, f"2026-12-01T{at}Z", 1, step="extraction")
+    # Neither a posting's extraction nor another step reads a Clipping
+    called(settings, "2026-12-01T09:05Z", 2, step="extraction", job_posting_id=7)
+    called(settings, "2026-12-01T09:05Z", 2, step="location_search_words")
+    before = calls(settings)
+
+    migrations.downgrade(settings.database_url, "0045")
+    assert all("clipping_id" not in call for call in calls(settings))
+    migrations.upgrade(settings.database_url)
+
+    after = calls(settings)
+    assert [call.pop("clipping_id") for call in after] == [
+        *[None if name is None else ids[name] for name in expected.values()],
+        None,
+        None,
+    ]
+    for call in before:
+        del call["clipping_id"]
+    assert after == before  # nothing else changed

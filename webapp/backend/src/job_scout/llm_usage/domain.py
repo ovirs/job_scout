@@ -26,7 +26,7 @@ from job_scout.months import month_of, next_month, start
 class CallContext:
     """What a call was made for: whose, which step, about which Job Posting, whether the app
     started the work by itself, and whether it belongs to a First Run. A board check is about a
-    Watchlist entry instead of a posting."""
+    Watchlist entry instead of a posting, and the reading of a Clipping about that."""
 
     owner_id: uuid.UUID
     step: CallStep
@@ -34,6 +34,7 @@ class CallContext:
     automatic: bool
     first_run: bool
     watchlist_entry_id: int | None = None
+    clipping_id: int | None = None
 
 
 # What a group of calls cost, as the columns of a `Spent`
@@ -78,6 +79,7 @@ async def record(
             outcome=outcome,
             job_posting_id=context.job_posting_id,
             watchlist_entry_id=context.watchlist_entry_id,
+            clipping_id=context.clipping_id,
             automatic=context.automatic,
             first_run=context.first_run,
             input_tokens=usage.input_tokens,
