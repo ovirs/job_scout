@@ -81,7 +81,9 @@ async def _attempt(
         raise AllowanceUsed
     async with http.stream(method, url, **kwargs) as response:
         answered.count += 1
-        if max_bytes is None or not response.is_success:
+        if not response.is_success:
+            return await _error_answer(response)
+        if max_bytes is None:
             await response.aread()
             return response
         content = bytearray()
@@ -92,3 +94,16 @@ async def _attempt(
         return httpx2.Response(
             response.status_code, content=bytes(content), request=response.request
         )
+
+
+async def _error_answer(response: httpx2.Response) -> httpx2.Response:
+    """An answer that is no success, read in full; without its content when that is not
+    compressed as it says, since the status alone tells whether to ask again."""
+    try:
+        await response.aread()
+    except httpx2.DecodingError:
+        headers = httpx2.Headers(response.headers)
+        for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
+            headers.pop(name, None)
+        return httpx2.Response(response.status_code, headers=headers, request=response.request)
+    return response

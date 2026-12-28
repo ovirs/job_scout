@@ -257,7 +257,10 @@ async def answer(
 
 def refused(ats: str, response: httpx2.Response) -> PullFailed:
     """The failure an error answer is: `RateLimited` for a 429."""
-    detail = response.text.strip()[:_DETAIL_LENGTH]
+    try:
+        detail = response.text.strip()[:_DETAIL_LENGTH]
+    except ValueError:  # not in the encoding it says: its status still tells what it is
+        detail = ""
     failed = RateLimited if response.status_code == 429 else PullFailed
     return failed(f"{ats} answered {response.status_code}" + (f": {detail}" if detail else ""))
 

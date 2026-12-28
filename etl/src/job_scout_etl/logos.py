@@ -141,20 +141,20 @@ async def _image(
         answer = await board_pulls.answer(
             http, board.ats, "GET", url, retry_wait_seconds=wait, max_bytes=MAX_IMAGE_BYTES
         )
+        if answer.is_success:
+            return answer.content
+        failure = board_pulls.refused(board.ats, answer)
+        if answer.status_code == 429 or answer.is_server_error:
+            raise failure
+        raise _NotThere(str(failure))
     except retries.TooLarge:
         return None
     except PullFailed:
         raise
     except Exception as error:  # the page can hold anything as a URL, one no request takes too
         raise _NotThere(
-            f"The logo cannot be asked for ({type(error).__name__}): {url[:300]!r}"
+            f"The logo cannot be fetched ({type(error).__name__}): {url[:300]!r}"
         ) from error
-    if answer.is_success:
-        return answer.content
-    failure = board_pulls.refused(board.ats, answer)
-    if answer.status_code == 429 or answer.is_server_error:
-        raise failure
-    raise _NotThere(str(failure))
 
 
 async def _submit(webapp: WebappApi, board: LogoDue, image: bytes | None) -> bool:

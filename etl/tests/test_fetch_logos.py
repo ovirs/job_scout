@@ -2,6 +2,7 @@
 page on its ATS and handed to the webapp, which serves it to the browser."""
 
 import json
+from collections.abc import Callable
 from datetime import timedelta
 from io import BytesIO
 from typing import Any
@@ -504,9 +505,54 @@ async def test_a_request_the_ats_could_not_answer_is_retried(
     assert await shown(user) == PNG
 
 
+def readable(status: int) -> httpx2.Response:
+    return httpx2.Response(status, text="No")
+
+
+def not_in_its_encoding(status: int) -> httpx2.Response:
+    headers = {"Content-Type": "text/plain; charset=utf-16"}
+    return httpx2.Response(status, headers=headers, content=b"Not found")
+
+
+def not_compressed_as_it_says(status: int) -> httpx2.Response:
+    headers = {"Content-Encoding": "gzip"}
+    return httpx2.Response(status, headers=headers, stream=httpx2.ByteStream(b"Not found"))
+
+
+ERROR_ANSWERS = pytest.mark.parametrize(
+    "error", [readable, not_in_its_encoding, not_compressed_as_it_says]
+)
+
+
+@ERROR_ANSWERS
+@pytest.mark.parametrize("status", [404, 503])
+async def test_an_image_answered_with_an_error_fails_its_company_alone(
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    acme: FakePages,
+    error: Callable[[int], httpx2.Response],
+    status: int,
+) -> None:
+    await watch(user, "https://jobs.lever.co/globex")
+    acme.page(f"{LEVER}/globex", lever_page(WORDMARK))
+    acme.image(WORDMARK, JPEG)
+    acme.answer_next(SQUARE, *(error(status) for _ in range(1 if status == 404 else 3)))
+
+    assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=1, left=0)
+    assert await shown(user, "globex") == JPEG
+
+    assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=0, left=0)
+    assert await shown(user) == PNG
+
+
+@ERROR_ANSWERS
 @pytest.mark.parametrize("url", [f"https://{LEVER}/acme", SQUARE], ids=["page", "image"])
 async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
-    etl: Etl, user: httpx2.AsyncClient, acme: FakePages, url: str
+    etl: Etl,
+    user: httpx2.AsyncClient,
+    acme: FakePages,
+    url: str,
+    error: Callable[[int], httpx2.Response],
 ) -> None:
     for board in ("globex", "hooli"):
         await watch(user, f"https://jobs.lever.co/{board}")
@@ -514,7 +560,7 @@ async def test_an_ats_that_keeps_rate_limiting_is_left_for_the_next_run(
     await watch(user, "https://jobs.ashbyhq.com/initech")
     acme.page(f"{ASHBY}/initech", ashby_page(square=ASHBY_SQUARE))
     acme.image(ASHBY_SQUARE, JPEG)
-    acme.answer_next(url, *(httpx2.Response(429) for _ in range(3)))
+    acme.answer_next(url, *(error(429) for _ in range(3)))
 
     assert await fetch(etl) == LogosFetched(checked=1, logos=1, failed=1, left=2)
 
