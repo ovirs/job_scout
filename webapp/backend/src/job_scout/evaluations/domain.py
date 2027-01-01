@@ -143,6 +143,7 @@ def check(outcome: Outcome[EvaluationResult], inputs: Inputs) -> Outcome[Checked
 
 
 def _check(result: EvaluationResult, inputs: Inputs) -> CheckedResult | Failure:
+    result = _unfounded_clear_as_unknown(result)
     reason = _shape_problem(result, set(inputs.deal_breaker_texts))
     if reason is not None:
         return Failure("malformed", reason)
@@ -168,6 +169,21 @@ def _check(result: EvaluationResult, inputs: Inputs) -> CheckedResult | Failure:
         recommendation=result.recommendation,
         summary=result.summary,
     )
+
+
+def _unfounded_clear_as_unknown(result: EvaluationResult) -> EvaluationResult:
+    """The result with each clear verdict that quotes nothing made unknown, which is what the
+    prompt asks for when the posting is silent. That is safe: neither verdict disqualifies the
+    posting, and unknown tells the user to check. A violated verdict that quotes nothing is
+    left for `_shape_problem` to reject: it takes the posting off the user's list, so it must
+    rest on words they can check."""
+    verdicts = [
+        verdict.model_copy(update={"verdict": "unknown"})
+        if verdict.verdict == "clear" and not verdict.evidence
+        else verdict
+        for verdict in result.deal_breaker_verdicts
+    ]
+    return result.model_copy(update={"deal_breaker_verdicts": verdicts})
 
 
 def _shape_problem(result: EvaluationResult, deal_breaker_ids: set[int]) -> str | None:
