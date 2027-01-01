@@ -151,7 +151,10 @@ async def test_a_quote_is_stored_with_where_it_is_in_the_posting(
         ({"verdicts": "first twice"}, "more than one verdict for Deal Breaker"),
         ({"verdicts": "unknown id"}, "a verdict for Deal Breaker 999, which"),
         ({"verdicts": "violated without evidence"}, "has no evidence"),
-        ({"verdicts": "clear without evidence"}, "has no evidence"),
+        (
+            {"verdicts": "clear with invented evidence"},
+            "quotes words the posting does not contain: 'Fully remote'",
+        ),
         ({"red_flags": [{"point": "Unfounded.", "evidence": []}]}, "red flag has no evidence"),
         ({"score": 11}, "score of 11 is not between 1 and 10"),
         ({"score": 0}, "score of 0 is not between 1 and 10"),
@@ -174,7 +177,10 @@ async def test_a_result_failing_a_check_ends_after_retries_as_not_evaluated_with
         "first twice": [a_verdict(spark), a_verdict(spark), a_verdict(romania)],
         "unknown id": [a_verdict(spark), a_verdict(romania), a_verdict(999)],
         "violated without evidence": [a_verdict(spark, "violated"), a_verdict(romania)],
-        "clear without evidence": [a_verdict(spark), a_verdict(romania, "clear")],
+        "clear with invented evidence": [
+            a_verdict(spark),
+            a_verdict(romania, "clear", evidence=["Fully remote"]),
+        ],
         None: [a_verdict(spark), a_verdict(romania)],
     }[changes.get("verdicts")]  # type: ignore[index]
     changes = {key: value for key, value in changes.items() if key != "verdicts"}
@@ -288,6 +294,49 @@ async def test_an_unknown_verdict_is_an_item_to_check_and_changes_nothing_else(
             "explanation": "Ask whether Spark is used day to day.",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("other_verdict", "recommendation"), [("clear", "maybe"), ("violated", "skip")]
+)
+async def test_a_clear_verdict_without_evidence_is_stored_as_unknown(
+    client: httpx.AsyncClient,
+    fake_llm: FakeLlm,
+    run_queued_tasks: Callable[[], Awaitable[None]],
+    other_verdict: str,
+    recommendation: str,
+) -> None:
+    await write_career_profile(client)
+    spark = await add_deal_breaker(client, SPARK)
+    romania = await add_deal_breaker(client, ROMANIA)
+    unfounded = a_verdict(romania, "clear", explanation="Nothing rules out Romania.")
+    other = a_verdict(spark, other_verdict, evidence=["Spark experience is a nice to have."])
+    fake_llm.evaluation.respond_with(
+        a_result(deal_breaker_verdicts=[other, unfounded], recommendation="maybe", score=6)
+    )
+
+    posting = await evaluated_posting(client, run_queued_tasks)
+
+    assert posting["evaluation_status"] == "done"
+    assert len(fake_llm.evaluation.calls) == 1
+    evaluation = await current_evaluation(client, posting["id"])
+    assert [(v["deal_breaker_id"], v["verdict"]) for v in evaluation["deal_breaker_verdicts"]] == [
+        (spark, other_verdict),
+        (romania, "unknown"),
+    ]
+    assert evaluation["to_check"] == [
+        {
+            "deal_breaker_id": romania,
+            "deal_breaker_text": ROMANIA,
+            "verdict": "unknown",
+            "evidence": [],
+            "evidence_matches": [],
+            "explanation": "Nothing rules out Romania.",
+        }
+    ]
+    assert evaluation["score"] == 6
+    assert evaluation["llm_recommendation"] == "maybe"
+    assert evaluation["recommendation"] == recommendation
 
 
 async def test_rerunning_a_posting_adds_an_evaluation_and_keeps_the_earlier_ones_as_history(

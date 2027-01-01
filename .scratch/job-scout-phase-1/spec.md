@@ -249,9 +249,10 @@ class EvaluationResult(BaseModel):
     summary: str              # one or two sentences
 ```
 
-- Checks in code after the call; any failure makes the result malformed:
+- A clear verdict with no `evidence` is stored as unknown, its explanation kept: the prompt asks for unknown when the posting is silent, and neither verdict disqualifies.
+- Checks in code after that; any failure makes the result malformed:
   - exactly one verdict per Deal Breaker id in the version used;
-  - `evidence` present for clear and violated, and for every flag;
+  - `evidence` present for every violated verdict, because it removes the posting from the user's list, and for every flag;
   - at most five flags of each colour;
   - score a whole number from 1 to 10;
   - every `evidence` passage occurs in the posting text after normalising whitespace, case, quote styles and bullet characters. Each passage's match position is stored so the posting view can highlight it.
